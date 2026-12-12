@@ -194,6 +194,44 @@ describe("structure edits", () => {
 });
 
 describe("render", () => {
+	const STATES = `<Component name="Badge">
+	<Prop name="variant" values="muted destructive" default="muted" />
+	<Prop name="icon" values="true false" default="false" />
+	<div class="group/badge" data-variant="{{variant}}" data-icon="{{icon}}">
+		<div class="hidden group-data-[variant=muted]/badge:contents"><Slot /></div>
+		<div class="hidden group-data-[variant=destructive]/badge:contents"><span>danger</span></div>
+		<Icon name="x" class="group-data-[icon=false]/badge:hidden" />
+		<p class="hidden md:block">wide</p>
+	</div>
+</Component>
+`;
+	const badges = (instances: string) => {
+		const page = `<Frame id="f" x={0} y={0}>\n\t${instances}\n</Frame>\n`;
+		const project = buildProject([loadPage("components", STATES), loadPage("badges", page)]);
+		return { project, html: renderFrameHtml(project, project.pages[1].frames[0]) };
+	};
+
+	test("a state that is never shown renders as an empty element", () => {
+		const { html } = badges(`<Badge><b>New</b></Badge>`);
+		expect(html).toContain('<div class="hidden group-data-[variant=muted]/badge:contents"><b data-node="0.0.0">New</b></div>');
+		expect(html).toContain('<div class="hidden group-data-[variant=destructive]/badge:contents"></div>');
+		expect(html).toContain('aria-hidden="true" class="size-4 shrink-0 group-data-[icon=false]/badge:hidden"></svg>');
+		expect(html).toContain('<p class="hidden md:block">wide</p>');
+	});
+
+	test("a slot is read with the states around it, and an outer group of the same name counts", () => {
+		const { html } = badges(`<Badge variant="destructive"><Badge icon="true"><b>New</b></Badge></Badge>`);
+		expect(html).toContain('<span>danger</span>');
+		expect(html).not.toContain("New");
+		const nested = badges(`<Badge><Badge variant="destructive">inner</Badge></Badge>`).html;
+		expect(nested).toContain("inner");
+	});
+
+	test("check still finds the problems inside a state that is not shown", () => {
+		const { project } = badges(`<Badge variant="destructive"><Icon name="nope" /></Badge>`);
+		expect(checkProject(project).map((problem) => problem.message)).toContain('icon "nope" is not a lucide icon');
+	});
+
 	const project = buildProject([loadPage("components", COMPONENTS), loadPage("transfer", PAGE)]);
 
 	test("instances merge variant classes and carry the page path", () => {

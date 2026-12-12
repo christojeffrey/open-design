@@ -3,6 +3,7 @@
  * gets `data-node="<path>"`, so the editor maps a click in a frame back to its line.
  */
 import { twMerge } from "tailwind-merge";
+import { type Group, collectGroups, isNeverShown } from "./hidden";
 import { iconByFileName } from "./icons";
 import { type DesignTree, type ElementNode, type Node, type Path, numberAttribute, stringAttribute, childPath, elements, isComponentTag } from "./parse";
 
@@ -88,9 +89,10 @@ type Scope = {
 	/** Children of the instance, with their page paths. */
 	slot: { nodes: Node[]; base: Path | null; scope: Scope } | null;
 	depth: number;
+	enclosingGroups: Group[];
 };
 
-const ROOT_SCOPE: Scope = { props: null, slot: null, depth: 0 };
+const ROOT_SCOPE: Scope = { props: null, slot: null, depth: 0, enclosingGroups: [] };
 
 function substitute(value: string, scope: Scope): string {
 	if (!scope.props) return value;
@@ -125,7 +127,7 @@ function renderNode(node: ElementNode, path: Path | null, scope: Scope, context:
 	if (scope.depth > 12) return "";
 	if (node.tag === "Slot") {
 		if (scope.slot && scope.slot.nodes.length > 0) {
-			return renderChildren(scope.slot.nodes, scope.slot.base, { ...scope.slot.scope, depth: scope.depth }, context);
+			return renderChildren(scope.slot.nodes, scope.slot.base, { ...scope.slot.scope, depth: scope.depth, enclosingGroups: scope.enclosingGroups }, context);
 		}
 		return renderChildren(node.children, null, scope, context);
 	}
@@ -154,7 +156,11 @@ function renderNode(node: ElementNode, path: Path | null, scope: Scope, context:
 	if (node.tag === "input" || node.tag === "textarea") all.readonly = "";
 	const open = `<${node.tag}${attributesHtml(all)}>`;
 	if (VOID_TAGS.has(node.tag)) return open;
-	return `${open}${renderChildren(node.children, path, scope, context)}</${node.tag}>`;
+	const ownGroups = collectGroups(classes, all);
+	const childScope = ownGroups.length > 0 ? { ...scope, enclosingGroups: [...scope.enclosingGroups, ...ownGroups] } : scope;
+	const children = renderChildren(node.children, path, childScope, context);
+	// An element that is never shown stays, so selectors such as `space-y` see the same siblings. Its children render only for their problems.
+	return `${open}${isNeverShown(classes, scope.enclosingGroups) ? "" : children}</${node.tag}>`;
 }
 
 function iconSvg(node: ElementNode, path: Path | null, scope: Scope, context: RenderContext, instanceRoot?: InstanceRoot): string {
@@ -170,7 +176,8 @@ function iconSvg(node: ElementNode, path: Path | null, scope: Scope, context: Re
 		reportProblem(context, node, `icon "${name}" is not a lucide icon`);
 		return `<span${attributes}></span>`;
 	}
-	const children = iconNode
+	const shapes = isNeverShown(classes, scope.enclosingGroups) ? [] : iconNode;
+	const children = shapes
 		.map(([tag, props]) => `<${tag}${attributesHtml(Object.fromEntries(Object.entries(props).map(([key, value]) => [key, value === undefined ? null : String(value)])))}/>`)
 		.join("");
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${attributes}>${children}</svg>`;
@@ -217,6 +224,7 @@ function renderInstance(node: ElementNode, path: Path | null, scope: Scope, cont
 		props: values,
 		slot: { nodes: node.children, base: path, scope },
 		depth: scope.depth + 1,
+		enclosingGroups: scope.enclosingGroups,
 	};
 	const [root, ...rest] = componentDefinition.body;
 	if (!root) return "";
@@ -300,7 +308,9 @@ export function renderFrame(frame: FrameInfo, context: RenderContext): string {
 		class: twMerge("relative overflow-hidden", classes),
 		style: `width:${frame.w}px;height:${frame.h}px`,
 	});
-	return `<div${attributes}>${renderChildren(frame.node.children, frame.path, ROOT_SCOPE, context)}</div>`;
+	const theme = stringAttribute(frame.node, "theme") ?? null;
+	const frameScope = { ...ROOT_SCOPE, enclosingGroups: collectGroups(classes, { "data-theme": theme }) };
+	return `<div${attributes}>${renderChildren(frame.node.children, frame.path, frameScope, context)}</div>`;
 }
 
 /** Every combination of the props that have a list of values, at most `limit`. */
