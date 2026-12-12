@@ -1,38 +1,17 @@
 /** Top bar, floating toolbar, problems, source panel, play mode and panel resizers. */
 import { useEffect, useRef, useState } from "react";
 import { nodeAt } from "../core/parse";
-import { PAGE_SUFFIX, type Project, checkProject, findFrame, renderFrameHtml } from "../core/project";
-import type { Problem } from "../core/render";
+import { PAGE_SUFFIX, findFrame, renderFrameHtml } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { fitView, insertComponent, insertTarget, selectionBounds, setTool, startPlay, zoomBy, zoomTo } from "./actions";
 import { keyLabel, command } from "./commands";
 import { FrameView } from "./FrameView";
 import { goToLine } from "./Layers";
 import { commandItem, mainMenu } from "./Menus";
+import { useProblems } from "./problems";
 import { DEFAULT_PREFS, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
-const checked = new WeakMap<Project, Problem[]>();
-
-/** The problems of the project. The check renders every frame, so it runs once per project, when the browser is idle. */
-function useProblems(project: Project): Problem[] | null {
-	const [problems, setProblems] = useState(() => checked.get(project) ?? null);
-	useEffect(() => {
-		const cached = checked.get(project);
-		if (cached) return setProblems(cached);
-		setProblems(null);
-		const idle = requestIdleCallback(
-			() => {
-				const found = checked.get(project) ?? checkProject(project);
-				checked.set(project, found);
-				setProblems(found);
-			},
-			{ timeout: 5000 },
-		);
-		return () => cancelIdleCallback(idle);
-	}, [project]);
-	return problems;
-}
 
 function folderName(root: string): string {
 	return root.split("/").filter(Boolean).slice(-2).join(" / ");

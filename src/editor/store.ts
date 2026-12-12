@@ -340,8 +340,15 @@ export function selectMany(paths: Path[]): void {
 	setState({ selected: paths, selection: paths[paths.length - 1] ?? null });
 }
 
+let layoutFrame = 0;
+
+/** Asks the overlays to measure the frames again, at most once per animation frame: each loading iframe asks for it. */
 export function bumpLayout(): void {
-	setState({ layoutVersion: state.layoutVersion + 1 });
+	if (layoutFrame) return;
+	layoutFrame = requestAnimationFrame(() => {
+		layoutFrame = 0;
+		setState({ layoutVersion: state.layoutVersion + 1 });
+	});
 }
 
 export function followHash(): void {

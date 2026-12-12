@@ -14,15 +14,24 @@ export function box(rect: Rect): React.CSSProperties {
 	return { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
 }
 
-export function LayoutGrids({ items, page, moved, toScreen, zoom }: { items: Item[]; page: Page | undefined; moved: MovedOffset; toScreen: ToScreen; zoom: number }) {
+/** The labels sit above their frame, so a frame just below the top edge still shows its label. */
+const LABEL_HEIGHT = 30;
+
+/** Whether a rect on screen touches the canvas. A page has hundreds of frames and a pan draws the overlays again on each step, so they leave out what is off screen. */
+function onCanvas(rect: Rect, canvasSize: { w: number; h: number }): boolean {
+	return rect.x < canvasSize.w && rect.x + rect.w > 0 && rect.y - LABEL_HEIGHT < canvasSize.h && rect.y + rect.h > 0;
+}
+
+export function LayoutGrids({ items, page, moved, toScreen, zoom, canvasSize }: { items: Item[]; page: Page | undefined; moved: MovedOffset; toScreen: ToScreen; zoom: number; canvasSize: { w: number; h: number } }) {
 	return (
 		<>
 			{items.map((item) => {
+				const moveOffset = moved(item.root);
+				const rect = toScreen({ x: item.x + (moveOffset?.dx ?? 0), y: item.y + (moveOffset?.dy ?? 0), w: item.w, h: item.h });
+				if (!onCanvas(rect, canvasSize)) return null;
 				const node = item.kind === "frame" ? pageNode(item.root, page) : undefined;
 				const grid = parseGrid(node ? stringAttribute(node, "grid") : undefined);
 				if (!grid) return null;
-				const moveOffset = moved(item.root);
-				const rect = toScreen({ x: item.x + (moveOffset?.dx ?? 0), y: item.y + (moveOffset?.dy ?? 0), w: item.w, h: item.h });
 				return (
 					<div key={`g${item.root}`} className="layout-grid" style={{ ...box(rect), paddingLeft: grid.margin * zoom, paddingRight: grid.margin * zoom, gap: grid.gutter * zoom }}>
 						{Array.from({ length: grid.columns }, (_, index) => (
@@ -36,12 +45,21 @@ export function LayoutGrids({ items, page, moved, toScreen, zoom }: { items: Ite
 }
 
 /** The names above each section and frame, which select it on a click. */
-export function CanvasLabels({ sections, items, selected, hover, moved, toScreen }: { sections: SectionBox[]; items: Item[]; selected: Path[]; hover: Path | null; moved: MovedOffset; toScreen: ToScreen }) {
+export function CanvasLabels({
+	sections,
+	items,
+	selected,
+	hover,
+	moved,
+	toScreen,
+	canvasSize,
+}: { sections: SectionBox[]; items: Item[]; selected: Path[]; hover: Path | null; moved: MovedOffset; toScreen: ToScreen; canvasSize: { w: number; h: number } }) {
 	return (
 		<>
 			{sections.map((sectionBox) => {
 				const moveOffset = moved(sectionBox.path);
 				const rect = toScreen({ x: sectionBox.x + (moveOffset?.dx ?? 0), y: sectionBox.y + (moveOffset?.dy ?? 0), w: sectionBox.w, h: sectionBox.h });
+				if (!onCanvas(rect, canvasSize)) return null;
 				return (
 					<div
 						key={`sl${sectionBox.path}`}
@@ -56,7 +74,7 @@ export function CanvasLabels({ sections, items, selected, hover, moved, toScreen
 			{items.map((item) => {
 				const moveOffset = moved(item.root);
 				const rect = toScreen({ x: item.x + (moveOffset?.dx ?? 0), y: item.y + (moveOffset?.dy ?? 0), w: item.w, h: item.h });
-				if (rect.w < 24) return null;
+				if (rect.w < 24 || !onCanvas(rect, canvasSize)) return null;
 				return (
 					<div
 						key={`fl${item.root}`}

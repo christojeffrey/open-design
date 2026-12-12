@@ -31,6 +31,7 @@ async function check() {
 async function render() {
 	const { chromium } = await import("playwright");
 	const server = await startServer({ root, port: 0, watchFiles: false });
+	await server.framesScanned();
 	const project = server.project();
 	const out = join(root, "out");
 	const browser = await chromium.launch();
