@@ -9,8 +9,10 @@ import type { View } from "../store";
 const LOADING_LIMIT = 6;
 /** A frame shows its content when it is nearer to the view than this many view sizes. */
 const MOUNT_MARGIN = 0.5;
-/** A frame narrower than this on screen shows as an empty box: its content cannot be read, and hundreds of iframes make the view slow. */
-export const MIN_CONTENT_WIDTH = 120;
+/** A frame whose longer side is shorter than this on screen shows as an empty box: its content cannot be read, and hundreds of iframes make the view slow. */
+export const MIN_CONTENT_SIZE = 48;
+/** Frames mount only after the view has been still this long: rendering a frame takes up to 100 ms, which makes a pan stutter. */
+const SETTLE_MILLIS = 120;
 /** The time that one animation frame spends rendering the HTML of frames that mount. */
 const RENDER_BUDGET_MILLIS = 24;
 
@@ -34,14 +36,21 @@ type Props = {
 export function FrameLayer({ items, cssVersion, view, canvasSize, offsetOf, pinnedRoots, onMeasure }: Props) {
 	const [mounted, setMounted] = useState<Set<Path>>(() => new Set());
 	const [loaded, setLoaded] = useState<Set<Path>>(() => new Set());
+	const [settled, setSettled] = useState(true);
 	const itemsByRoot = useMemo(() => new Map(items.map((item) => [item.root, item])), [items]);
 	const viewRect = { x: -view.x / view.zoom, y: -view.y / view.zoom, w: canvasSize.w / view.zoom, h: canvasSize.h / view.zoom };
 	const nearRect = grow(viewRect, MOUNT_MARGIN);
 	// A component or a board sizes to its content, so it always needs its iframe.
-	const showsContent = (item: Item) => pinnedRoots.has(item.root) || (overlaps(item, nearRect) && (item.autoSize || item.w * view.zoom >= MIN_CONTENT_WIDTH));
+	const showsContent = (item: Item) => pinnedRoots.has(item.root) || (overlaps(item, nearRect) && (item.autoSize || Math.max(item.w, item.h) * view.zoom >= MIN_CONTENT_SIZE));
 
 	useEffect(() => {
-		if (canvasSize.w === 0) return;
+		setSettled(false);
+		const timer = setTimeout(() => setSettled(true), SETTLE_MILLIS);
+		return () => clearTimeout(timer);
+	}, [view]);
+
+	useEffect(() => {
+		if (canvasSize.w === 0 || !settled) return;
 		const kept = new Set([...mounted].filter((root) => itemsByRoot.has(root)));
 		const centerX = viewRect.x + viewRect.w / 2;
 		const centerY = viewRect.y + viewRect.h / 2;
@@ -69,30 +78,36 @@ export function FrameLayer({ items, cssVersion, view, canvasSize, offsetOf, pinn
 			setMounted((current) => new Set([...current, ...ready]));
 		});
 		return () => cancelAnimationFrame(animationFrame);
-	}, [itemsByRoot, view, canvasSize, pinnedRoots, mounted, loaded]);
+	}, [itemsByRoot, view, canvasSize, pinnedRoots, mounted, loaded, settled]);
 
 	const onLoaded = useCallback((root: Path) => setLoaded((current) => (current.has(root) ? current : new Set(current).add(root))), []);
 
-	return (
-		<>
-			{items.map((item) => {
-				const offset = offsetOf(item.root);
-				return (
-					<CanvasFrame
-						key={item.root}
-						item={item}
-						x={item.x + (offset?.dx ?? 0)}
-						y={item.y + (offset?.dy ?? 0)}
-						mounted={mounted.has(item.root)}
-						showsContent={showsContent(item)}
-						cssVersion={cssVersion}
-						onMeasure={onMeasure}
-						onLoaded={onLoaded}
-					/>
-				);
-			})}
-		</>
-	);
+	// A pan renders this layer on each step. The frames keep their place in the world, so the list changes only when a frame starts or stops showing its content.
+	const shownRoots = items
+		.filter(showsContent)
+		.map((item) => item.root)
+		.join("\n");
+	const frames = useMemo(() => {
+		const shown = new Set(shownRoots.split("\n"));
+		return items.map((item) => {
+			const offset = offsetOf(item.root);
+			return (
+				<CanvasFrame
+					key={item.root}
+					item={item}
+					x={item.x + (offset?.dx ?? 0)}
+					y={item.y + (offset?.dy ?? 0)}
+					mounted={mounted.has(item.root)}
+					showsContent={shown.has(item.root)}
+					cssVersion={cssVersion}
+					onMeasure={onMeasure}
+					onLoaded={onLoaded}
+				/>
+			);
+		});
+	}, [items, shownRoots, mounted, cssVersion, offsetOf, onMeasure, onLoaded]);
+
+	return <>{frames}</>;
 }
 
 type CanvasFrameProps = {

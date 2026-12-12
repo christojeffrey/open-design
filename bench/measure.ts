@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Page, chromium } from "playwright";
 import { nodeAt, parse } from "../src/core/parse";
-import { MIN_CONTENT_WIDTH } from "../src/editor/canvas/FrameLayer";
+import { MIN_CONTENT_SIZE } from "../src/editor/canvas/FrameLayer";
 
 const out = resolve(process.argv[2] ?? "");
 const only = process.argv.slice(3);
@@ -67,7 +67,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	await page.goto(`http://localhost:${serverPort}/?run=${Date.now()}#page=${pageName}`);
 	await page.waitForSelector(".world > .frame");
 	const canvasDrawnMillis = performance.now() - loadStartedAt;
-	await page.waitForFunction(framesInViewShown, MIN_CONTENT_WIDTH, { polling: 100 });
+	await page.waitForFunction(framesInViewShown, MIN_CONTENT_SIZE, { polling: 100 });
 	const loadMillis = performance.now() - loadStartedAt;
 	const framesOnPage = await page.locator(".world > .frame").count();
 	const iframesRendered = await page.locator(".world iframe").count();
@@ -88,7 +88,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 
 	const zoomedInAt = performance.now();
 	await page.keyboard.press("Shift+0");
-	await page.waitForFunction(framesInViewShown, MIN_CONTENT_WIDTH, { polling: 20 });
+	await page.waitForFunction(framesInViewShown, MIN_CONTENT_SIZE, { polling: 20 });
 	const zoomInContentMillis = performance.now() - zoomedInAt;
 	const framesWithContentAt100 = await page.locator(".world iframe").count();
 	await page.waitForTimeout(1000);
@@ -226,13 +226,13 @@ async function measureFrames(page: Page, step: (index: number) => Promise<void>)
 	return { fps: Math.round(((frameTimes.length - 1) * 1000) / Math.max(1, last - first)), longestFrameMillis: Math.round(Math.max(0, ...gaps)) };
 }
 
-/** Whether each frame in the view that is wide enough to show its content shows it, with its stylesheet. */
-function framesInViewShown(minContentWidth: number): boolean {
+/** Whether each frame in the view that is large enough to show its content shows it, with its stylesheet. */
+function framesInViewShown(minContentSize: number): boolean {
 	const canvas = document.querySelector(".canvas")?.getBoundingClientRect();
 	if (!canvas) return false;
 	const frames = [...document.querySelectorAll(".world > .frame")].filter((frame) => {
 		const rect = frame.getBoundingClientRect();
-		return rect.width >= minContentWidth && rect.right > canvas.left && rect.left < canvas.right && rect.bottom > canvas.top && rect.top < canvas.bottom;
+		return Math.max(rect.width, rect.height) >= minContentSize && rect.right > canvas.left && rect.left < canvas.right && rect.bottom > canvas.top && rect.top < canvas.bottom;
 	});
 	return frames.every((frame) => {
 		const frameDocument = frame.querySelector("iframe")?.contentDocument;
