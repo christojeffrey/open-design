@@ -1,6 +1,7 @@
 /** The canvas layout of one page: its sections, frames and component sets. */
 import { numberAttribute, stringAttribute, elements } from "../core/parse";
-import { type Page, type Project, renderComponentHtml, renderFrameHtml } from "../core/project";
+import { type Page, type Project, componentsSource, renderComponentHtml, renderFrameHtml } from "../core/project";
+import type { FrameInfo } from "../core/render";
 import { SYSTEM_PAGE, renderCollectionBoard, renderTextStylesBoard } from "../core/tokens";
 import type { Rect } from "./boxes";
 
@@ -11,7 +12,8 @@ export type Item = Rect & {
 	members?: string[];
 	label: string;
 	sub: string;
-	html: string;
+	/** Rendering a frame of a large page takes long, so the canvas calls this only for the frames that it shows. */
+	renderHtml: () => string;
 	/** Frame position is set by attributes; a component set without x/y is placed automatically. */
 	autoSize: boolean;
 };
@@ -33,7 +35,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 		h: frame.h,
 		label: frame.name,
 		sub: `#${frame.id}`,
-		html: renderFrameHtml(project, frame),
+		renderHtml: () => cachedFrameHtml(project, page.text, frame),
 		autoSize: false,
 	}));
 
@@ -59,7 +61,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 			h: size.h,
 			label: name,
 			sub: componentDefinition ? componentDefinition.props.filter((prop) => prop.values).map((prop) => prop.name).join(" · ") : "",
-			html: renderComponentHtml(project, name),
+			renderHtml: () => renderComponentHtml(project, name),
 			autoSize: true,
 		});
 	});
@@ -77,6 +79,30 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 		};
 	});
 	return { items, sections };
+}
+
+let htmlProject: Project | null = null;
+let htmlComponents = "";
+/** The HTML of the frames rendered for `htmlProject`, by frame key. */
+let htmlByKey = new Map<string, string>();
+/** The HTML of the frames rendered for an earlier project with the same components. */
+let earlierHtmlByKey = new Map<string, string>();
+
+/** An edit changes one frame, so the frames whose source and components stay the same keep their HTML. */
+function cachedFrameHtml(project: Project, pageText: string, frame: FrameInfo): string {
+	if (project !== htmlProject) {
+		const components = componentsSource(project);
+		if (components !== htmlComponents) earlierHtmlByKey = new Map();
+		// A project that rendered no frame, such as one that only the problem check saw, keeps the earlier HTML.
+		else if (htmlByKey.size > 0) earlierHtmlByKey = htmlByKey;
+		htmlByKey = new Map();
+		htmlProject = project;
+		htmlComponents = components;
+	}
+	const key = `${frame.page}\n${frame.path}\n${pageText.slice(frame.node.start, frame.node.end)}`;
+	const html = htmlByKey.get(key) ?? earlierHtmlByKey.get(key) ?? renderFrameHtml(project, frame);
+	htmlByKey.set(key, html);
+	return html;
 }
 
 export function bounds(rects: Rect[]): Rect | null {
@@ -104,13 +130,13 @@ function systemBoards(project: Project, sizes: Map<string, { w: number; h: numbe
 	const { system } = project;
 	const items: Item[] = [];
 	let y = 0;
-	const add = (root: string, label: string, sub: string, html: string, members?: string[]) => {
+	const add = (root: string, label: string, sub: string, renderHtml: () => string, members?: string[]) => {
 		const size = sizes.get(root) ?? { w: 600, h: 200 };
-		items.push({ root, kind: "board", x: 0, y, w: size.w, h: size.h, label, sub, html, autoSize: true, members });
+		items.push({ root, kind: "board", x: 0, y, w: size.w, h: size.h, label, sub, renderHtml, autoSize: true, members });
 		y += size.h + BOARD_GAP;
 	};
-	for (const collection of system.collections) add(collection.path, collection.name, collection.modes.join(" · "), renderCollectionBoard(collection));
+	for (const collection of system.collections) add(collection.path, collection.name, collection.modes.join(" · "), () => renderCollectionBoard(collection));
 	const styles = system.textStyles.map((textStyle) => textStyle.path);
-	add(system.textStylesPath ?? "text-styles", "Text styles", `${styles.length}`, renderTextStylesBoard(system), styles);
+	add(system.textStylesPath ?? "text-styles", "Text styles", `${styles.length}`, () => renderTextStylesBoard(system), styles);
 	return items;
 }

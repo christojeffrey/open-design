@@ -5,13 +5,13 @@ import { type ElementNode, type Path, stringAttribute, elements, isComponentTag,
 import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
+import { FrameLayer } from "./canvas/FrameLayer";
 import { useHeldKeys, useWheelNavigation } from "./canvas/input";
 import { type Measure, measureLines } from "./canvas/measure";
 import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/Overlays";
 import { deeperPath, pickPath } from "./canvas/picking";
 import { NO_SNAP, type Guide, type Snap, snapRect } from "./canvas/snap";
 import { CommentLayer, startCommentAt } from "./Comments";
-import { FrameView } from "./FrameView";
 import { type Item, bounds, layoutPage } from "./layout";
 import { canvasMenu } from "./Menus";
 import { Rulers } from "./Rulers";
@@ -65,7 +65,18 @@ export function Canvas() {
 
 	const { items, sections } = useMemo(() => layoutPage(page, project, sizes), [page, project, sizes]);
 
-	const moved = (root: string) => (offset?.paths.some((path) => root === path || root.startsWith(`${path}.`)) ? offset : null);
+	const moved = useCallback((root: string) => (offset?.paths.some((path) => root === path || root.startsWith(`${path}.`)) ? offset : null), [offset]);
+	const pinnedRoots = useMemo(() => {
+		const pinnedPaths = editingText ? [...selected, editingText] : selected;
+		const pinnedItems = items.filter((item) => pinnedPaths.some((path) => path === item.root || path.startsWith(`${item.root}.`) || item.members?.includes(path)));
+		return new Set(pinnedItems.map((item) => item.root));
+	}, [items, selected, editingText]);
+	const measureFrame = useCallback((root: string, width: number, height: number) => {
+		setSizes((current) => {
+			const size = current.get(root);
+			return size && size.w === width && size.h === height ? current : new Map(current).set(root, { w: width, h: height });
+		});
+	}, []);
 	setBoxes(
 		items.map((item) => {
 			const moveOffset = moved(item.root);
@@ -554,29 +565,7 @@ export function Canvas() {
 						/>
 					);
 				})}
-				{items.map((item) => {
-					const moveOffset = moved(item.root);
-					return (
-						<div key={`${pageName}:${item.root}`} className={`frame ${item.kind}`} style={{ left: item.x + (moveOffset?.dx ?? 0), top: item.y + (moveOffset?.dy ?? 0), width: item.w, height: item.h }}>
-							<FrameView
-								root={item.root}
-								html={item.html}
-								cssVersion={cssVersion}
-								width={item.w}
-								height={item.h}
-								onMeasure={
-									item.autoSize
-										? (width, height) => {
-												const cur = sizes.get(item.root);
-												if (cur && cur.w === width && cur.h === height) return;
-												setSizes((sizes) => new Map(sizes).set(item.root, { w: width, h: height }));
-											}
-										: undefined
-								}
-							/>
-						</div>
-					);
-				})}
+				<FrameLayer key={pageName} items={items} cssVersion={cssVersion} view={currentView} canvasSize={size} offsetOf={moved} pinnedRoots={pinnedRoots} onMeasure={measureFrame} />
 			</div>
 
 			{currentView.zoom >= 8 && prefs.pixelGrid && <div className="pixel-grid" style={{ backgroundSize: `${currentView.zoom}px ${currentView.zoom}px`, backgroundPosition: `${currentView.x}px ${currentView.y}px` }} />}
