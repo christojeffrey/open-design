@@ -11,20 +11,8 @@ import { Icon } from "./ui";
 /** The menu item of a command, with its first key, its enabled state and, for a view toggle, its check mark. */
 export function commandItem(id: string, label?: string): MenuItem {
 	const found = command(id);
-	const checked = PREF_CHECKS[id]?.();
-	return { label: label ?? found.label, shortcut: keyLabel(found.keys?.[0]), run: found.run, disabled: found.enabled ? !found.enabled() : false, checked };
+	return { label: label ?? found.label, shortcut: keyLabel(found.keys?.[0]), run: found.run, disabled: found.enabled ? !found.enabled() : false, checked: found.checked?.() };
 }
-
-const PREF_CHECKS: Record<string, () => boolean> = {
-	"view.rulers": () => getState().prefs.rulers,
-	"view.pixelGrid": () => getState().prefs.pixelGrid,
-	"view.layoutGrids": () => getState().prefs.layoutGrids,
-	"view.dotGrid": () => getState().prefs.dotGrid,
-	"view.snap": () => getState().prefs.snap,
-	"view.left": () => getState().prefs.showLeft,
-	"view.right": () => getState().prefs.showRight,
-	"view.source": () => getState().prefs.showSource,
-};
 
 export function canvasMenu(): MenuItem[] {
 	const { selected, selection, page } = getState();

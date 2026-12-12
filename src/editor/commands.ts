@@ -46,6 +46,8 @@ export type Command = {
 	keys?: string[];
 	run: () => void;
 	enabled?: () => boolean;
+	/** Menus show a check when it returns true. */
+	checked?: () => boolean;
 	/** Copy, cut and paste run from the browser's clipboard events, so the key only shows in menus. */
 	native?: boolean;
 };
@@ -54,11 +56,17 @@ const hasSelection = () => getState().selected.length > 0;
 const single = () => getState().selected.length === 1;
 const notSystem = () => getState().page !== SYSTEM_PAGE;
 const notLibrary = () => !isLibraryPage(getState().page);
-const togglePref = (key: keyof Prefs, label: string) => () => {
-	const on = !getState().prefs[key];
-	setPrefs({ [key]: on });
-	toast(`${label} ${on ? "on" : "off"}`);
-};
+type BooleanPref = { [Key in keyof Prefs]: Prefs[Key] extends boolean ? Key : never }[keyof Prefs];
+
+/** The run and checked of a command that turns a pref on or off. With a toast label, the change also shows in a toast. */
+const togglePref = (key: BooleanPref, toastLabel?: string) => ({
+	run: () => {
+		const on = !getState().prefs[key];
+		setPrefs({ [key]: on });
+		if (toastLabel) toast(`${toastLabel} ${on ? "on" : "off"}`);
+	},
+	checked: () => getState().prefs[key],
+});
 
 export const COMMANDS: Command[] = [
 	{ id: "tool.move", label: "Move", group: "Tools", keys: ["v"], run: () => setTool("move") },
@@ -135,11 +143,11 @@ export const COMMANDS: Command[] = [
 	{ id: "view.zoom100", label: "Zoom to 100%", group: "View", keys: ["shift+0"], run: () => zoomTo(1) },
 	{ id: "view.fit", label: "Zoom to fit", group: "View", keys: ["shift+1"], run: () => fitView() },
 	{ id: "view.fitSelection", label: "Zoom to selection", group: "View", keys: ["shift+2"], run: () => fitView(selectionBounds()), enabled: hasSelection },
-	{ id: "view.rulers", label: "Rulers", group: "View", keys: ["shift+r"], run: togglePref("rulers", "Rulers") },
-	{ id: "view.pixelGrid", label: "Pixel grid", group: "View", keys: ["shift+'"], run: togglePref("pixelGrid", "Pixel grid") },
-	{ id: "view.layoutGrids", label: "Layout grids", group: "View", keys: ["ctrl+g"], run: togglePref("layoutGrids", "Layout grids") },
-	{ id: "view.dotGrid", label: "Dot grid", group: "View", run: togglePref("dotGrid", "Dot grid") },
-	{ id: "view.snap", label: "Snap to objects", group: "View", run: togglePref("snap", "Snapping") },
+	{ id: "view.rulers", label: "Rulers", group: "View", keys: ["shift+r"], ...togglePref("rulers", "Rulers") },
+	{ id: "view.pixelGrid", label: "Pixel grid", group: "View", keys: ["shift+'"], ...togglePref("pixelGrid", "Pixel grid") },
+	{ id: "view.layoutGrids", label: "Layout grids", group: "View", keys: ["ctrl+g"], ...togglePref("layoutGrids", "Layout grids") },
+	{ id: "view.dotGrid", label: "Dot grid", group: "View", ...togglePref("dotGrid", "Dot grid") },
+	{ id: "view.snap", label: "Snap to objects", group: "View", ...togglePref("snap", "Snapping") },
 	{
 		id: "view.ui",
 		label: "Show / hide UI",
@@ -151,9 +159,9 @@ export const COMMANDS: Command[] = [
 			setPrefs({ showLeft: show, showRight: show });
 		},
 	},
-	{ id: "view.left", label: "Left panel", group: "View", keys: ["alt+mod+1"], run: () => setPrefs({ showLeft: !getState().prefs.showLeft }) },
-	{ id: "view.right", label: "Right panel", group: "View", keys: ["alt+mod+2"], run: () => setPrefs({ showRight: !getState().prefs.showRight }) },
-	{ id: "view.source", label: "Source panel", group: "View", keys: ["mod+j"], run: () => setPrefs({ showSource: !getState().prefs.showSource }) },
+	{ id: "view.left", label: "Left panel", group: "View", keys: ["alt+mod+1"], ...togglePref("showLeft") },
+	{ id: "view.right", label: "Right panel", group: "View", keys: ["alt+mod+2"], ...togglePref("showRight") },
+	{ id: "view.source", label: "Source panel", group: "View", keys: ["mod+j"], ...togglePref("showSource") },
 	{ id: "view.problems", label: "Problems", group: "View", keys: ["shift+mod+m"], run: () => setState({ showProblems: !getState().showProblems }) },
 	{ id: "view.play", label: "Play prototype", group: "View", keys: ["p"], run: startPlay },
 
