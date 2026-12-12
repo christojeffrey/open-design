@@ -2,14 +2,28 @@
 
 A local design editor. The canvas and a text file are the same design: a canvas edit writes the file, and a file edit (bash, an agent, git) updates the open canvas.
 
+## Install
+
+- **App** (macOS): download `jeff-design-macos-arm64.dmg` (Apple Silicon) or `jeff-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/jeff-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/jeff-design.app`.
+- **CLI** (macOS), with Homebrew:
+
+  ```bash
+  brew tap christojeffrey/jeff-design https://github.com/christojeffrey/jeff-design
+  brew install jeff-design
+  ```
+
+  The formula is named `jeff-design` because homebrew-core has an unrelated `jd`; uninstall that one first if you have it. `jd render` uses Google Chrome, or the Chromium executable in `JD_BROWSER`.
+
+## Use
+
 ```bash
-bun install
-bun run dev ~/design/screens      # editor at http://localhost:4400
-bun run check ~/design/screens    # problems; exit 1 on an error
-bun run render ~/design/screens [filter]   # PNGs to <folder>/out/
-bun src/cli.ts comments ~/design/screens   # open comments
-bun test
+jd dev ~/design/screens                # editor at http://localhost:4400
+jd check ~/design/screens              # problems; exit 1 on an error
+jd render ~/design/screens [filter]    # PNGs to <folder>/out/
+jd comments ~/design/screens           # open comments
 ```
+
+From a checkout, `bun install` and then `bun src/cli.ts <command> <folder>` (or `bun run dev <folder>`).
 
 ## Folder
 
@@ -93,3 +107,28 @@ Each canvas edit splices only the text it changes: one attribute, one text, or w
 ## Tech stack
 
 Bun (server, bundler, tests), TypeScript, React 19 (editor UI), Tailwind CSS 4 compiler (`@tailwindcss/node`, `@tailwindcss/oxide`), tailwind-merge, lucide icons, Playwright Chromium (PNG render). The parser and the edits are in `src/core/` and have no dependencies.
+
+## Develop
+
+```bash
+bun install
+bun test
+bun run typecheck
+bun run build:cli               # dist/jd, one executable for this machine
+bun run build:app               # the desktop app; needs Rust (https://rustup.rs)
+bun bench/measure.ts <design folder> <out folder>   # canvas performance
+```
+
+- `src-tauri/` is the desktop app: a window around `jd dev`. It bundles `jd` as a sidecar, starts it on a free port for the folder you open, and keeps a list of recent folders.
+- `site/` is the landing page. `.github/workflows/pages.yml` publishes it to GitHub Pages.
+
+## Release
+
+Publish a GitHub release with a tag like `v0.2.0`. `.github/workflows/release.yml` then:
+
+1. sets that version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` for the build,
+2. builds `jd` and the app on Apple Silicon and Intel runners, and tests them,
+3. uploads `jd-macos-{arm64,x64}.tar.gz` and `jeff-design-macos-{arm64,x64}.dmg` to the release,
+4. writes `Formula/jeff-design.rb` with the new checksums and commits it to `main`.
+
+The app is ad-hoc signed. To sign and notarize it, add the `APPLE_*` secrets listed at the top of the workflow.

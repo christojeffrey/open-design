@@ -63,7 +63,7 @@ export function deletePage(name: string): void {
 	const page = getState().pages.find((candidate) => candidate.name === name);
 	confirm({
 		title: `Delete ${name}?`,
-		message: `This deletes ${name}${PAGE_SUFFIX} and its ${page?.frames.length ?? 0} frames from the folder. Only git or the vault history can bring it back.`,
+		message: `This deletes ${name}${PAGE_SUFFIX} and its ${page?.frames.length ?? 0} frames from the folder. Only git or a backup can bring it back.`,
 		submit: "Delete page",
 		danger: true,
 		onSubmit: () => {

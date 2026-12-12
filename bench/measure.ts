@@ -1,31 +1,36 @@
 #!/usr/bin/env bun
 /**
- * bun bench/measure.ts <out folder> [folder name…]
+ * bun bench/measure.ts <design folder> <out folder> [folder name…]
  *
- * Writes fresh test folders with bench/make-folders.ts, then opens the editor on each in headless Chromium and prints
- * one table row per folder. The editor runs on ports from 4410 up.
+ * Writes fresh test folders from <design folder> with bench/make-folders.ts, then opens the editor on each in headless
+ * Chromium and prints one table row per folder. The editor runs on ports from 4410 up.
+ *
+ * BENCH_PAGE names the page to open in `copy`, the copy of the design folder (default: the first page).
+ * BENCH_RENDER is the `jd render` filter to time on `copy` (default: none, which skips the render).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Page, chromium } from "playwright";
 import { nodeAt, parse } from "../src/core/parse";
 import { MIN_CONTENT_SIZE } from "../src/editor/canvas/FrameLayer";
 
-const out = resolve(process.argv[2] ?? "");
-const only = process.argv.slice(3);
+const [source = "", outArgument = ""] = process.argv.slice(2);
+const out = resolve(outArgument);
+const only = process.argv.slice(4);
+const COPY_PAGE = process.env.BENCH_PAGE ?? readdirSync(resolve(source)).find((file) => file.endsWith(".design.jsx") && !["components.design.jsx", "system.design.jsx"].includes(file))?.replace(".design.jsx", "") ?? "";
 const CASES = [
 	{ folder: "frames-50", page: "bench" },
 	{ folder: "frames-150", page: "bench" },
 	{ folder: "frames-300", page: "bench" },
-	{ folder: "vault", page: "inbound" },
+	{ folder: "copy", page: COPY_PAGE },
 ].filter((testCase) => only.length === 0 || only.includes(testCase.folder));
 const VIEWPORT = { width: 1440, height: 900 };
 const TIMEOUT_MILLIS = 300_000;
-const RENDER_FILTER = "users-roles#";
+const RENDER_FILTER = process.env.BENCH_RENDER ?? "";
 
 type Result = Record<string, string | number>;
 
-const made = Bun.spawnSync(["bun", join(import.meta.dir, "make-folders.ts"), out], { stdout: "inherit", stderr: "inherit" });
+const made = Bun.spawnSync(["bun", join(import.meta.dir, "make-folders.ts"), source, out], { stdout: "inherit", stderr: "inherit" });
 if (made.exitCode !== 0) process.exit(made.exitCode ?? 1);
 
 const browser = await chromium.launch({ channel: "chromium" });
@@ -125,7 +130,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	await page.close();
 	server.kill();
 	await server.exited;
-	const render = pageName === "inbound" ? measureRender(folder) : null;
+	const render = folder.endsWith("/copy") && RENDER_FILTER ? measureRender(folder) : null;
 	return {
 		folder: folder.split("/").pop() ?? folder,
 		frames: framesOnPage,

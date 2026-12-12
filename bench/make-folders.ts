@@ -1,35 +1,46 @@
 #!/usr/bin/env bun
 /**
- * bun bench/make-folders.ts <out folder>
+ * bun bench/make-folders.ts <design folder> <out folder>
  *
  * Writes the test folders `frames-50`, `frames-150` and `frames-300` into <out folder>. Each has one page `bench`
- * with that many frames, copied in turn from the frames of the example transfer page, with its components, system
- * and config. Also copies the whole example screens folder to `vault`.
+ * with that many frames, copied in turn from the frames of the page of <design folder> that has the most frames,
+ * with its components, system and config. Also copies the whole design folder to `copy`.
  */
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { expandHome } from "../src/server/server";
 
-const SOURCE = join(homedir(), "design/screens");
 export const FRAME_COUNTS = [50, 150, 300];
 const FRAMES_PER_ROW = 10;
 const COLUMN_WIDTH = 1600;
 const ROW_HEIGHT = 1100;
 
-const out = resolve(process.argv[2] ?? "");
-if (!process.argv[2] || out.startsWith(resolve(join(homedir(), "Documents/obsidian")))) {
-	console.log("usage: bun bench/make-folders.ts <out folder outside the vault>");
+const [sourceArgument, outArgument] = process.argv.slice(2);
+const SOURCE = resolve(expandHome(sourceArgument ?? ""));
+const out = resolve(expandHome(outArgument ?? ""));
+if (!sourceArgument || !outArgument || out.startsWith(SOURCE)) {
+	console.log("usage: bun bench/make-folders.ts <design folder> <out folder outside the design folder>");
 	process.exit(2);
 }
 
-const transfer = readFileSync(join(SOURCE, "transfer.design.jsx"), "utf8");
-const sourceFrames = [...transfer.matchAll(/^\t<Frame [\s\S]*?^\t<\/Frame>/gm)].map((match) => match[0].replace(/ goto="[^"]*"/g, ""));
+const FRAME = /^\t<Frame [\s\S]*?^\t<\/Frame>/gm;
+const pageTexts = readdirSync(SOURCE)
+	.filter((file) => file.endsWith(".design.jsx"))
+	.map((file) => readFileSync(join(SOURCE, file), "utf8"));
+const biggestPage = pageTexts.sort((a, b) => [...b.matchAll(FRAME)].length - [...a.matchAll(FRAME)].length)[0] ?? "";
+const sourceFrames = [...biggestPage.matchAll(FRAME)].map((match) => match[0].replace(/ goto="[^"]*"/g, ""));
+if (sourceFrames.length === 0) {
+	console.log(`${SOURCE} has no page with frames`);
+	process.exit(1);
+}
 
 for (const count of FRAME_COUNTS) {
 	const folder = join(out, `frames-${count}`);
 	rmSync(folder, { recursive: true, force: true });
 	mkdirSync(folder, { recursive: true });
-	for (const file of ["components.design.jsx", "system.design.jsx", "design.config.json"]) cpSync(join(SOURCE, file), join(folder, file));
+	for (const file of ["components.design.jsx", "system.design.jsx", "design.config.json"]) {
+		if (existsSync(join(SOURCE, file))) cpSync(join(SOURCE, file), join(folder, file));
+	}
 	const frames = Array.from({ length: count }, (_, index) => {
 		const frame = sourceFrames[index % sourceFrames.length] ?? "";
 		const x = (index % FRAMES_PER_ROW) * COLUMN_WIDTH;
@@ -40,7 +51,7 @@ for (const count of FRAME_COUNTS) {
 	console.log(folder);
 }
 
-const vault = join(out, "vault");
-rmSync(vault, { recursive: true, force: true });
-cpSync(SOURCE, vault, { recursive: true, filter: (path) => !path.startsWith(join(SOURCE, "out")) });
-console.log(vault);
+const copy = join(out, "copy");
+rmSync(copy, { recursive: true, force: true });
+cpSync(SOURCE, copy, { recursive: true, filter: (path) => !path.startsWith(join(SOURCE, "out")) });
+console.log(copy);
