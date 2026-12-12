@@ -1,0 +1,24 @@
+{
+	"$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+	"name": "open-design",
+	"owner": {
+		"name": "christojeffrey",
+		"url": "https://github.com/christojeffrey"
+	},
+	"metadata": {
+		"description": "Skills for open-design, the design editor whose canvas and *.design.jsx text files are the same design."
+	},
+	"plugins": [
+		{
+			"name": "open-design",
+			"source": "./",
+			"description": "Read, write, check and render open-design *.design.jsx pages, components, tokens and comments.",
+			"homepage": "https://christojeffrey.github.io/open-design/",
+			"repository": "https://github.com/christojeffrey/open-design",
+			"category": "design",
+			"keywords": ["design", "tailwind", "jsx", "canvas"],
+			"strict": false,
+			"skills": ["./skills/open-design"]
+		}
+	]
+}

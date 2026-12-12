@@ -14,6 +14,21 @@ A local design editor. The canvas and a text file are the same design: a canvas 
 
   It installs the commands `open-design` and its short alias `opd`. Use the full formula name: a plain `brew install open-design` installs an unrelated cask with that name. `open-design render` uses Google Chrome, or the Chromium executable in `OPEN_DESIGN_BROWSER`.
 
+## Agent skill
+
+`skills/open-design/SKILL.md` teaches a coding agent the file format, the `check` → `render` loop, and how to answer comments.
+
+```bash
+npx skills add christojeffrey/open-design        # Claude Code, Codex, Cursor and other agents
+```
+
+In Claude Code you can also add this repository as a plugin marketplace:
+
+```
+/plugin marketplace add christojeffrey/open-design
+/plugin install open-design@open-design
+```
+
 ## Use
 
 ```bash
