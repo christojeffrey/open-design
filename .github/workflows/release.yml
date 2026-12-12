@@ -1,0 +1,136 @@
+# Builds the jd CLI and the macOS app for Apple Silicon and Intel.
+#   On a published GitHub release: sets the version from the tag (v1.2.3), uploads the files to the release, and
+#   updates Formula/jeff-design.rb on main.
+#   On a pull request that touches the build, or by hand: builds and keeps the files as workflow artifacts.
+#
+# The app is ad-hoc signed. To sign and notarize it, add the secrets APPLE_CERTIFICATE (base64 .p12),
+# APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD (app-specific) and APPLE_TEAM_ID.
+name: Release
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/**
+      - src-tauri/**
+      - package.json
+      - bun.lock
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    env:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Set the version from the release tag
+        if: github.event_name == 'release'
+        run: bun scripts/set-version.ts "$GITHUB_REF_NAME"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Test
+        run: |
+          bun run typecheck
+          bun test
+
+      - name: Build the CLI
+        run: |
+          bun scripts/build-cli.ts dist/jd
+          dist/jd --version
+          mkdir -p "$RUNNER_TEMP/smoke"
+          printf '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div class="p-4">Hello</div>\n</Frame>\n' > "$RUNNER_TEMP/smoke/home.design.jsx"
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/jd" check smoke && "$GITHUB_WORKSPACE/dist/jd" render smoke)
+          test -s "$RUNNER_TEMP/smoke/out/home/home.png"
+          tar -czf dist/jd-macos-${{ matrix.arch }}.tar.gz -C dist jd
+
+      - name: Build the app
+        run: |
+          # Tauri takes a set but empty APPLE_* variable as a signing request: unset the ones without a secret.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
+          bun scripts/build-app.ts --bundles app,dmg
+          cp src-tauri/target/*/release/bundle/dmg/*.dmg dist/jeff-design-macos-${{ matrix.arch }}.dmg
+
+      - name: Upload to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/jd-macos-${{ matrix.arch }}.tar.gz dist/jeff-design-macos-${{ matrix.arch }}.dmg --clobber
+
+      - name: Keep as workflow artifacts
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jeff-design-macos-${{ matrix.arch }}
+          path: |
+            dist/jd-macos-${{ matrix.arch }}.tar.gz
+            dist/jeff-design-macos-${{ matrix.arch }}.dmg
+
+  formula:
+    name: Update the Homebrew formula
+    needs: build
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Write the formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern 'jd-macos-*.tar.gz' --dir "$RUNNER_TEMP/release"
+          arm64=$(shasum -a 256 "$RUNNER_TEMP/release/jd-macos-arm64.tar.gz" | cut -d' ' -f1)
+          x64=$(shasum -a 256 "$RUNNER_TEMP/release/jd-macos-x64.tar.gz" | cut -d' ' -f1)
+          bun scripts/formula.ts "${GITHUB_REF_NAME#v}" "$arm64" "$x64"
+
+      - name: Commit the formula
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/jeff-design.rb
+          git diff --cached --quiet && exit 0
+          git commit -m "Update the Homebrew formula to $GITHUB_REF_NAME"
+          git push
