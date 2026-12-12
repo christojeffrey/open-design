@@ -1,10 +1,11 @@
 {
-	"name": "jeff-design",
+	"name": "open-design",
 	"version": "0.1.0",
 	"private": true,
 	"type": "module",
 	"bin": {
-		"jd": "src/cli.ts"
+		"open-design": "src/cli.ts",
+		"opd": "src/cli.ts"
 	},
 	"scripts": {
 		"dev": "bun src/cli.ts dev",

@@ -1,12 +1,12 @@
 [package]
-name = "jeff-design"
+name = "open-design"
 version = "0.1.0"
 description = "A local design editor whose canvas and text files are the same design"
 edition = "2021"
 publish = false
 
 [lib]
-name = "jeff_design_lib"
+name = "open_design_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

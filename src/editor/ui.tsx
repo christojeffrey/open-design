@@ -257,7 +257,7 @@ export function PanelSection({
 	empty?: boolean;
 	id?: string;
 }) {
-	const key = id ? `jd-open-${id}` : null;
+	const key = id ? `open-design-open-${id}` : null;
 	const [open, setOpen] = useState(() => (key ? (localStorage.getItem(key) ?? String(defaultOpen)) === "true" : defaultOpen));
 	const toggle = () => {
 		setOpen(!open);

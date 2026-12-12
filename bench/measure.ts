@@ -6,7 +6,7 @@
  * Chromium and prints one table row per folder. The editor runs on ports from 4410 up.
  *
  * BENCH_PAGE names the page to open in `copy`, the copy of the design folder (default: the first page).
- * BENCH_RENDER is the `jd render` filter to time on `copy` (default: none, which skips the render).
+ * BENCH_RENDER is the `open-design render` filter to time on `copy` (default: none, which skips the render).
  */
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -50,7 +50,7 @@ writeFileSync(join(out, "results.json"), JSON.stringify(results, null, "\t"));
 async function measureFolder(folder: string, pageName: string, serverPort: number): Promise<Result> {
 	const startedAt = performance.now();
 	const server = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), "dev", folder], { env: { ...process.env, PORT: String(serverPort) }, stdout: "pipe", stderr: "inherit" });
-	await waitForLine(server.stdout, "jeff-design:");
+	await waitForLine(server.stdout, "open-design:");
 	const serverStartMillis = performance.now() - startedAt;
 
 	const page = await browser.newPage({ viewport: VIEWPORT });
@@ -155,7 +155,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 		"file edit ms": shown ? Math.round(fileEditMillis) : "timeout",
 		"file to page message ms": pageMessage ? Math.round(pageMessage.at - writtenAt) : "none",
 		"css rebuild ms": pageMessage && cssMessage ? Math.round(cssMessage.at - pageMessage.at) : "none",
-		[`jd render ${RENDER_FILTER}`]: render ? `${render.pngs} PNGs in ${seconds(render.millis)} s${render.failed ? ", failed" : ""}` : "",
+		[`open-design render ${RENDER_FILTER}`]: render ? `${render.pngs} PNGs in ${seconds(render.millis)} s${render.failed ? ", failed" : ""}` : "",
 	};
 }
 

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
-// Embedded in the `jd` executable, which has no node_modules to resolve "tailwindcss" from.
+// Embedded in the `open-design` executable, which has no node_modules to resolve "tailwindcss" from.
 import embeddedTailwind from "tailwindcss/index.css" with { type: "file" };
 
 export type CssCompiler = { build: (texts: string[]) => string; assetPath: (url: string) => string | null };

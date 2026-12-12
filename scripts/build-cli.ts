@@ -1,12 +1,12 @@
 /**
- * Builds the `jd` CLI as one executable for this machine's platform: bun scripts/build-cli.ts [outfile]
+ * Builds the `open-design` CLI as one executable for this machine's platform: bun scripts/build-cli.ts [outfile]
  *
  * lightningcss picks its native module with a computed require, which `bun build --compile` cannot follow,
  * so a plugin rewrites that require to the package of this platform.
  */
 import { familySync, MUSL } from "detect-libc";
 
-const outfile = process.argv[2] ?? "dist/jd";
+const outfile = process.argv[2] ?? "dist/open-design";
 const parts: string[] = [process.platform, process.arch];
 if (process.platform === "linux") parts.push(familySync() === MUSL ? "musl" : "gnu");
 else if (process.platform === "win32") parts.push("msvc");
@@ -16,7 +16,7 @@ const result = await Bun.build({
 	entrypoints: ["src/cli.ts"],
 	compile: { outfile },
 	minify: true,
-	// Playwright reaches these only for Firefox BiDi and Electron, which jd does not use.
+	// Playwright reaches these only for Firefox BiDi and Electron, which open-design does not use.
 	external: ["chromium-bidi", "electron"],
 	plugins: [
 		{

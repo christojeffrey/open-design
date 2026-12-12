@@ -1,7 +1,7 @@
-//! The jeff-design app: a window around the `jd dev` editor server.
+//! The open-design app: a window around the `open-design dev` editor server.
 //!
 //! The window starts on the start page (ui/index.html), which lists recent folders. Opening a folder starts the
-//! bundled `jd` executable on a free port and points the window at it. Only one folder is open at a time.
+//! bundled `open-design` executable on a free port and points the window at it. Only one folder is open at a time.
 
 use std::fs;
 use std::net::TcpListener;
@@ -16,10 +16,10 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 const MAX_RECENT: usize = 8;
-const READY_LINE: &str = "jeff-design:";
+const READY_LINE: &str = "open-design:";
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The running `jd dev` server, and the URL of the start page to come back to.
+/// The running `open-design dev` server, and the URL of the start page to come back to.
 struct Editor {
     server: Mutex<Option<CommandChild>>,
     start_url: Mutex<Option<Url>>,
@@ -70,7 +70,7 @@ fn show_start_page(app: &AppHandle) {
     if let Some(url) = app.state::<Editor>().start_url.lock().unwrap().clone() {
         let _ = window.navigate(url);
     }
-    let _ = window.set_title("jeff-design");
+    let _ = window.set_title("open-design");
 }
 
 /// The folders opened before, most recent first.
@@ -98,12 +98,12 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
     let port = free_port()?;
     let (mut events, child) = app
         .shell()
-        .sidecar("jd")
+        .sidecar("open-design")
         .map_err(|error| error.to_string())?
         .args(["dev", folder_text.as_str()])
         .env("PORT", port.to_string())
         .spawn()
-        .map_err(|error| format!("could not start jd: {error}"))?;
+        .map_err(|error| format!("could not start open-design: {error}"))?;
     let pid = child.pid();
     *app.state::<Editor>().server.lock().unwrap() = Some(child);
 
@@ -130,7 +130,7 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
     if !ready {
         stop_server(&app);
         let detail = output.trim();
-        return Err(if detail.is_empty() { "jd did not start".to_string() } else { detail.to_string() });
+        return Err(if detail.is_empty() { "open-design did not start".to_string() } else { detail.to_string() });
     }
 
     // Keep reading the server's output so that it never blocks on a full pipe, and come back to the start page
@@ -151,7 +151,7 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
     remember(&app, &folder_text);
     let window = app.get_webview_window("main").ok_or("no window")?;
     let name = folder.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or(folder_text.clone());
-    let _ = window.set_title(&format!("{name} — jeff-design"));
+    let _ = window.set_title(&format!("{name} — open-design"));
     let url = Url::parse(&format!("http://localhost:{port}/")).map_err(|error| error.to_string())?;
     window.navigate(url).map_err(|error| error.to_string())?;
     Ok(true)
@@ -191,7 +191,7 @@ pub fn run() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("error while building jeff-design");
+        .expect("error while building open-design");
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {

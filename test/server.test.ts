@@ -19,7 +19,7 @@ let stop = () => {};
 afterEach(() => stop());
 
 async function startOnFolder(page: string) {
-	const folder = mkdtempSync(join(tmpdir(), "jeff-design-"));
+	const folder = mkdtempSync(join(tmpdir(), "open-design-"));
 	writeFileSync(join(folder, "components.design.jsx"), COMPONENTS);
 	writeFileSync(join(folder, "home.design.jsx"), page);
 	const server = await startServer({ root: folder, port: 0, watchFiles: false });

@@ -1,6 +1,6 @@
-# Builds the jd CLI and the macOS app for Apple Silicon and Intel.
+# Builds the open-design CLI and the macOS app for Apple Silicon and Intel.
 #   On a published GitHub release: sets the version from the tag (v1.2.3), uploads the files to the release, and
-#   updates Formula/jeff-design.rb on main.
+#   updates Formula/open-design-cli.rb on main.
 #   On a pull request that touches the build, or by hand: builds and keeps the files as workflow artifacts.
 #
 # The app is ad-hoc signed. To sign and notarize it, add the secrets APPLE_CERTIFICATE (base64 .p12),
@@ -71,13 +71,13 @@ jobs:
 
       - name: Build the CLI
         run: |
-          bun scripts/build-cli.ts dist/jd
-          dist/jd --version
+          bun scripts/build-cli.ts dist/open-design
+          dist/open-design --version
           mkdir -p "$RUNNER_TEMP/smoke"
           printf '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div class="p-4">Hello</div>\n</Frame>\n' > "$RUNNER_TEMP/smoke/home.design.jsx"
-          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/jd" check smoke && "$GITHUB_WORKSPACE/dist/jd" render smoke)
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/open-design" check smoke && "$GITHUB_WORKSPACE/dist/open-design" render smoke)
           test -s "$RUNNER_TEMP/smoke/out/home/home.png"
-          tar -czf dist/jd-macos-${{ matrix.arch }}.tar.gz -C dist jd
+          tar -czf dist/open-design-cli-macos-${{ matrix.arch }}.tar.gz -C dist open-design
 
       - name: Build the app
         run: |
@@ -86,22 +86,22 @@ jobs:
             if [ -z "${!name}" ]; then unset "$name"; fi
           done
           bun scripts/build-app.ts --bundles app,dmg
-          cp src-tauri/target/*/release/bundle/dmg/*.dmg dist/jeff-design-macos-${{ matrix.arch }}.dmg
+          cp src-tauri/target/*/release/bundle/dmg/*.dmg dist/open-design-macos-${{ matrix.arch }}.dmg
 
       - name: Upload to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/jd-macos-${{ matrix.arch }}.tar.gz dist/jeff-design-macos-${{ matrix.arch }}.dmg --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/open-design-cli-macos-${{ matrix.arch }}.tar.gz dist/open-design-macos-${{ matrix.arch }}.dmg --clobber
 
       - name: Keep as workflow artifacts
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: jeff-design-macos-${{ matrix.arch }}
+          name: open-design-macos-${{ matrix.arch }}
           path: |
-            dist/jd-macos-${{ matrix.arch }}.tar.gz
-            dist/jeff-design-macos-${{ matrix.arch }}.dmg
+            dist/open-design-cli-macos-${{ matrix.arch }}.tar.gz
+            dist/open-design-macos-${{ matrix.arch }}.dmg
 
   formula:
     name: Update the Homebrew formula
@@ -121,16 +121,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern 'jd-macos-*.tar.gz' --dir "$RUNNER_TEMP/release"
-          arm64=$(shasum -a 256 "$RUNNER_TEMP/release/jd-macos-arm64.tar.gz" | cut -d' ' -f1)
-          x64=$(shasum -a 256 "$RUNNER_TEMP/release/jd-macos-x64.tar.gz" | cut -d' ' -f1)
+          gh release download "$GITHUB_REF_NAME" --pattern 'open-design-cli-macos-*.tar.gz' --dir "$RUNNER_TEMP/release"
+          arm64=$(shasum -a 256 "$RUNNER_TEMP/release/open-design-cli-macos-arm64.tar.gz" | cut -d' ' -f1)
+          x64=$(shasum -a 256 "$RUNNER_TEMP/release/open-design-cli-macos-x64.tar.gz" | cut -d' ' -f1)
           bun scripts/formula.ts "${GITHUB_REF_NAME#v}" "$arm64" "$x64"
 
       - name: Commit the formula
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/jeff-design.rb
+          git add Formula/open-design-cli.rb
           git diff --cached --quiet && exit 0
           git commit -m "Update the Homebrew formula to $GITHUB_REF_NAME"
           git push

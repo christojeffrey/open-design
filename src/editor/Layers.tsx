@@ -361,7 +361,7 @@ function Assets() {
 	}, [normalizedQuery]);
 	const canInsert = selected.length === 1 && insertTarget() !== null;
 	const dragData = (kind: "component" | "icon", name: string) => (event: React.DragEvent) => {
-		event.dataTransfer.setData("application/x-jd", JSON.stringify({ kind, name }));
+		event.dataTransfer.setData("application/x-open-design", JSON.stringify({ kind, name }));
 		event.dataTransfer.effectAllowed = "copy";
 	};
 	return (

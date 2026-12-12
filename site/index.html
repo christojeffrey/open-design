@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>jeff-design — the canvas is the file</title>
+		<title>open-design — the canvas is the file</title>
 		<meta name="description" content="A local design editor for macOS. Every canvas edit writes a text file, and every file edit, from you, git or an agent, redraws the canvas." />
 		<link rel="icon" href="favicon.png" />
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -188,12 +188,12 @@
 	<body>
 		<div class="wrap">
 			<nav>
-				<a class="brand" href="#"><img src="icon.png" alt="" />jeff-design</a>
+				<a class="brand" href="#"><img src="icon.png" alt="" />open-design</a>
 				<div class="links">
 					<a href="#how" class="hide-sm">How it works</a>
 					<a href="#cli" class="hide-sm">CLI</a>
 					<a href="#install">Install</a>
-					<a href="https://github.com/christojeffrey/jeff-design">GitHub</a>
+					<a href="https://github.com/christojeffrey/open-design">GitHub</a>
 				</div>
 			</nav>
 
@@ -203,10 +203,10 @@
 					<h1 class="rise d1">The canvas<br />is <em>the file.</em></h1>
 				</div>
 				<div class="rise d2">
-					<p class="lead">Draw on a canvas and jeff-design writes a plain <code>.design.jsx</code> file. Change that file in your editor, with git, or with an agent, and the canvas redraws. One design, two ways to edit it.</p>
+					<p class="lead">Draw on a canvas and open-design writes a plain <code>.design.jsx</code> file. Change that file in your editor, with git, or with an agent, and the canvas redraws. One design, two ways to edit it.</p>
 					<div class="actions">
-						<a class="button primary" href="https://github.com/christojeffrey/jeff-design/releases/latest/download/jeff-design-macos-arm64.dmg">Download for Mac <small>Apple Silicon</small></a>
-						<a class="button ghost" href="https://github.com/christojeffrey/jeff-design/releases/latest/download/jeff-design-macos-x64.dmg">Intel</a>
+						<a class="button primary" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-arm64.dmg">Download for Mac <small>Apple Silicon</small></a>
+						<a class="button ghost" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-x64.dmg">Intel</a>
 					</div>
 					<p class="fine">Free. Works offline. Your files never leave your folder.</p>
 				</div>
@@ -271,24 +271,24 @@
 			<section class="block" id="cli">
 				<div class="cli">
 					<div>
-						<div class="eyebrow">The jd command</div>
+						<div class="eyebrow">The open-design command</div>
 						<h2>Check it in CI. <em>Render</em> it anywhere.</h2>
-						<p>The <code>jd</code> command line tool opens the editor in your browser, lists problems with a non-zero exit code, takes a PNG of every frame, and prints the open comments, so a script or an agent can reply to them.</p>
+						<p>The <code>open-design</code> command line tool opens the editor in your browser, lists problems with a non-zero exit code, takes a PNG of every frame, and prints the open comments, so a script or an agent can reply to them. <code>opd</code> is the short alias.</p>
 					</div>
-					<div class="terminal" aria-label="jd commands">
+					<div class="terminal" aria-label="open-design commands">
 						<div class="bar"><i></i><i></i><i></i></div>
-						<pre><span class="p">$ </span>jd dev ./screens
-<span class="o">jeff-design: http://localhost:4400</span>
+						<pre><span class="p">$ </span>open-design dev ./screens
+<span class="o">open-design: http://localhost:4400</span>
 
-<span class="p">$ </span>jd check ./screens
+<span class="p">$ </span>open-design check ./screens
 <span class="o">checkout.design.jsx:1  warning  frame "pay" has no mobile frame "pay-mobile"
 0 errors, 1 warnings</span>
 
-<span class="p">$ </span>jd render ./screens checkout#
+<span class="p">$ </span>open-design render ./screens checkout#
 <span class="o">screens/out/checkout/pay.png
 1 PNGs</span>
 
-<span class="p">$ </span>jd comments ./screens
+<span class="p">$ </span>opd comments ./screens
 <span class="o">checkout.comments.jsx:1  c1  open  #pay  jeff: Bigger total?
 1 open comments</span></pre>
 					</div>
@@ -308,8 +308,8 @@
 						<h3>The app</h3>
 						<p>Open a design folder from the start page or with ⌘O. Recent folders are one click away.</p>
 						<div class="actions">
-							<a class="button primary" href="https://github.com/christojeffrey/jeff-design/releases/latest/download/jeff-design-macos-arm64.dmg">Apple Silicon <small>.dmg</small></a>
-							<a class="button ghost" href="https://github.com/christojeffrey/jeff-design/releases/latest/download/jeff-design-macos-x64.dmg">Intel <small>.dmg</small></a>
+							<a class="button primary" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-arm64.dmg">Apple Silicon <small>.dmg</small></a>
+							<a class="button ghost" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-x64.dmg">Intel <small>.dmg</small></a>
 						</div>
 						<details>
 							<summary>macOS says it can't check the app</summary>
@@ -318,25 +318,25 @@
 								<li>Open it once and close the warning.</li>
 								<li>Go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>.</li>
 							</ol>
-							<p>Or run <code>xattr -dr com.apple.quarantine /Applications/jeff-design.app</code> in Terminal.</p>
+							<p>Or run <code>xattr -dr com.apple.quarantine /Applications/open-design.app</code> in Terminal.</p>
 						</details>
 					</div>
 					<div class="panel">
 						<h3>The CLI, with Homebrew</h3>
-						<p>Installs the <code>jd</code> command. <code>jd render</code> uses Google Chrome to take the PNGs.</p>
-						<div class="copy"><code>brew tap christojeffrey/jeff-design https://github.com/christojeffrey/jeff-design</code><button type="button" data-copy>Copy</button></div>
-						<div class="copy"><code>brew install jeff-design</code><button type="button" data-copy>Copy</button></div>
+						<p>Installs the <code>open-design</code> command and its short alias <code>opd</code>. <code>render</code> uses Google Chrome to take the PNGs.</p>
+						<div class="copy"><code>brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design</code><button type="button" data-copy>Copy</button></div>
+						<div class="copy"><code>brew install christojeffrey/open-design/open-design-cli</code><button type="button" data-copy>Copy</button></div>
 						<details>
-							<summary>Already have homebrew's <code>jd</code>?</summary>
-							<p>Homebrew's own <code>jd</code> is a JSON diff tool with the same command name. Both install a command named <code>jd</code>, so uninstall that one first with <code>brew uninstall jd</code>.</p>
+							<summary>Why the long install name?</summary>
+							<p>Homebrew has an unrelated app called <code>open-design</code>, so a plain <code>brew install open-design</code> installs that one. The full name <code>christojeffrey/open-design/open-design-cli</code> picks this CLI.</p>
 						</details>
 					</div>
 				</div>
 			</section>
 
 			<footer>
-				<span>jeff-design · a local design editor</span>
-				<span><a href="https://github.com/christojeffrey/jeff-design/releases">Releases</a> · <a href="https://github.com/christojeffrey/jeff-design">Source</a></span>
+				<span>open-design · a local design editor</span>
+				<span><a href="https://github.com/christojeffrey/open-design/releases">Releases</a> · <a href="https://github.com/christojeffrey/open-design">Source</a></span>
 			</footer>
 		</div>
 

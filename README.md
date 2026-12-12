@@ -1,26 +1,27 @@
-# jeff-design
+# open-design
 
 A local design editor. The canvas and a text file are the same design: a canvas edit writes the file, and a file edit (bash, an agent, git) updates the open canvas.
 
 ## Install
 
-- **App** (macOS): download `jeff-design-macos-arm64.dmg` (Apple Silicon) or `jeff-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/jeff-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/jeff-design.app`.
+- **App** (macOS): download `open-design-macos-arm64.dmg` (Apple Silicon) or `open-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/open-design.app`.
 - **CLI** (macOS), with Homebrew:
 
   ```bash
-  brew tap christojeffrey/jeff-design https://github.com/christojeffrey/jeff-design
-  brew install jeff-design
+  brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design
+  brew install christojeffrey/open-design/open-design-cli
   ```
 
-  The formula is named `jeff-design` because homebrew-core has an unrelated `jd`; uninstall that one first if you have it. `jd render` uses Google Chrome, or the Chromium executable in `JD_BROWSER`.
+  It installs the commands `open-design` and its short alias `opd`. Use the full formula name: a plain `brew install open-design` installs an unrelated cask with that name. `open-design render` uses Google Chrome, or the Chromium executable in `OPEN_DESIGN_BROWSER`.
 
 ## Use
 
 ```bash
-jd dev ~/design/screens                # editor at http://localhost:4400
-jd check ~/design/screens              # problems; exit 1 on an error
-jd render ~/design/screens [filter]    # PNGs to <folder>/out/
-jd comments ~/design/screens           # open comments
+open-design dev ~/design/screens                # editor at http://localhost:4400
+open-design check ~/design/screens              # problems; exit 1 on an error
+open-design render ~/design/screens [filter]    # PNGs to <folder>/out/
+open-design comments ~/design/screens           # open comments
+opd check ~/design/screens                      # opd is the same command
 ```
 
 From a checkout, `bun install` and then `bun src/cli.ts <command> <folder>` (or `bun run dev <folder>`).
@@ -97,7 +98,7 @@ The comments of `transfer.design.jsx` are in `transfer.comments.jsx`, one elemen
 - A comment is pinned to a frame id and a point in that frame, so it stays in place when the layers change. A comment with no `frame` is pinned to the canvas.
 - The text is one paragraph. Write `&`, `<`, `>`, `{`, `}` as `&amp;`, `&lt;`, `&gt;`, `&#123;`, `&#125;`.
 - In the editor: press C and click to add a comment; click a pin to reply, resolve or delete. The Comments tab lists the comments of every page.
-- For an agent: `jd comments <folder>` lists the open comments with their file line. To reply, add a `<Reply>` line after the thread. To resolve, set `status="resolved"`.
+- For an agent: `open-design comments <folder>` lists the open comments with their file line. To reply, add a `<Reply>` line after the thread. To resolve, set `status="resolved"`.
 - `by` is the user that runs the editor server. Comments have no undo.
 
 ## Edits
@@ -114,12 +115,12 @@ Bun (server, bundler, tests), TypeScript, React 19 (editor UI), Tailwind CSS 4 c
 bun install
 bun test
 bun run typecheck
-bun run build:cli               # dist/jd, one executable for this machine
+bun run build:cli               # dist/open-design, one executable for this machine
 bun run build:app               # the desktop app; needs Rust (https://rustup.rs)
 bun bench/measure.ts <design folder> <out folder>   # canvas performance
 ```
 
-- `src-tauri/` is the desktop app: a window around `jd dev`. It bundles `jd` as a sidecar, starts it on a free port for the folder you open, and keeps a list of recent folders.
+- `src-tauri/` is the desktop app: a window around `open-design dev`. It bundles `open-design` as a sidecar, starts it on a free port for the folder you open, and keeps a list of recent folders.
 - `site/` is the landing page. `.github/workflows/pages.yml` publishes it to GitHub Pages.
 
 ## Release
@@ -127,8 +128,8 @@ bun bench/measure.ts <design folder> <out folder>   # canvas performance
 Publish a GitHub release with a tag like `v0.2.0`. `.github/workflows/release.yml` then:
 
 1. sets that version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` for the build,
-2. builds `jd` and the app on Apple Silicon and Intel runners, and tests them,
-3. uploads `jd-macos-{arm64,x64}.tar.gz` and `jeff-design-macos-{arm64,x64}.dmg` to the release,
-4. writes `Formula/jeff-design.rb` with the new checksums and commits it to `main`.
+2. builds `open-design` and the app on Apple Silicon and Intel runners, and tests them,
+3. uploads `open-design-cli-macos-{arm64,x64}.tar.gz` and `open-design-macos-{arm64,x64}.dmg` to the release,
+4. writes `Formula/open-design-cli.rb` with the new checksums and commits it to `main`.
 
 The app is ad-hoc signed. To sign and notarize it, add the `APPLE_*` secrets listed at the top of the workflow.

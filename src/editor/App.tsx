@@ -101,7 +101,7 @@ function App() {
 	const prefs = useStore((state) => state.prefs);
 
 	useEffect(() => {
-		document.title = pageName ? `${pageName} · jeff-design` : "jeff-design";
+		document.title = pageName ? `${pageName} · open-design` : "open-design";
 	}, [pageName]);
 
 	useEffect(() => {

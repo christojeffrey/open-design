@@ -87,7 +87,7 @@ type Listener = () => void;
 
 function loadPrefs(): Prefs {
 	try {
-		return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem("jd-prefs") ?? "{}") };
+		return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem("open-design-prefs") ?? "{}") };
 	} catch {
 		return DEFAULT_PREFS;
 	}
@@ -140,7 +140,7 @@ export function setState(patch: Partial<State>): void {
 
 export function setPrefs(patch: Partial<Prefs>): void {
 	const prefs = { ...state.prefs, ...patch };
-	localStorage.setItem("jd-prefs", JSON.stringify(prefs));
+	localStorage.setItem("open-design-prefs", JSON.stringify(prefs));
 	setState({ prefs });
 }
 

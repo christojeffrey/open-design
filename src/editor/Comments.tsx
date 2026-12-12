@@ -266,7 +266,7 @@ export function CommentsPanel() {
 			{shown.length === 0 && (
 				<div className="panel-empty">
 					<p>No open comments.</p>
-					<p className="muted">Press C and click the canvas to add one. Run `jd comments &lt;folder&gt;` to list them in a terminal.</p>
+					<p className="muted">Press C and click the canvas to add one. Run `open-design comments &lt;folder&gt;` to list them in a terminal.</p>
 				</div>
 			)}
 			{shown.map(({ page, comments }) => (

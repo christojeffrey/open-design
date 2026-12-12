@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
- * jd dev <folder>                 open the editor on a design folder
- * jd check <folder>               list problems; exit 1 on an error
- * jd render <folder> [filter]     write PNGs of the frames to <folder>/out/
- * jd comments <folder>            list the open comments of each page
- * jd --version                    print the version
+ * open-design dev <folder>                 open the editor on a design folder
+ * open-design check <folder>               list problems; exit 1 on an error
+ * open-design render <folder> [filter]     write PNGs of the frames to <folder>/out/
+ * open-design comments <folder>            list the open comments of each page
+ * open-design --version                    print the version
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,7 +19,7 @@ const root = resolve(expandHome(folder));
 async function dev() {
 	const port = Number(process.env.PORT ?? 4400);
 	const server = await startServer({ root, port });
-	console.log(`jeff-design: ${server.url}  (${root})`);
+	console.log(`open-design: ${server.url}  (${root})`);
 }
 
 async function check() {
@@ -39,12 +39,12 @@ const SYSTEM_BROWSERS = [
 	"/usr/bin/chromium-browser",
 ];
 
-/** Playwright's Chromium, else `JD_BROWSER`, else an installed Chrome or Chromium. */
+/** Playwright's Chromium, else `OPEN_DESIGN_BROWSER`, else an installed Chrome or Chromium. */
 async function launchBrowser() {
 	const { chromium } = await import("playwright");
-	const executablePath = process.env.JD_BROWSER ?? (existsSync(chromium.executablePath()) ? undefined : SYSTEM_BROWSERS.find((path) => existsSync(path)));
+	const executablePath = process.env.OPEN_DESIGN_BROWSER ?? (existsSync(chromium.executablePath()) ? undefined : SYSTEM_BROWSERS.find((path) => existsSync(path)));
 	if (!executablePath && !existsSync(chromium.executablePath())) {
-		console.error("jd render needs Chrome or Chromium. Install Google Chrome, or set JD_BROWSER to a Chromium executable.");
+		console.error("open-design render needs Chrome or Chromium. Install Google Chrome, or set OPEN_DESIGN_BROWSER to a Chromium executable.");
 		process.exit(1);
 	}
 	return chromium.launch({ executablePath });
@@ -103,7 +103,7 @@ if (command === "--version" || command === "-v" || command === "version") {
 const commands: Record<string, () => Promise<void>> = { dev, check, render, comments };
 const run = commands[command ?? ""];
 if (!run) {
-	console.log("usage: jd dev|check|render|comments <folder> [filter]");
+	console.log("usage: open-design dev|check|render|comments <folder> [filter]");
 	process.exit(2);
 }
 await run();
