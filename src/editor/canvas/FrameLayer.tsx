@@ -15,6 +15,8 @@ export const MIN_CONTENT_SIZE = 48;
 const SETTLE_MILLIS = 120;
 /** The time that one animation frame spends rendering the HTML of frames that mount. */
 const RENDER_BUDGET_MILLIS = 24;
+/** Each live iframe holds about 6 MB. */
+const LIVE_LIMIT = 60;
 
 type Props = {
 	items: Item[];
@@ -30,8 +32,8 @@ type Props = {
 
 /**
  * The frames of the page. A frame shows as an empty box until it is near the view and wide enough on screen. Then it gets its
- * iframe, which it keeps. The iframes mount a few at a time, the frames nearest to the center of the view first, so the editor
- * answers while a page with hundreds of frames loads.
+ * iframe. The iframes mount a few at a time, the frames nearest to the center of the view first, so the editor answers while a
+ * page with hundreds of frames loads.
  */
 export function FrameLayer({ items, cssVersion, view, canvasSize, offsetOf, pinnedRoots, onMeasure }: Props) {
 	const [mounted, setMounted] = useState<Set<Path>>(() => new Set());
@@ -51,10 +53,14 @@ export function FrameLayer({ items, cssVersion, view, canvasSize, offsetOf, pinn
 
 	useEffect(() => {
 		if (canvasSize.w === 0 || !settled) return;
-		const kept = new Set([...mounted].filter((root) => itemsByRoot.has(root)));
 		const centerX = viewRect.x + viewRect.w / 2;
 		const centerY = viewRect.y + viewRect.h / 2;
 		const distance = (item: Item) => Math.hypot(item.x + item.w / 2 - centerX, item.y + item.h / 2 - centerY);
+		const live = [...mounted].flatMap((root) => itemsByRoot.get(root) ?? []);
+		const idle = live.filter((item) => !showsContent(item)).sort((first, second) => distance(first) - distance(second));
+		const idleLimit = Math.max(0, LIVE_LIMIT - (live.length - idle.length));
+		const released = new Set(idle.slice(idleLimit).map((item) => item.root));
+		const kept = new Set(live.map((item) => item.root).filter((root) => !released.has(root)));
 		const waiting = [...itemsByRoot.values()]
 			.filter((item) => !kept.has(item.root) && showsContent(item))
 			.sort((first, second) => distance(first) - distance(second));
@@ -115,7 +121,7 @@ type CanvasFrameProps = {
 	x: number;
 	y: number;
 	mounted: boolean;
-	/** A frame that does not show its content keeps its iframe but does not draw it, so a pan paints only the frames that show. */
+	/** A frame that does not show its content does not draw its iframe, so a pan paints only the frames that show. */
 	showsContent: boolean;
 	cssVersion: number;
 	onMeasure: (root: Path, width: number, height: number) => void;
