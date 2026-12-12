@@ -1,0 +1,95 @@
+# jeff-design
+
+A local design editor. The canvas and a text file are the same design: a canvas edit writes the file, and a file edit (bash, an agent, git) updates the open canvas.
+
+```bash
+bun install
+bun run dev ~/design/screens      # editor at http://localhost:4400
+bun run check ~/design/screens    # problems; exit 1 on an error
+bun run render ~/design/screens [filter]   # PNGs to <folder>/out/
+bun src/cli.ts comments ~/design/screens   # open comments
+bun test
+```
+
+## Folder
+
+```
+<folder>/
+  design.config.json      { "css": "~/projects/my-app/src/index.css" }
+  system.design.jsx       variables, color modes and text styles (optional)
+  components.design.jsx   shared components
+  <feature>.design.jsx    one page per feature
+  <page>.comments.jsx     the comments of a page (optional)
+  out/                    PNGs from render
+```
+
+## Hierarchy
+
+| File | Figma |
+|---|---|
+| folder | file |
+| `*.design.jsx` | page |
+| `<Section name x y>` | section |
+| `<Frame id name x y w h class>` | frame; x/y are relative to the section |
+| lowercase tag (`div`, `h1`) | layer |
+| capitalized tag (`<Button variant="outline">`) | instance |
+| `<Component name>` + `<Prop>` + `<Variant>` | component set + variants |
+| `system.design.jsx`: `<Collection>` + `<Variable>`, `<TextStyle>` | variables, modes, text styles |
+
+## Format rules
+
+- Values are strings. Numbers use `{0}`. No other `{…}`, no imports, no JavaScript. Comments use `{/* … */}`.
+- `class` takes Tailwind classes. The CSS is compiled from the project CSS of `design.config.json`, so the app's tokens work (`bg-primary`, `border-border`).
+- `goto="#id"` links to a frame of the same page; `goto="page#id"` links to another page. Play mode follows them.
+- `<Icon name="truck" />` is a lucide icon.
+- In a component: `<Prop name="variant" values="default outline" default="default" />` is a variant property; a `<Prop>` with no `values` is a text prop. `<Variant variant="outline" class="…" />` adds classes when every attribute matches. The first other element is the root; it gets the variant classes and the instance `class`, merged like `cn()`. `<Slot />` renders the instance children. `<Text prop="label" />` and `"{{label}}"` in an attribute render a prop value.
+- A desktop frame `X` needs a mobile frame `X-mobile` (`check` warns).
+- Frame attributes: `theme="dark"` renders the frame in that mode; `grid="columns:12 gutter:24 margin:80"` draws a layout grid on the canvas.
+- Layer attributes: `name="…"` is the layer name in the editor; `hidden` hides the layer; `locked` makes the canvas skip it on click. None of them reach the rendered HTML.
+
+## System page
+
+`system.design.jsx` holds the design tokens. It compiles to CSS that comes after the project CSS, so it overrides it.
+
+```jsx
+<Collection name="Color" modes="light dark">
+	<Variable name="primary" type="color" light="oklch(0.795 0.18 88)" dark="oklch(0.795 0.18 88)" />
+</Collection>
+<TextStyle name="title" class="text-xl font-semibold tracking-tight" />
+```
+
+- The first mode goes on `:root`; each other mode goes on `.<mode>` and `[data-mode="<mode>"]`.
+- A color variable becomes a Tailwind color: `bg-primary`, `text-primary`.
+- A font variable becomes `font-<name>`. A text style becomes the class `type-<name>`.
+- In the editor: Pages → "Add the system page", then "Import from the project CSS" reads `:root` and `.dark` of the project CSS.
+
+## Editor
+
+- Canvas: rulers, smart guides and snapping, a dot grid while you drag, a pixel grid from 800%, layout grids, marquee and multi-select, resize handles, Alt for distances.
+- Tools: Move V, Hand H, Frame F, Section ⇧S, Rectangle R, Text T, Comment C. Draw a frame on empty canvas, or a rectangle or text inside a frame.
+- Left panel: pages (the Library group holds System and Components; feature pages can be added, renamed, duplicated and deleted), layers (search, hide, lock, drag to reorder), assets (components, elements, lucide icons, text styles, colors), comments. Drag an asset onto a frame.
+- Right panel: Design shows visual controls: size (Fixed, Hug, Fill), layout (block, row, column, grid; a 3×3 alignment grid; gap; space-between), padding, typography, background, border, effects. Each control writes one Tailwind class, and its tooltip names that class. "Other" lists the classes that no control owns. Then Prototype (links and play) and Code (the selected source).
+- ⌘K opens the command palette; ⇧⌘? lists every shortcut. Both side panels collapse (⌥⌘1, ⌥⌘2) and resize.
+
+## Comments
+
+The comments of `transfer.design.jsx` are in `transfer.comments.jsx`, one element on each line:
+
+```jsx
+<Comment id="c1" frame="receive-mobile" x={24} y={310} by="jeff" at="2026-12-12 16:42" status="open">Scan the bin first, then the quantity.</Comment>
+<Reply to="c1" by="claude" at="2026-12-12 16:50">Moved the bin field up.</Reply>
+```
+
+- A comment is pinned to a frame id and a point in that frame, so it stays in place when the layers change. A comment with no `frame` is pinned to the canvas.
+- The text is one paragraph. Write `&`, `<`, `>`, `{`, `}` as `&amp;`, `&lt;`, `&gt;`, `&#123;`, `&#125;`.
+- In the editor: press C and click to add a comment; click a pin to reply, resolve or delete. The Comments tab lists the comments of every page.
+- For an agent: `jd comments <folder>` lists the open comments with their file line. To reply, add a `<Reply>` line after the thread. To resolve, set `status="resolved"`.
+- `by` is the user that runs the editor server. Comments have no undo.
+
+## Edits
+
+Each canvas edit splices only the text it changes: one attribute, one text, or whole lines for a move, insert or delete. Attribute order for new attributes: `id name … goto x y w h class`. Lines you did not touch stay as they are.
+
+## Tech stack
+
+Bun (server, bundler, tests), TypeScript, React 19 (editor UI), Tailwind CSS 4 compiler (`@tailwindcss/node`, `@tailwindcss/oxide`), tailwind-merge, lucide icons, Playwright Chromium (PNG render). The parser and the edits are in `src/core/` and have no dependencies.

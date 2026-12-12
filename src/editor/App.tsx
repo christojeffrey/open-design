@@ -1,0 +1,166 @@
+import { useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { arrowKey, copySelection, cutSelection, paste, selectParent, setTool } from "./actions";
+import { Canvas } from "./Canvas";
+import { commandFor, keyOf } from "./commands";
+import { Inspector } from "./Inspector";
+import { LeftPanel } from "./Layers";
+import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./Menus";
+import { Play, ProblemsPanel, Resizer, SourcePanel, Toolbar, TopBar, ZoomControls } from "./Panels";
+import { externalCommentsChange, externalPageChange, followHash, getState, loadProject, setState, useStore } from "./store";
+import { isTyping } from "./ui";
+
+function connect(): void {
+	const socket = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
+	socket.onmessage = (event) => {
+		const message = JSON.parse(event.data);
+		if (message.type === "page") externalPageChange(message.name, message.text);
+		if (message.type === "remove") externalPageChange(message.name, null);
+		if (message.type === "comments") externalCommentsChange(message.name, message.text);
+		if (message.type === "css") setState({ cssVersion: message.version, cssError: message.error ?? null });
+	};
+	socket.onclose = () => {
+		setState({ status: "error", statusMessage: "The server stopped. Reconnecting…" });
+		setTimeout(async () => {
+			try {
+				loadProject(await (await fetch("/api/project")).json());
+				setState({ status: "saved", statusMessage: "" });
+				connect();
+			} catch {
+				socket.onclose?.(new CloseEvent("close"));
+			}
+		}, 1000);
+	};
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+	const s = getState();
+	if (s.play) {
+		if (event.key === "Escape") setState({ play: null });
+		if (event.key === "Backspace") setState({ play: s.play.stack.length > 1 ? { stack: s.play.stack.slice(0, -1) } : null });
+		return;
+	}
+	if (s.modal || s.palette) return;
+	if (s.shortcuts) {
+		if (event.key === "Escape") setState({ shortcuts: false });
+		return;
+	}
+	if (isTyping() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
+	if (event.key === "Escape") {
+		event.preventDefault();
+		if (s.menu) setState({ menu: null });
+		else if (s.commentThread) setState({ commentThread: null });
+		else if (s.showProblems) setState({ showProblems: false });
+		else if (s.tool !== "move") setTool("move");
+		else if (s.selected.length > 1) setState({ selection: s.selection, selected: s.selection ? [s.selection] : [] });
+		else selectParent();
+		return;
+	}
+	if (event.key.startsWith("Arrow") && !event.metaKey && !event.ctrlKey && !event.altKey) {
+		event.preventDefault();
+		const step = event.shiftKey ? 10 : 1;
+		const [dx, dy] = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key] ?? [0, 0];
+		arrowKey(dx * step, dy * step);
+		return;
+	}
+	const found = commandFor(keyOf(event));
+	if (!found) return;
+	event.preventDefault();
+	if (found.enabled && !found.enabled()) return;
+	setState({ menu: null });
+	found.run();
+}
+
+function onCopy(event: ClipboardEvent): void {
+	if (isTyping() || getState().modal) return;
+	const text = copySelection();
+	if (text === null) return;
+	event.clipboardData?.setData("text/plain", text);
+	event.preventDefault();
+}
+
+function onCut(event: ClipboardEvent): void {
+	if (isTyping() || getState().modal) return;
+	onCopy(event);
+	cutSelection();
+}
+
+function onPaste(event: ClipboardEvent): void {
+	if (isTyping() || getState().modal) return;
+	const text = event.clipboardData?.getData("text/plain");
+	if (!text) return;
+	event.preventDefault();
+	paste(text);
+}
+
+function App() {
+	const loaded = useStore((s) => s.root !== "");
+	const cssError = useStore((s) => s.cssError);
+	const pageName = useStore((s) => s.page);
+	const prefs = useStore((s) => s.prefs);
+
+	useEffect(() => {
+		document.title = pageName ? `${pageName} · jeff-design` : "jeff-design";
+	}, [pageName]);
+
+	useEffect(() => {
+		window.addEventListener("keydown", onKeyDown);
+		window.addEventListener("copy", onCopy);
+		window.addEventListener("cut", onCut);
+		window.addEventListener("paste", onPaste);
+		window.addEventListener("hashchange", followHash);
+		return () => {
+			window.removeEventListener("keydown", onKeyDown);
+			window.removeEventListener("copy", onCopy);
+			window.removeEventListener("cut", onCut);
+			window.removeEventListener("paste", onPaste);
+			window.removeEventListener("hashchange", followHash);
+		};
+	}, []);
+
+	if (!loaded) return <div className="pad muted">Loading…</div>;
+	const columns = `${prefs.showLeft ? `${prefs.leftWidth}px` : ""} minmax(0, 1fr) ${prefs.showRight ? `${prefs.rightWidth}px` : ""}`;
+	return (
+		<div className="app">
+			<TopBar />
+			{cssError && (
+				<div className="css-error">
+					{cssError}. Frames use plain Tailwind until it compiles.
+				</div>
+			)}
+			<div className="main" style={{ gridTemplateColumns: columns }}>
+				{prefs.showLeft && (
+					<aside className="side left">
+						<LeftPanel />
+						<Resizer prefKey="leftWidth" axis="x" min={200} max={480} />
+					</aside>
+				)}
+				<div className="center">
+					<div className="canvas-wrap">
+						<Canvas />
+						<Toolbar />
+						<ZoomControls />
+						<ProblemsPanel />
+					</div>
+					<SourcePanel />
+				</div>
+				{prefs.showRight && (
+					<aside className="side right">
+						<Resizer prefKey="rightWidth" axis="x" invert min={240} max={480} />
+						<Inspector />
+					</aside>
+				)}
+			</div>
+			<Play />
+			<ContextMenu />
+			<ModalHost />
+			<CommandPalette />
+			<Shortcuts />
+			<Toast />
+		</div>
+	);
+}
+
+loadProject(await (await fetch("/api/project")).json());
+connect();
+createRoot(document.getElementById("root")!).render(<App />);

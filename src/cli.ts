@@ -1,0 +1,87 @@
+#!/usr/bin/env bun
+/**
+ * jd dev <folder>                 open the editor on a design folder
+ * jd check <folder>               list problems; exit 1 on an error
+ * jd render <folder> [filter]     write PNGs of the frames to <folder>/out/
+ * jd comments <folder>            list the open comments of each page
+ */
+import { mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { COMMENTS_SUFFIX, formatComments, readComments } from "./core/comments";
+import { checkProject, formatProblem } from "./core/project";
+import { startServer } from "./server/server";
+
+const [command, folder = ".", filter = ""] = process.argv.slice(2);
+const root = resolve(folder.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
+
+async function dev() {
+	const port = Number(process.env.PORT ?? 4400);
+	const server = await startServer({ root, port });
+	console.log(`jeff-design: ${server.url}  (${root})`);
+}
+
+async function check() {
+	const server = await startServer({ root, port: 0, watchFiles: false });
+	const problems = checkProject(server.project());
+	server.stop();
+	for (const p of problems) console.log(formatProblem(p));
+	const errors = problems.filter((p) => p.level === "error").length;
+	console.log(`${errors} errors, ${problems.length - errors} warnings`);
+	process.exit(errors ? 1 : 0);
+}
+
+async function render() {
+	const { chromium } = await import("playwright");
+	const server = await startServer({ root, port: 0, watchFiles: false });
+	const project = server.project();
+	const out = join(root, "out");
+	const browser = await chromium.launch();
+	const page = await browser.newPage({ deviceScaleFactor: 1 });
+	const jobs: { key: string; file: string; w: number; h: number }[] = [];
+	for (const p of project.pages) {
+		for (const f of p.frames) jobs.push({ key: `${p.name}#${f.id}`, file: join(out, p.name, `${f.id}.png`), w: f.w, h: f.h });
+		if (p.name === "components") {
+			for (const name of project.components.keys()) jobs.push({ key: `component:${name}`, file: join(out, "components", `${name}.png`), w: 0, h: 0 });
+		}
+	}
+	let count = 0;
+	for (const job of jobs) {
+		if (filter && !job.key.includes(filter)) continue;
+		mkdirSync(join(job.file, ".."), { recursive: true });
+		await page.setViewportSize({ width: job.w || 1600, height: job.h || 1200 });
+		await page.goto(`${server.url}/frame?key=${encodeURIComponent(job.key)}`);
+		await page.evaluate(() => document.fonts.ready);
+		const target = job.w ? page : page.locator("body > *").first();
+		await target.screenshot({ path: job.file });
+		console.log(job.file);
+		count++;
+	}
+	await browser.close();
+	server.stop();
+	console.log(`${count} PNGs`);
+}
+
+async function comments() {
+	const server = await startServer({ root, port: 0, watchFiles: false });
+	const frames = new Set(server.project().pages.flatMap((p) => p.frames.map((f) => f.id)));
+	server.stop();
+	let open = 0;
+	for (const file of readdirSync(root).filter((f) => f.endsWith(COMMENTS_SUFFIX)).sort()) {
+		const page = file.slice(0, -COMMENTS_SUFFIX.length);
+		const { comments: all, error } = readComments(readFileSync(join(root, file), "utf8"));
+		if (error) console.log(`${file}: ${error}`);
+		const unresolved = all.filter((c) => c.status === "open");
+		open += unresolved.length;
+		for (const line of formatComments(page, unresolved, frames)) console.log(line);
+	}
+	console.log(`${open} open comments`);
+	if (open) console.log(`To reply, add <Reply to="c1" by="claude" at="…">text</Reply> after the thread. To resolve, set status="resolved" on the <Comment>.`);
+}
+
+const commands: Record<string, () => Promise<void>> = { dev, check, render, comments };
+const run = commands[command ?? ""];
+if (!run) {
+	console.log("usage: jd dev|check|render|comments <folder> [filter]");
+	process.exit(2);
+}
+await run();

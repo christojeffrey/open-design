@@ -1,0 +1,385 @@
+/** Top bar, floating toolbar, problems, source panel, play mode and panel resizers. */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { nodeAt } from "../core/parse";
+import { PAGE_SUFFIX, checkProject, findFrame, renderFrameHtml } from "../core/project";
+import { SYSTEM_PAGE } from "../core/tokens";
+import { fitView, insertComponent, insertTarget, selectionBounds, setTool, startPlay, zoomBy, zoomTo } from "./actions";
+import { keyLabel, command } from "./commands";
+import { FrameView } from "./FrameView";
+import { goToLine } from "./Layers";
+import { item, mainMenu } from "./Menus";
+import { type Prefs, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
+import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
+
+function folderName(root: string): string {
+	return root.split("/").filter(Boolean).slice(-2).join(" / ");
+}
+
+export function TopBar() {
+	const root = useStore((s) => s.root);
+	const page = useStore((s) => s.page);
+	const status = useStore((s) => s.status);
+	const message = useStore((s) => s.statusMessage);
+	const zoom = useStore((s) => s.views[s.page]?.zoom ?? 1);
+	const project = useStore((s) => s.project);
+	const problems = useMemo(() => checkProject(project), [project]);
+	const errors = problems.filter((p) => p.level === "error").length;
+	const warnings = problems.length - errors;
+	const showProblems = useStore((s) => s.showProblems);
+	const showLeft = useStore((s) => s.prefs.showLeft);
+	const showRight = useStore((s) => s.prefs.showRight);
+
+	const openMenu = (e: React.MouseEvent, items = mainMenu()) => {
+		const r = e.currentTarget.getBoundingClientRect();
+		setState({ menu: { x: r.left, y: r.bottom + 4, items } });
+	};
+
+	return (
+		<header className="topbar">
+			<IconButton icon="Menu" title="Main menu" onClick={(e) => openMenu(e)} />
+			{!showLeft && <IconButton icon="PanelLeftOpen" title="Show the left panel (⌥⌘1)" onClick={() => setPrefs({ showLeft: true })} />}
+			<div className="title">
+				<span className="muted">{folderName(root)}</span>
+				<span className="muted">/</span>
+				<span className="page-title">{page}</span>
+			</div>
+			<span className="spacer" />
+			<button type="button" className={`bar-btn${errors ? " bad" : warnings ? " warn" : ""}${showProblems ? " active" : ""}`} onClick={() => setState({ showProblems: !showProblems })} title="Problems (⇧⌘M)">
+				<Icon name={errors ? "CircleX" : warnings ? "TriangleAlert" : "CircleCheck"} />
+				{errors ? plural(errors, "error") : warnings ? plural(warnings, "warning") : "No problems"}
+			</button>
+			<span className={`save ${status}`} title={message}>
+				{status === "saving" ? "Saving…" : status === "error" ? "Not saved" : "Saved"}
+			</span>
+			<button type="button" className="bar-btn" onClick={startPlay} title="Play prototype (P)">
+				<Icon name="Play" />
+				Play
+			</button>
+			<button
+				type="button"
+				className="bar-btn zoom"
+				title="Zoom"
+				onClick={(e) =>
+					openMenu(e, [
+						item("view.zoomIn"),
+						item("view.zoomOut"),
+						item("view.zoom100"),
+						{ label: "Zoom to 50%", run: () => zoomTo(0.5) },
+						{ label: "Zoom to 200%", run: () => zoomTo(2) },
+						"separator",
+						item("view.fit"),
+						item("view.fitSelection"),
+						"separator",
+						item("view.rulers"),
+						item("view.pixelGrid"),
+						item("view.layoutGrids"),
+						item("view.dotGrid"),
+						item("view.snap"),
+						"separator",
+						item("view.source"),
+					])
+				}
+			>
+				{Math.round(zoom * 100)}%
+				<Icon name="ChevronDown" size={12} />
+			</button>
+			{!showRight && <IconButton icon="PanelRightOpen" title="Show the right panel (⌥⌘2)" onClick={() => setPrefs({ showRight: true })} />}
+		</header>
+	);
+}
+
+const TOOLS: { tool: Tool; icon: IconName; id: string }[] = [
+	{ tool: "move", icon: "MousePointer2", id: "tool.move" },
+	{ tool: "hand", icon: "Hand", id: "tool.hand" },
+	{ tool: "frame", icon: "Frame", id: "tool.frame" },
+	{ tool: "section", icon: "SquareDashed", id: "tool.section" },
+	{ tool: "rect", icon: "Square", id: "tool.rect" },
+	{ tool: "text", icon: "Type", id: "tool.text" },
+	{ tool: "comment", icon: "MessageCircle", id: "tool.comment" },
+];
+
+/** The floating toolbar at the bottom of the canvas. */
+export function Toolbar() {
+	const tool = useStore((s) => s.tool);
+	const page = useStore((s) => s.page);
+	const project = useStore((s) => s.project);
+	const selected = useStore((s) => s.selected);
+	const [anchor, setAnchor] = useState<DOMRect | null>(null);
+	const [query, setQuery] = useState("");
+	const system = page === SYSTEM_PAGE;
+	const canInsert = selected.length === 1 && insertTarget() !== null;
+	const names = [...project.components.keys()].sort().filter((n) => n.toLowerCase().includes(query.toLowerCase()));
+	return (
+		<div className="toolbar" role="toolbar" aria-label="Tools">
+			{TOOLS.map((t) => {
+				const c = command(t.id);
+				const disabled = system && t.tool !== "move" && t.tool !== "hand" && t.tool !== "comment";
+				return (
+					<button
+						key={t.tool}
+						type="button"
+						className={`tool-btn${tool === t.tool ? " active" : ""}`}
+						title={`${c.label} (${c.keys!.map(keyLabel).join(" or ")})`}
+						aria-label={c.label}
+						aria-pressed={tool === t.tool}
+						disabled={disabled}
+						onClick={() => setTool(t.tool)}
+					>
+						<Icon name={t.icon} size={16} />
+					</button>
+				);
+			})}
+			<span className="tool-sep" />
+			<button
+				type="button"
+				className="tool-btn"
+				title={canInsert ? "Insert a component" : "Select a layer, then insert a component"}
+				aria-label="Insert a component"
+				disabled={system}
+				onClick={(e) => {
+					setQuery("");
+					setAnchor(e.currentTarget.getBoundingClientRect());
+				}}
+			>
+				<Icon name="Component" size={16} />
+			</button>
+			<button type="button" className="tool-btn" title="Search commands (⌘K)" aria-label="Search commands" onClick={() => setState({ palette: true })}>
+				<Icon name="Command" size={16} />
+			</button>
+			{anchor && (
+				<Popover anchor={new DOMRect(anchor.left, anchor.top - 330, anchor.width, 0)} onClose={() => setAnchor(null)} width={240}>
+					<input className="input" autoFocus placeholder="Search components…" aria-label="Search components" value={query} onChange={(e) => setQuery(e.target.value)} />
+					<div className="color-list">
+						{!canInsert && <p className="hint">Select a frame or a layer first. You can also drag from Assets.</p>}
+						{names.map((n) => (
+							<button
+								key={n}
+								type="button"
+								className="color-option"
+								disabled={!canInsert}
+								onClick={() => {
+									insertComponent(n);
+									setAnchor(null);
+								}}
+							>
+								<Icon name="Component" size={12} className="comp" />
+								{n}
+							</button>
+						))}
+						{names.length === 0 && <p className="hint">No component matches “{query}”.</p>}
+					</div>
+				</Popover>
+			)}
+		</div>
+	);
+}
+
+export function ProblemsPanel() {
+	const show = useStore((s) => s.showProblems);
+	const project = useStore((s) => s.project);
+	const problems = useMemo(() => checkProject(project), [project]);
+	if (!show) return null;
+	return (
+		<div className="problems">
+			<div className="problems-head">
+				<span>Problems</span>
+				<span className="spacer" />
+				<IconButton icon="X" title="Close" onClick={() => setState({ showProblems: false })} />
+			</div>
+			{problems.length === 0 && <p className="hint pad">No problems. `bun run check` reports the same list.</p>}
+			{problems.map((p, i) => (
+				<button key={i} type="button" className={`problem ${p.level}`} onClick={() => goToLine(p.page, p.line)}>
+					<Icon name={p.level === "error" ? "CircleX" : "TriangleAlert"} size={12} />
+					<span className="mono">
+						{p.page}
+						{PAGE_SUFFIX}:{p.line}
+					</span>
+					<span>{p.message}</span>
+				</button>
+			))}
+		</div>
+	);
+}
+
+/** A drag handle that changes one panel size. */
+export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: keyof Prefs; axis: "x" | "y"; invert?: boolean; min: number; max: number }) {
+	const start = useRef<{ at: number; value: number } | null>(null);
+	return (
+		<div
+			className={`resizer ${axis}`}
+			onPointerDown={(e) => {
+				e.currentTarget.setPointerCapture(e.pointerId);
+				start.current = { at: axis === "x" ? e.clientX : e.clientY, value: Number(getState().prefs[prefKey]) };
+			}}
+			onPointerMove={(e) => {
+				if (!start.current) return;
+				const delta = (axis === "x" ? e.clientX : e.clientY) - start.current.at;
+				const value = Math.round(Math.min(max, Math.max(min, start.current.value + (invert ? -delta : delta))));
+				setPrefs({ [prefKey]: value });
+			}}
+			onPointerUp={() => {
+				start.current = null;
+			}}
+			onDoubleClick={() => setPrefs({ [prefKey]: prefKey === "sourceHeight" ? 190 : prefKey === "leftWidth" ? 260 : 280 })}
+		/>
+	);
+}
+
+export function SourcePanel() {
+	const page = useStore(currentPage);
+	const selection = useStore((s) => s.selection);
+	const open = useStore((s) => s.prefs.showSource);
+	const height = useStore((s) => s.prefs.sourceHeight);
+	const ref = useRef<HTMLDivElement>(null);
+	const node = page?.doc && selection ? nodeAt(page.doc, selection) : undefined;
+	const from = node?.line ?? 0;
+	const to = node?.endLine ?? 0;
+
+	useEffect(() => {
+		if (open) ref.current?.querySelector(".src-line.on")?.scrollIntoView({ block: "nearest" });
+	}, [from, page?.name, open]);
+
+	if (!page) return null;
+	const lines = page.text.split("\n");
+	return (
+		<div className={`source${open ? "" : " closed"}`} style={open ? { height } : undefined}>
+			{open && <Resizer prefKey="sourceHeight" axis="y" invert min={80} max={600} />}
+			<div className="source-head">
+				<button type="button" className="source-toggle" onClick={() => setPrefs({ showSource: !open })} title="Source (⌘J)">
+					<Icon name={open ? "ChevronDown" : "ChevronUp"} size={12} />
+					<Icon name="Code" size={12} />
+					<span className="mono">
+						{page.name}
+						{PAGE_SUFFIX}
+						{node ? `:${from}` : ""}
+					</span>
+				</button>
+				{page.error && (
+					<button
+						type="button"
+						className="parse-error"
+						onClick={() => {
+							setPrefs({ showSource: true });
+							requestAnimationFrame(() => document.querySelector(`.src-line[data-line="${page.error!.line}"]`)?.scrollIntoView({ block: "center" }));
+						}}
+					>
+						<Icon name="CircleX" size={12} />
+						Line {page.error.line}: {page.error.message}. The canvas shows the last good version.
+					</button>
+				)}
+				<span className="spacer" />
+				{open && <span className="muted">{plural(lines.length, "line")} · edits here come from the file; edit it in any editor</span>}
+			</div>
+			{open && (
+				<div className="source-body" ref={ref}>
+					{lines.map((line, i) => {
+						const n = i + 1;
+						const on = n >= from && n <= to;
+						const bad = page.error?.line === n;
+						return (
+							<div key={n} data-line={n} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} onClick={() => goToLine(page.name, n)}>
+								<span className="ln">{n}</span>
+								<span className="code">{line || " "}</span>
+							</div>
+						);
+					})}
+				</div>
+			)}
+		</div>
+	);
+}
+
+export function Play() {
+	const play = useStore((s) => s.play);
+	const project = useStore((s) => s.project);
+	const cssVersion = useStore((s) => s.cssVersion);
+	const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
+	const [hints, setHints] = useState(false);
+	useEffect(() => {
+		const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, []);
+	if (!play) return null;
+	const key = play.stack[play.stack.length - 1];
+	const frame = findFrame(project, key);
+	const back = () => setState({ play: play.stack.length > 1 ? { stack: play.stack.slice(0, -1) } : null });
+	const close = () => setState({ play: null });
+	const allFrames = project.pages.flatMap((p) => p.frames);
+	const scale = frame ? Math.min(1, (size.w - 80) / frame.w, (size.h - 120) / frame.h) : 1;
+	return (
+		<div className="play">
+			<div className="play-bar">
+				<button type="button" onClick={back} disabled={play.stack.length < 2}>
+					<Icon name="ArrowLeft" /> Back
+				</button>
+				<select value={key} onChange={(e) => setState({ play: { stack: [...play.stack, e.target.value] } })} aria-label="Frame">
+					{allFrames.map((f) => (
+						<option key={`${f.page}#${f.id}`} value={`${f.page}#${f.id}`}>
+							{f.page} › {f.name}
+						</option>
+					))}
+				</select>
+				<label className="check dark">
+					<input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} />
+					Show links
+				</label>
+				<span className="spacer" />
+				<span className="muted">{frame ? `${frame.w} × ${frame.h} · ${Math.round(scale * 100)}%` : ""}</span>
+				<button type="button" onClick={close}>
+					<Icon name="X" /> Close
+				</button>
+			</div>
+			{frame ? (
+				<div className="play-stage" style={{ width: frame.w * scale, height: frame.h * scale }}>
+					<div style={{ transform: `scale(${scale})`, transformOrigin: "0 0", width: frame.w, height: frame.h }}>
+						<FrameView
+							key={`${key}${hints}`}
+							html={renderFrameHtml(project, frame)}
+							cssVersion={cssVersion}
+							width={frame.w}
+							height={frame.h}
+							interactive
+							onReady={(doc) => {
+								if (hints) for (const el of doc.querySelectorAll<HTMLElement>("[data-goto]")) el.style.outline = "2px solid rgb(13 153 255 / 0.6)";
+							}}
+							onClick={(event, doc) => {
+								const view = doc.defaultView;
+								const link = view && event.target instanceof view.Element ? event.target.closest("[data-goto]") : null;
+								if (link) {
+									const target = link.getAttribute("data-goto")!;
+									if (findFrame(getState().project, target)) setState({ play: { stack: [...getState().play!.stack, target] } });
+									return;
+								}
+								for (const el of doc.querySelectorAll<HTMLElement>("[data-goto]")) {
+									el.style.outline = "2px solid rgb(13 153 255 / 0.8)";
+									el.style.outlineOffset = "2px";
+									setTimeout(() => {
+										el.style.outline = hints ? "2px solid rgb(13 153 255 / 0.6)" : "";
+										el.style.outlineOffset = "";
+									}, 500);
+								}
+							}}
+						/>
+					</div>
+				</div>
+			) : (
+				<div className="muted pad">No frame {key}</div>
+			)}
+			<div className="play-help muted">Click a linked layer to follow it. Backspace goes back, Esc closes.</div>
+		</div>
+	);
+}
+
+/** Zoom buttons at the bottom right of the canvas. */
+export function ZoomControls() {
+	const hasSelection = useStore((s) => s.selected.length > 0);
+	return (
+		<div className="zoom-controls">
+			<IconButton icon="Minus" title="Zoom out (⌘-)" onClick={() => zoomBy(0.5)} />
+			<IconButton icon="Plus" title="Zoom in (⌘=)" onClick={() => zoomBy(2)} />
+			<IconButton icon="Maximize" title="Zoom to fit (⇧1)" onClick={() => fitView()} />
+			<IconButton icon="Focus" title="Zoom to selection (⇧2)" disabled={!hasSelection} onClick={() => fitView(selectionBounds())} />
+		</div>
+	);
+}
