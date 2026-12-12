@@ -460,7 +460,7 @@ export function Canvas() {
 	};
 
 	const onDrop = (event: React.DragEvent) => {
-		const data = event.dataTransfer.getData("application/x-jd");
+		const data = event.dataTransfer.getData("application/x-open-design");
 		if (!data) return;
 		event.preventDefault();
 		const worldPoint = toWorld(event.clientX, event.clientY);
@@ -550,7 +550,7 @@ export function Canvas() {
 			onDoubleClick={onDoubleClick}
 			onContextMenu={onContextMenu}
 			onDragOver={(event) => {
-				if (event.dataTransfer.types.includes("application/x-jd")) event.preventDefault();
+				if (event.dataTransfer.types.includes("application/x-open-design")) event.preventDefault();
 			}}
 			onDrop={onDrop}
 		>

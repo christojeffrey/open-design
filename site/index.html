@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>open-design — the canvas is the file</title>
+		<meta name="description" content="A local design editor for macOS. Every canvas edit writes a text file, and every file edit, from you, git or an agent, redraws the canvas." />
+		<link rel="icon" href="favicon.png" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+		<style>
+			:root {
+				--paper: #f6f4ef;
+				--paper-2: #eeebe3;
+				--card: #fffdf8;
+				--ink: #171614;
+				--ink-2: #57534b;
+				--ink-3: #8b867b;
+				--rule: #dcd7cb;
+				--dot: #cfc9bb;
+				--blue: #0d99ff;
+				--blue-ink: #0a6fc2;
+				--blue-soft: rgb(13 153 255 / 0.12);
+				--code-bg: #1b1a18;
+				--code-ink: #e9e5dc;
+				--code-dim: #8a857a;
+				--code-tag: #7cc4ff;
+				--code-attr: #e8b86d;
+				--code-str: #a8d98a;
+				--serif: "Instrument Serif", ui-serif, Georgia, serif;
+				--sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+				--mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+				color-scheme: light;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--paper: #141412;
+					--paper-2: #1c1b18;
+					--card: #1f1e1b;
+					--ink: #f1ede4;
+					--ink-2: #b3ad9f;
+					--ink-3: #7d786d;
+					--rule: #2f2d29;
+					--dot: #34322d;
+					--blue-ink: #5cb8ff;
+					--code-bg: #0d0d0c;
+					color-scheme: dark;
+				}
+			}
+			* { box-sizing: border-box; }
+			html { -webkit-text-size-adjust: 100%; }
+			body {
+				margin: 0;
+				background: var(--paper);
+				color: var(--ink);
+				font: 16px/1.6 var(--sans);
+				-webkit-font-smoothing: antialiased;
+				overflow-x: hidden;
+			}
+			a { color: inherit; }
+			code, kbd, pre { font-family: var(--mono); }
+			.wrap { width: min(1120px, calc(100% - 32px)); margin: 0 auto; }
+
+			/* Nav */
+			nav { display: flex; align-items: center; gap: 24px; padding: 20px 0; }
+			.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; letter-spacing: -0.01em; }
+			.brand img { width: 28px; height: 28px; }
+			nav .links { margin-left: auto; display: flex; gap: 22px; font-size: 14px; color: var(--ink-2); }
+			nav .links a { text-decoration: none; }
+			nav .links a:hover { color: var(--ink); }
+
+			/* Hero */
+			.hero { padding: 72px 0 40px; display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 56px; align-items: end; }
+			.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); display: flex; align-items: center; gap: 10px; }
+			.eyebrow::before { content: ""; width: 24px; height: 1px; background: var(--ink-3); }
+			h1 { font: 400 clamp(56px, 9vw, 112px)/0.92 var(--serif); letter-spacing: -0.025em; margin: 22px 0 0; }
+			h1 em { font-style: italic; color: var(--blue-ink); }
+			.lead { font-size: 19px; line-height: 1.55; color: var(--ink-2); margin: 0 0 28px; max-width: 30em; }
+			.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+			.button { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px; border-radius: 10px; text-decoration: none; font-weight: 500; font-size: 15px; transition: transform 0.15s, background 0.15s; }
+			.button:active { transform: translateY(1px); }
+			.button.primary { background: var(--ink); color: var(--paper); }
+			.button.primary:hover { background: var(--blue-ink); }
+			.button.ghost { border: 1px solid var(--rule); color: var(--ink); }
+			.button.ghost:hover { border-color: var(--ink-3); }
+			.button small { font: 12px var(--mono); opacity: 0.65; }
+			.fine { font-size: 13px; color: var(--ink-3); margin-top: 14px; }
+
+			/* The demo: a file and its canvas */
+			.demo { margin: 40px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--rule); border-radius: 16px; overflow: hidden; background: var(--card); box-shadow: 0 1px 0 var(--rule), 0 30px 60px -30px rgb(40 30 10 / 0.25); }
+			.pane-head { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px; font: 12px var(--mono); border-bottom: 1px solid var(--rule); color: var(--ink-3); }
+			.pane-head .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 0 var(--blue); }
+			.pane-head .dot.pulse { animation: pulse 0.9s ease-out; }
+			@keyframes pulse { from { box-shadow: 0 0 0 0 rgb(13 153 255 / 0.6); } to { box-shadow: 0 0 0 10px rgb(13 153 255 / 0); } }
+			.pane-head .tag { margin-left: auto; }
+			.file { background: var(--code-bg); color: var(--code-ink); border-right: 1px solid var(--rule); min-width: 0; }
+			.file .pane-head { border-color: #2c2a26; color: var(--code-dim); }
+			.file pre { margin: 0; padding: 18px 0; font-size: 13px; line-height: 1.75; overflow-x: auto; counter-reset: line; }
+			.file pre span.l { display: block; padding: 0 18px 0 52px; position: relative; white-space: pre; transition: background 0.3s; }
+			.file pre span.l::before { counter-increment: line; content: counter(line); position: absolute; left: 0; width: 34px; text-align: right; color: #4f4b44; }
+			.file pre span.l.hot { background: rgb(13 153 255 / 0.14); }
+			.t { color: var(--code-tag); } .a { color: var(--code-attr); } .s { color: var(--code-str); } .c { color: var(--code-dim); }
+			.s .swap { border-bottom: 1px dashed currentColor; }
+			.canvas { position: relative; min-height: 380px; background-color: var(--paper-2); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 16px 16px; display: grid; place-items: center; padding: 48px 24px 32px; min-width: 0; }
+			.canvas .pane-head { position: absolute; top: 0; left: 0; right: 0; background: var(--card); }
+			.frame-label { font: 11px var(--mono); color: var(--ink-3); margin-bottom: 6px; }
+			.frame { position: relative; width: min(300px, 100%); background: #fff; border-radius: 4px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); outline: 1.5px solid var(--blue); outline-offset: 0; color: #171614; }
+			.frame .handle { position: absolute; width: 8px; height: 8px; background: #fff; border: 1.5px solid var(--blue); }
+			.handle.tl { top: -4px; left: -4px; } .handle.tr { top: -4px; right: -4px; } .handle.bl { bottom: -4px; left: -4px; } .handle.br { bottom: -4px; right: -4px; }
+			.card { padding: 22px; }
+			.card h3 { font: 600 17px/1.3 var(--sans); margin: 0 0 4px; }
+			.card p { margin: 0 0 16px; font-size: 13px; color: #6b665c; }
+			.card .cta { display: inline-flex; height: 34px; align-items: center; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 500; transition: background 0.35s, color 0.35s, border-radius 0.35s; background: #171614; color: #fff; }
+			.card .cta.on { background: var(--blue); border-radius: 999px; }
+			.demo-note { display: flex; justify-content: space-between; gap: 16px; font: 12px var(--mono); color: var(--ink-3); margin-top: 12px; }
+
+			/* Sections */
+			section.block { padding: 112px 0 0; }
+			.section-head { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 56px; align-items: end; margin-bottom: 48px; }
+			h2 { font: 400 clamp(40px, 5.5vw, 64px)/1 var(--serif); letter-spacing: -0.02em; margin: 14px 0 0; }
+			h2 em { font-style: italic; }
+			.section-head p { color: var(--ink-2); font-size: 17px; margin: 0; }
+			.grid { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--rule); }
+			.feature { padding: 28px 24px 8px 0; border-right: 1px solid var(--rule); }
+			.feature + .feature { padding-left: 24px; }
+			.feature:last-child { border-right: 0; }
+			.feature .n { font: 12px var(--mono); color: var(--blue-ink); }
+			.feature h3 { font: 600 17px/1.35 var(--sans); margin: 14px 0 8px; letter-spacing: -0.01em; }
+			.feature p { font-size: 14.5px; color: var(--ink-2); margin: 0; }
+			.feature code { font-size: 12.5px; background: var(--paper-2); padding: 1px 5px; border-radius: 4px; }
+
+			/* CLI */
+			.cli { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 56px; align-items: start; }
+			.cli p { color: var(--ink-2); font-size: 17px; }
+			.terminal { background: var(--code-bg); color: var(--code-ink); border-radius: 14px; overflow: hidden; border: 1px solid #2c2a26; }
+			.terminal .bar { display: flex; gap: 7px; padding: 14px 16px; border-bottom: 1px solid #2c2a26; }
+			.terminal .bar i { width: 11px; height: 11px; border-radius: 50%; background: #3a3833; }
+			.terminal pre { margin: 0; padding: 20px; font-size: 13.5px; line-height: 1.85; overflow-x: auto; }
+			.terminal .p { color: var(--code-dim); user-select: none; }
+			.terminal .o { color: var(--code-dim); }
+
+			/* Install */
+			.install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+			.panel { border: 1px solid var(--rule); border-radius: 16px; padding: 28px; background: var(--card); }
+			.panel h3 { font: 400 32px/1.1 var(--serif); margin: 0 0 6px; }
+			.panel > p { color: var(--ink-2); margin: 0 0 22px; font-size: 15px; }
+			.panel .actions .button { flex: 1 1 200px; justify-content: center; }
+			.copy { display: flex; align-items: center; gap: 12px; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; font: 13px/1.5 var(--mono); margin-bottom: 10px; }
+			.copy code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+			.copy button { font: 12px var(--mono); color: var(--ink-2); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+			.copy button:hover { color: var(--ink); border-color: var(--ink-3); }
+			details { margin-top: 18px; font-size: 14px; color: var(--ink-2); border-top: 1px solid var(--rule); padding-top: 14px; }
+			summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+			details ol { padding-left: 20px; margin: 10px 0 0; }
+			details code { font-size: 12px; background: var(--paper-2); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+
+			footer { margin-top: 120px; border-top: 1px solid var(--rule); padding: 28px 0 40px; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; font-size: 13px; color: var(--ink-3); }
+			footer a { text-decoration: none; } footer a:hover { color: var(--ink); }
+
+			/* Load-in */
+			.rise { opacity: 0; transform: translateY(14px); animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+			.d1 { animation-delay: 0.08s; } .d2 { animation-delay: 0.18s; } .d3 { animation-delay: 0.3s; } .d4 { animation-delay: 0.45s; }
+			@keyframes rise { to { opacity: 1; transform: none; } }
+			@media (prefers-reduced-motion: reduce) {
+				.rise { animation: none; opacity: 1; transform: none; }
+				.card .cta, .file pre span.l { transition: none; }
+			}
+
+			@media (max-width: 900px) {
+				.hero, .section-head, .cli, .install { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+				.hero { padding-top: 40px; }
+				.grid { grid-template-columns: 1fr 1fr; }
+				.feature, .feature + .feature { padding: 24px 16px 20px 0; border-right: 0; border-bottom: 1px solid var(--rule); }
+				.feature:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--rule); }
+			}
+			@media (max-width: 720px) {
+				.demo { grid-template-columns: minmax(0, 1fr); }
+				.file { border-right: 0; border-bottom: 1px solid var(--rule); }
+				nav .links a.hide-sm { display: none; }
+				.grid { grid-template-columns: minmax(0, 1fr); }
+				.feature:nth-child(even) { padding-left: 0; border-left: 0; }
+				.demo-note { flex-direction: column; gap: 4px; }
+				section.block { padding-top: 80px; }
+			}
+		</style>
+	</head>
+	<body>
+		<div class="wrap">
+			<nav>
+				<a class="brand" href="#"><img src="icon.png" alt="" />open-design</a>
+				<div class="links">
+					<a href="#how" class="hide-sm">How it works</a>
+					<a href="#cli" class="hide-sm">CLI</a>
+					<a href="#install">Install</a>
+					<a href="https://github.com/christojeffrey/open-design">GitHub</a>
+				</div>
+			</nav>
+
+			<header class="hero">
+				<div>
+					<div class="eyebrow rise">A local design editor for macOS</div>
+					<h1 class="rise d1">The canvas<br />is <em>the file.</em></h1>
+				</div>
+				<div class="rise d2">
+					<p class="lead">Draw on a canvas and open-design writes a plain <code>.design.jsx</code> file. Change that file in your editor, with git, or with an agent, and the canvas redraws. One design, two ways to edit it.</p>
+					<div class="actions">
+						<a class="button primary" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-arm64.dmg">Download for Mac <small>Apple Silicon</small></a>
+						<a class="button ghost" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-x64.dmg">Intel</a>
+					</div>
+					<p class="fine">Free. Works offline. Your files never leave your folder.</p>
+				</div>
+			</header>
+
+			<div class="rise d3" aria-label="A design file and its canvas">
+				<div class="demo">
+					<div class="file">
+						<div class="pane-head"><span>checkout.design.jsx</span><span class="tag">file</span></div>
+						<pre><span class="l"><span class="t">&lt;Frame</span> <span class="a">id</span>=<span class="s">"pay"</span> <span class="a">name</span>=<span class="s">"Pay"</span> <span class="a">w</span>=<span class="c">{</span>360<span class="c">}</span> <span class="a">h</span>=<span class="c">{</span>220<span class="c">}</span><span class="t">&gt;</span></span><span class="l">  <span class="t">&lt;div</span> <span class="a">class</span>=<span class="s">"p-6"</span><span class="t">&gt;</span></span><span class="l">    <span class="t">&lt;h3</span> <span class="a">class</span>=<span class="s">"font-semibold"</span><span class="t">&gt;</span>Ready to pay<span class="t">&lt;/h3&gt;</span></span><span class="l">    <span class="t">&lt;p</span> <span class="a">class</span>=<span class="s">"text-sm"</span><span class="t">&gt;</span>Two items, $48.00<span class="t">&lt;/p&gt;</span></span><span class="l" id="hot-line">    <span class="t">&lt;Button</span> <span class="a">variant</span>=<span class="s">"<span class="swap" id="variant">default</span>"</span><span class="t">&gt;</span></span><span class="l">      Pay now</span><span class="l">    <span class="t">&lt;/Button&gt;</span></span><span class="l">  <span class="t">&lt;/div&gt;</span></span><span class="l"><span class="t">&lt;/Frame&gt;</span></span></pre>
+					</div>
+					<div class="canvas">
+						<div class="pane-head"><span class="dot" id="dot"></span><span>Canvas</span><span class="tag" id="status">in step</span></div>
+						<div>
+							<div class="frame-label">Pay</div>
+							<div class="frame">
+								<span class="handle tl"></span><span class="handle tr"></span><span class="handle bl"></span><span class="handle br"></span>
+								<div class="card">
+									<h3>Ready to pay</h3>
+									<p>Two items, $48.00</p>
+									<span class="cta" id="cta">Pay now</span>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+				<div class="demo-note"><span>↑ The file changes, and the canvas follows within a frame.</span><span>Text in, pixels out. Pixels in, text out.</span></div>
+			</div>
+
+			<section class="block" id="how">
+				<div class="section-head">
+					<div>
+						<div class="eyebrow">How it works</div>
+						<h2>Built for teams that <em>diff</em> their designs.</h2>
+					</div>
+					<p>A design folder is plain text: one file per page, one for shared components, and one for tokens. Review it in a pull request, merge it with git, and let an agent edit it while you watch the canvas.</p>
+				</div>
+				<div class="grid">
+					<div class="feature">
+						<div class="n">01</div>
+						<h3>Your app's own Tailwind</h3>
+						<p>Point <code>design.config.json</code> at your app's CSS. <code>bg-primary</code> on the canvas is <code>bg-primary</code> in production.</p>
+					</div>
+					<div class="feature">
+						<div class="n">02</div>
+						<h3>Components and variants</h3>
+						<p>Component sets with props, variants and slots, written as JSX tags that any developer can read.</p>
+					</div>
+					<div class="feature">
+						<div class="n">03</div>
+						<h3>A real canvas</h3>
+						<p>Frames, sections, smart guides, snapping, layout grids, layers, prototypes and comments, with Figma's shortcuts.</p>
+					</div>
+					<div class="feature">
+						<div class="n">04</div>
+						<h3>Fast on big files</h3>
+						<p>Hundreds of frames open in about a second and pan at 60 fps. Small frames wait as boxes until you zoom in.</p>
+					</div>
+				</div>
+			</section>
+
+			<section class="block" id="cli">
+				<div class="cli">
+					<div>
+						<div class="eyebrow">The open-design command</div>
+						<h2>Check it in CI. <em>Render</em> it anywhere.</h2>
+						<p>The <code>open-design</code> command line tool opens the editor in your browser, lists problems with a non-zero exit code, takes a PNG of every frame, and prints the open comments, so a script or an agent can reply to them. <code>opd</code> is the short alias.</p>
+					</div>
+					<div class="terminal" aria-label="open-design commands">
+						<div class="bar"><i></i><i></i><i></i></div>
+						<pre><span class="p">$ </span>open-design dev ./screens
+<span class="o">open-design: http://localhost:4400</span>
+
+<span class="p">$ </span>open-design check ./screens
+<span class="o">checkout.design.jsx:1  warning  frame "pay" has no mobile frame "pay-mobile"
+0 errors, 1 warnings</span>
+
+<span class="p">$ </span>open-design render ./screens checkout#
+<span class="o">screens/out/checkout/pay.png
+1 PNGs</span>
+
+<span class="p">$ </span>opd comments ./screens
+<span class="o">checkout.comments.jsx:1  c1  open  #pay  jeff: Bigger total?
+1 open comments</span></pre>
+					</div>
+				</div>
+			</section>
+
+			<section class="block" id="install">
+				<div class="section-head">
+					<div>
+						<div class="eyebrow">Install</div>
+						<h2>Two ways <em>in.</em></h2>
+					</div>
+					<p>The app bundles everything it needs. The CLI is one file with no Node or Bun to install. Both run on macOS 11 or later.</p>
+				</div>
+				<div class="install">
+					<div class="panel">
+						<h3>The app</h3>
+						<p>Open a design folder from the start page or with ⌘O. Recent folders are one click away.</p>
+						<div class="actions">
+							<a class="button primary" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-arm64.dmg">Apple Silicon <small>.dmg</small></a>
+							<a class="button ghost" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-x64.dmg">Intel <small>.dmg</small></a>
+						</div>
+						<details>
+							<summary>macOS says it can't check the app</summary>
+							<p>The app is not notarized by Apple yet. After you drag it to Applications:</p>
+							<ol>
+								<li>Open it once and close the warning.</li>
+								<li>Go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>.</li>
+							</ol>
+							<p>Or run <code>xattr -dr com.apple.quarantine /Applications/open-design.app</code> in Terminal.</p>
+						</details>
+					</div>
+					<div class="panel">
+						<h3>The CLI, with Homebrew</h3>
+						<p>Installs the <code>open-design</code> command and its short alias <code>opd</code>. <code>render</code> uses Google Chrome to take the PNGs.</p>
+						<div class="copy"><code>brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design</code><button type="button" data-copy>Copy</button></div>
+						<div class="copy"><code>brew install christojeffrey/open-design/open-design-cli</code><button type="button" data-copy>Copy</button></div>
+						<details>
+							<summary>Why the long install name?</summary>
+							<p>Homebrew has an unrelated app called <code>open-design</code>, so a plain <code>brew install open-design</code> installs that one. The full name <code>christojeffrey/open-design/open-design-cli</code> picks this CLI.</p>
+						</details>
+					</div>
+				</div>
+			</section>
+
+			<footer>
+				<span>open-design · a local design editor</span>
+				<span><a href="https://github.com/christojeffrey/open-design/releases">Releases</a> · <a href="https://github.com/christojeffrey/open-design">Source</a></span>
+			</footer>
+		</div>
+
+		<script>
+			// The demo: the file's variant flips, then the canvas follows.
+			const variant = document.getElementById("variant");
+			const line = document.getElementById("hot-line");
+			const cta = document.getElementById("cta");
+			const dot = document.getElementById("dot");
+			const status = document.getElementById("status");
+			const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+			let on = false;
+			function step() {
+				on = !on;
+				variant.textContent = on ? "pill" : "default";
+				line.classList.add("hot");
+				status.textContent = "file changed";
+				setTimeout(() => {
+					cta.classList.toggle("on", on);
+					dot.classList.remove("pulse");
+					void dot.offsetWidth;
+					dot.classList.add("pulse");
+					status.textContent = "in step";
+				}, 420);
+				setTimeout(() => line.classList.remove("hot"), 1300);
+			}
+			if (!reduced) setInterval(step, 2800);
+
+			for (const button of document.querySelectorAll("[data-copy]")) {
+				button.addEventListener("click", async () => {
+					const text = button.previousElementSibling.textContent;
+					try {
+						await navigator.clipboard.writeText(text);
+						button.textContent = "Copied";
+					} catch {
+						button.textContent = "Select it";
+					}
+					setTimeout(() => (button.textContent = "Copy"), 1600);
+				});
+			}
+		</script>
+	</body>
+</html>

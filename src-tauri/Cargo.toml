@@ -1,0 +1,26 @@
+[package]
+name = "open-design"
+version = "0.1.0"
+description = "A local design editor whose canvas and text files are the same design"
+edition = "2021"
+publish = false
+
+[lib]
+name = "open_design_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

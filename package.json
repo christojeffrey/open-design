@@ -1,16 +1,21 @@
 {
-	"name": "jeff-design",
+	"name": "open-design",
+	"version": "0.1.0",
 	"private": true,
 	"type": "module",
 	"bin": {
-		"jd": "src/cli.ts"
+		"open-design": "src/cli.ts",
+		"opd": "src/cli.ts"
 	},
 	"scripts": {
 		"dev": "bun src/cli.ts dev",
 		"render": "bun src/cli.ts render",
 		"check": "bun src/cli.ts check",
 		"test": "bun test",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"build:cli": "bun scripts/build-cli.ts",
+		"build:app": "bun scripts/build-app.ts",
+		"tauri": "tauri"
 	},
 	"dependencies": {
 		"@tailwindcss/node": "4.2.2",
@@ -23,9 +28,11 @@
 		"tailwindcss": "4.2.2"
 	},
 	"devDependencies": {
+		"@tauri-apps/cli": "2.13.0",
 		"@types/bun": "^1.4.5",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
+		"detect-libc": "2.1.2",
 		"typescript": "^7.0.2"
 	}
 }

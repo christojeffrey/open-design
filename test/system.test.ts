@@ -35,7 +35,7 @@ describe("system page", () => {
 	});
 
 	test("imports the :root and .dark variables of a CSS file and its local imports", () => {
-		const folder = mkdtempSync(join(tmpdir(), "jeff-design-"));
+		const folder = mkdtempSync(join(tmpdir(), "open-design-"));
 		const cssPath = join(folder, "index.css");
 		writeFileSync(cssPath, '@import "tailwindcss";\n@import "./theme.css";\n:root { --radius: 0.5rem; }\n');
 		writeFileSync(join(folder, "theme.css"), ":root {\n\t--primary: oklch(0.795 0.18 88);\n\t--sans: Inter, sans-serif;\n}\n.dark { --primary: oklch(0.7 0.1 88); }\n");
