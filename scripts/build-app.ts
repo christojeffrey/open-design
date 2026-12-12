@@ -1,7 +1,7 @@
 /**
  * Builds the desktop app: bun scripts/build-app.ts [tauri build arguments…]
  *
- * Tauri bundles `open-design` as a sidecar named src-tauri/binaries/open-design-<target triple>. `open-design` is a Bun executable with native
+ * Tauri bundles `open-design` as a sidecar named src-tauri/binaries/open-design-cli-<target triple> (not open-design, which Tauri reserves for the app itself). `open-design` is a Bun executable with native
  * modules for the machine that builds it, so the app is built for the host target only: run this on each platform.
  */
 import { mkdirSync } from "node:fs";
@@ -15,7 +15,7 @@ if (!host) {
 const extension = host.includes("windows") ? ".exe" : "";
 
 mkdirSync("src-tauri/binaries", { recursive: true });
-const cli = Bun.spawnSync(["bun", "scripts/build-cli.ts", `src-tauri/binaries/open-design-${host}${extension}`], { stdout: "inherit", stderr: "inherit" });
+const cli = Bun.spawnSync(["bun", "scripts/build-cli.ts", `src-tauri/binaries/open-design-cli-${host}${extension}`], { stdout: "inherit", stderr: "inherit" });
 if (cli.exitCode !== 0) process.exit(cli.exitCode ?? 1);
 
 const tauri = Bun.spawnSync(["bun", "x", "tauri", "build", "--target", host, ...process.argv.slice(2)], { stdout: "inherit", stderr: "inherit" });

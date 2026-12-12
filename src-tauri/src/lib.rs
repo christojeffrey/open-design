@@ -98,7 +98,7 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
     let port = free_port()?;
     let (mut events, child) = app
         .shell()
-        .sidecar("open-design")
+        .sidecar("open-design-cli")
         .map_err(|error| error.to_string())?
         .args(["dev", folder_text.as_str()])
         .env("PORT", port.to_string())
