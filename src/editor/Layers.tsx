@@ -1,5 +1,5 @@
 /** The left panel: pages and layers on the File tab, components, icons, text styles and colors on the Assets tab. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { nodeClasses, moveNode } from "../core/edit";
 import { ICONS, iconFileName } from "../core/icons";
 import { type ElementNode, type Path, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, elementText } from "../core/parse";
@@ -132,6 +132,12 @@ function layerMatchesQuery(node: ElementNode, query: string): boolean {
 	return `${text} ${sub ?? ""} ${node.tag}`.toLowerCase().includes(query);
 }
 
+/** The height of a `.layer` row in editor.css. The list renders only the rows in view, so a page with thousands of layers stays fast. */
+const LAYER_ROW_HEIGHT = 28;
+const ROW_OVERSCAN = 10;
+
+type LayerRow = { path: Path; node: ElementNode; depth: number; hiddenParent: boolean; open: boolean; hasChildren: boolean };
+
 function LayerTree() {
 	const page = useStore(currentPage);
 	const selected = useStore((state) => state.selected);
@@ -141,6 +147,18 @@ function LayerTree() {
 	const [dragging, setDragging] = useState<Path | null>(null);
 	const [target, setTarget] = useState<{ path: Path; where: "before" | "after" | "inside" } | null>(null);
 	const selection = useStore((state) => state.selection);
+	const listRef = useRef<HTMLDivElement>(null);
+	const rowsRef = useRef<LayerRow[]>([]);
+	const [scrollTop, setScrollTop] = useState(0);
+	const [listHeight, setListHeight] = useState(0);
+
+	useEffect(() => {
+		const list = listRef.current;
+		if (!list) return;
+		const observer = new ResizeObserver(() => setListHeight(list.clientHeight));
+		observer.observe(list);
+		return () => observer.disconnect();
+	}, []);
 
 	// Open the parents of the selection and scroll it into view.
 	useEffect(() => {
@@ -151,7 +169,14 @@ function LayerTree() {
 			for (let index = 1; index < parts.length; index++) next.delete(parts.slice(0, index).join("."));
 			return next.size === collapsedPaths.size ? collapsedPaths : next;
 		});
-		requestAnimationFrame(() => document.querySelector(`[data-layer="${selection}"]`)?.scrollIntoView({ block: "nearest" }));
+		requestAnimationFrame(() => {
+			const list = listRef.current;
+			const index = rowsRef.current.findIndex((row) => row.path === selection);
+			if (!list || index < 0) return;
+			const top = index * LAYER_ROW_HEIGHT;
+			if (top < list.scrollTop) list.scrollTop = top;
+			else if (top + LAYER_ROW_HEIGHT > list.scrollTop + list.clientHeight) list.scrollTop = top + LAYER_ROW_HEIGHT - list.clientHeight;
+		});
 	}, [selection]);
 
 	const onDrop = () => {
@@ -182,7 +207,7 @@ function LayerTree() {
 		});
 
 	const normalizedQuery = query.trim().toLowerCase();
-	const rows: React.ReactNode[] = [];
+	const rows: LayerRow[] = [];
 	const visit = (nodes: ElementNode[], base: Path | null, depth: number, hiddenParent: boolean) => {
 		nodes.forEach((node, index) => {
 			const path = childPath(base, index);
@@ -190,100 +215,109 @@ function LayerTree() {
 			const open = normalizedQuery ? true : !collapsed.has(path);
 			const subtreeMatches = (candidate: ElementNode): boolean => layerMatchesQuery(candidate, normalizedQuery) || elements(candidate.children).some(subtreeMatches);
 			if (normalizedQuery && !subtreeMatches(node)) return;
-			const { icon, tone } = layerIcon(node);
-			const { text, sub } = layerLabel(node);
+			rows.push({ path, node, depth, hiddenParent, open, hasChildren: kids.length > 0 });
 			const hidden = node.attributes.some((attribute) => attribute.name === "hidden");
-			const locked = node.attributes.some((attribute) => attribute.name === "locked");
-			const mark = target?.path === path ? ` drop-${target.where}` : "";
-			const isSelected = selected.includes(path);
-			const inSelected = !isSelected && selected.some((selectedPath) => path.startsWith(`${selectedPath}.`));
-			rows.push(
-				<div
-					key={path}
-					data-layer={path}
-					className={`layer${isSelected ? " selected" : ""}${inSelected ? " in-selected" : ""}${hover === path ? " hover" : ""}${hidden || hiddenParent ? " is-hidden" : ""}${mark}${depth === 0 ? " top" : ""}`}
-					style={{ paddingLeft: 4 + depth * 14 }}
-					draggable={node.tag !== "Section"}
-					onClick={(event) => {
-						if (event.shiftKey || event.metaKey) toggleSelect(path);
-						else select(path);
-					}}
-					onDoubleClick={() => setState({ menu: null })}
-					onContextMenu={(event) => {
-						event.preventDefault();
-						if (!getState().selected.includes(path)) select(path);
-						setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
-					}}
-					onMouseEnter={() => setState({ hover: path })}
-					onMouseLeave={() => setState({ hover: null })}
-					onDragStart={(event) => {
-						setDragging(path);
-						event.dataTransfer.effectAllowed = "move";
-					}}
-					onDragEnd={() => {
-						setDragging(null);
-						setTarget(null);
-					}}
-					onDragOver={(event) => {
-						if (!dragging || path === dragging || path.startsWith(`${dragging}.`)) return;
-						event.preventDefault();
-						const rect = event.currentTarget.getBoundingClientRect();
-						const fraction = (event.clientY - rect.top) / rect.height;
-						const inside = canHaveChildren(node) && fraction > 0.3 && fraction < 0.7;
-						setTarget({ path, where: inside ? "inside" : fraction < 0.5 ? "before" : "after" });
-					}}
-					onDrop={(event) => {
-						event.preventDefault();
-						onDrop();
-					}}
-				>
-					<button
-						type="button"
-						className="twisty"
-						tabIndex={-1}
-						aria-label={open ? "Collapse" : "Expand"}
-						onClick={(event) => {
-							event.stopPropagation();
-							toggleOpen(path, event.altKey);
-						}}
-					>
-						{kids.length > 0 && <Icon name={open ? "ChevronDown" : "ChevronRight"} size={10} />}
-					</button>
-					<Icon name={icon} size={12} className={`layer-icon${tone ? ` ${tone}` : ""}`} />
-					<span className="layer-text">{text}</span>
-					{sub && <span className="layer-sub">{sub}</span>}
-					<span className="layer-tools">
-						<button
-							type="button"
-							className={locked ? "on" : ""}
-							title={locked ? "Unlock" : "Lock"}
-							aria-label={locked ? "Unlock" : "Lock"}
-							onClick={(event) => {
-								event.stopPropagation();
-								toggleAttribute("locked", [path]);
-							}}
-						>
-							<Icon name={locked ? "Lock" : "LockOpen"} size={12} />
-						</button>
-						<button
-							type="button"
-							className={hidden ? "on" : ""}
-							title={hidden ? "Show" : "Hide"}
-							aria-label={hidden ? "Show" : "Hide"}
-							onClick={(event) => {
-								event.stopPropagation();
-								toggleAttribute("hidden", [path]);
-							}}
-						>
-							<Icon name={hidden ? "EyeOff" : "Eye"} size={12} />
-						</button>
-					</span>
-				</div>,
-			);
 			if (open && kids.length) visit(kids, path, depth + 1, hidden || hiddenParent);
 		});
 	};
 	if (page?.designTree) visit(elements(page.designTree.children), null, 0, false);
+	rowsRef.current = rows;
+
+	const firstRow = Math.max(0, Math.floor(scrollTop / LAYER_ROW_HEIGHT) - ROW_OVERSCAN);
+	const endRow = Math.min(rows.length, Math.ceil((scrollTop + listHeight) / LAYER_ROW_HEIGHT) + ROW_OVERSCAN);
+
+	const renderRow = ({ path, node, depth, hiddenParent, open, hasChildren }: LayerRow) => {
+		const { icon, tone } = layerIcon(node);
+		const { text, sub } = layerLabel(node);
+		const hidden = node.attributes.some((attribute) => attribute.name === "hidden");
+		const locked = node.attributes.some((attribute) => attribute.name === "locked");
+		const mark = target?.path === path ? ` drop-${target.where}` : "";
+		const isSelected = selected.includes(path);
+		const inSelected = !isSelected && selected.some((selectedPath) => path.startsWith(`${selectedPath}.`));
+		return (
+			<div
+				key={path}
+				data-layer={path}
+				className={`layer${isSelected ? " selected" : ""}${inSelected ? " in-selected" : ""}${hover === path ? " hover" : ""}${hidden || hiddenParent ? " is-hidden" : ""}${mark}${depth === 0 ? " top" : ""}`}
+				style={{ paddingLeft: 4 + depth * 14 }}
+				draggable={node.tag !== "Section"}
+				onClick={(event) => {
+					if (event.shiftKey || event.metaKey) toggleSelect(path);
+					else select(path);
+				}}
+				onDoubleClick={() => setState({ menu: null })}
+				onContextMenu={(event) => {
+					event.preventDefault();
+					if (!getState().selected.includes(path)) select(path);
+					setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
+				}}
+				onMouseEnter={() => setState({ hover: path })}
+				onMouseLeave={() => setState({ hover: null })}
+				onDragStart={(event) => {
+					setDragging(path);
+					event.dataTransfer.effectAllowed = "move";
+				}}
+				onDragEnd={() => {
+					setDragging(null);
+					setTarget(null);
+				}}
+				onDragOver={(event) => {
+					if (!dragging || path === dragging || path.startsWith(`${dragging}.`)) return;
+					event.preventDefault();
+					const rect = event.currentTarget.getBoundingClientRect();
+					const fraction = (event.clientY - rect.top) / rect.height;
+					const inside = canHaveChildren(node) && fraction > 0.3 && fraction < 0.7;
+					setTarget({ path, where: inside ? "inside" : fraction < 0.5 ? "before" : "after" });
+				}}
+				onDrop={(event) => {
+					event.preventDefault();
+					onDrop();
+				}}
+			>
+				<button
+					type="button"
+					className="twisty"
+					tabIndex={-1}
+					aria-label={open ? "Collapse" : "Expand"}
+					onClick={(event) => {
+						event.stopPropagation();
+						toggleOpen(path, event.altKey);
+					}}
+				>
+					{hasChildren && <Icon name={open ? "ChevronDown" : "ChevronRight"} size={10} />}
+				</button>
+				<Icon name={icon} size={12} className={`layer-icon${tone ? ` ${tone}` : ""}`} />
+				<span className="layer-text">{text}</span>
+				{sub && <span className="layer-sub">{sub}</span>}
+				<span className="layer-tools">
+					<button
+						type="button"
+						className={locked ? "on" : ""}
+						title={locked ? "Unlock" : "Lock"}
+						aria-label={locked ? "Unlock" : "Lock"}
+						onClick={(event) => {
+							event.stopPropagation();
+							toggleAttribute("locked", [path]);
+						}}
+					>
+						<Icon name={locked ? "Lock" : "LockOpen"} size={12} />
+					</button>
+					<button
+						type="button"
+						className={hidden ? "on" : ""}
+						title={hidden ? "Show" : "Hide"}
+						aria-label={hidden ? "Show" : "Hide"}
+						onClick={(event) => {
+							event.stopPropagation();
+							toggleAttribute("hidden", [path]);
+						}}
+					>
+						<Icon name={hidden ? "EyeOff" : "Eye"} size={12} />
+					</button>
+				</span>
+			</div>
+		);
+	};
 
 	return (
 		<section className="layers-section">
@@ -298,8 +332,10 @@ function LayerTree() {
 				<input aria-label="Search layers" placeholder="Search layers…" value={query} onChange={(event) => setQuery(event.target.value)} />
 				{query && <IconButton icon="X" title="Clear the search" onClick={() => setQuery("")} />}
 			</div>
-			<div className="layer-list" onPointerDown={(event) => event.target === event.currentTarget && select(null)}>
-				{rows}
+			<div ref={listRef} className="layer-list" onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)} onPointerDown={(event) => event.target === event.currentTarget && select(null)}>
+				<div style={{ height: firstRow * LAYER_ROW_HEIGHT }} />
+				{rows.slice(firstRow, endRow).map(renderRow)}
+				<div style={{ height: (rows.length - endRow) * LAYER_ROW_HEIGHT }} />
 				{normalizedQuery && rows.length === 0 && <p className="hint pad">No layer matches “{query}”.</p>}
 				{!normalizedQuery && rows.length === 0 && page && <p className="hint pad">No layers. Press F and drag on the canvas.</p>}
 			</div>
