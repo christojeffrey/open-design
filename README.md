@@ -5,7 +5,7 @@ A local design editor. The canvas and a text file are the same design: a canvas 
 ## Install
 
 - **App** (macOS): download `open-design-macos-arm64.dmg` (Apple Silicon) or `open-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/open-design.app`.
-- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. For `open-design render`, set `OPEN_DESIGN_BROWSER` to the path of `chrome.exe`.
+- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. `open-design render` does not work on Windows yet: it times out while it starts Chrome.
 - **CLI** (macOS), with Homebrew:
 
   ```bash
