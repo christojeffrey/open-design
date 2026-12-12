@@ -122,6 +122,11 @@ open-design comments .   # list open comments</pre><button type="button" data-co
 				video.pause();
 			}
 
+			if (navigator.userAgent.includes("Windows")) {
+				document.querySelector(".button.primary").classList.remove("primary");
+				document.querySelector('.button[href$=".exe"]').classList.add("primary");
+			}
+
 			for (const button of document.querySelectorAll("[data-copy]")) {
 				button.addEventListener("click", async () => {
 					const text = button.previousElementSibling.textContent;
