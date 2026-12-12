@@ -3,57 +3,76 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { PAGE_SUFFIX, buildProject, findFrame, loadPage, pageName, renderComponentHtml, renderFrameHtml } from "../core/project";
+import { PAGE_NAME, PAGE_SUFFIX, buildProject, findFrame, loadPage, pageName, renderComponentHtml, renderFrameHtml } from "../core/project";
 import editor from "../editor/index.html";
 import { COMMENTS_SUFFIX } from "../core/comments";
-import { SYSTEM_PAGE, colorVariables, systemCss } from "../core/tokens";
+import { SYSTEM_PAGE, type Variable, colorVariables, systemCss } from "../core/tokens";
 import { type CssCompiler, createCssCompiler } from "./css";
 import { colorTokens, importSystemFromCss } from "./import-tokens";
 
 export type ServerOptions = { root: string; port?: number; watchFiles?: boolean };
 
-export type Config = { css: string | null };
+type Config = { css: string | null };
 
-/** A string field of a parsed JSON value, or undefined. */
+/** `~/x` → `/Users/<user>/x`. */
+export function expandHome(path: string): string {
+	return path.replace(/^~(?=\/)/, homedir());
+}
+
 function stringField(value: unknown, key: string): string | undefined {
 	if (typeof value !== "object" || value === null || !(key in value)) return undefined;
 	const field: unknown = Reflect.get(value, key);
 	return typeof field === "string" ? field : undefined;
 }
 
-export function readConfig(root: string): Config {
+function readConfig(root: string): Config {
 	const path = join(root, "design.config.json");
 	if (!existsSync(path)) return { css: null };
 	const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
 	const cssPath = stringField(raw, "css");
-	const css = cssPath ? resolve(root, cssPath.replace(/^~(?=\/)/, homedir())) : null;
+	const css = cssPath ? resolve(root, expandHome(cssPath)) : null;
 	return { css };
 }
 
-export const FRAME_STYLE = "html,body{margin:0;padding:0;overflow:hidden;background:transparent;min-width:0;min-height:0;width:auto;height:auto}";
+const FRAME_STYLE = "html,body{margin:0;padding:0;overflow:hidden;background:transparent;min-width:0;min-height:0;width:auto;height:auto}";
 
-export function frameDocument(body: string, cssVersion: number, theme = ""): string {
+function frameDocument(body: string, cssVersion: number, theme = ""): string {
 	return `<!doctype html><html class="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/api/css?v=${cssVersion}"><style>${FRAME_STYLE}</style></head><body>${body}</body></html>`;
 }
 
 export async function startServer(options: ServerOptions) {
 	const root = resolve(options.root);
 	const config = readConfig(root);
+	/** The text of each page, by page name. */
 	const texts = new Map<string, string>();
-	const mtimes = new Map<string, number>();
-	/** The comments files, by page name. Their mtimes are kept under the file name. */
+	/** The text of each comments file, by page name. */
 	const comments = new Map<string, string>();
+	/** The modification time of each file that the server last read or wrote, by file name. */
+	const modifiedTimes = new Map<string, number>();
+	const pageFile = (name: string) => `${name}${PAGE_SUFFIX}`;
+	const commentsFile = (name: string) => `${name}${COMMENTS_SUFFIX}`;
+	const rememberModifiedTime = (file: string) => modifiedTimes.set(file, statSync(join(root, file)).mtimeMs);
+	/** The text of a file whose modification time changed since the server last read it, else null. */
+	const readIfChanged = (file: string): string | null => {
+		let modifiedTime: number;
+		try {
+			modifiedTime = statSync(join(root, file)).mtimeMs;
+		} catch {
+			return null;
+		}
+		if (modifiedTimes.get(file) === modifiedTime) return null;
+		modifiedTimes.set(file, modifiedTime);
+		return readFileSync(join(root, file), "utf8");
+	};
 	for (const file of readdirSync(root)) {
-		const path = join(root, file);
 		if (file.endsWith(PAGE_SUFFIX)) {
-			texts.set(pageName(file), readFileSync(path, "utf8"));
-			mtimes.set(pageName(file), statSync(path).mtimeMs);
+			const text = readIfChanged(file);
+			if (text !== null) texts.set(pageName(file), text);
 		} else if (file.endsWith(COMMENTS_SUFFIX)) {
-			comments.set(file.slice(0, -COMMENTS_SUFFIX.length), readFileSync(path, "utf8"));
-			mtimes.set(file, statSync(path).mtimeMs);
+			const text = readIfChanged(file);
+			if (text !== null) comments.set(file.slice(0, -COMMENTS_SUFFIX.length), text);
 		}
 	}
-	const commentsFile = (name: string) => join(root, `${name}${COMMENTS_SUFFIX}`);
 
 	const project = () => buildProject([...texts].map(([name, text]) => loadPage(name, text)));
 
@@ -78,13 +97,13 @@ export async function startServer(options: ServerOptions) {
 	/** The classes come from the files and from the rendered HTML (renderer classes, {{prop}} values). */
 	const rebuildCss = (): Promise<boolean> => {
 		building = building.then(async () => {
-			const p = project();
-			const extra = systemCss(p.system);
+			const currentProject = project();
+			const extra = systemCss(currentProject.system);
 			if (extra !== compilerExtra) await makeCompiler(extra);
-			const rendered = p.pages.flatMap((page) => page.frames.map((frame) => renderFrameHtml(p, frame)));
-			for (const name of p.components.keys()) rendered.push(renderComponentHtml(p, name));
-			const classes = p.system.textStyles.map((t) => `type-${t.name}`).join(" ");
-			const next = compiler.build([...texts.values(), ...rendered, classes]);
+			const rendered = currentProject.pages.flatMap((page) => page.frames.map((frame) => renderFrameHtml(currentProject, frame)));
+			for (const name of currentProject.components.keys()) rendered.push(renderComponentHtml(currentProject, name));
+			const textStyleClasses = currentProject.system.textStyles.map((textStyle) => `type-${textStyle.name}`).join(" ");
+			const next = compiler.build([...texts.values(), ...rendered, textStyleClasses]);
 			if (next === css) return false;
 			css = next;
 			cssVersion++;
@@ -120,47 +139,32 @@ export async function startServer(options: ServerOptions) {
 		broadcast({ type: "comments", name, text });
 	};
 
-	/** Reads every page whose modification time changed. fs.watch on macOS misses renames (sed -i), so this also runs on a timer. */
+	/** Reads every file whose modification time changed. fs.watch on macOS misses renames (sed -i), so this also runs on a timer. */
 	const rescan = () => {
-		const seen = new Set<string>();
+		const seenPages = new Set<string>();
 		const seenComments = new Set<string>();
 		for (const file of readdirSync(root)) {
 			if (file.endsWith(COMMENTS_SUFFIX)) {
 				const name = file.slice(0, -COMMENTS_SUFFIX.length);
 				seenComments.add(name);
-				let mtime: number;
-				try {
-					mtime = statSync(join(root, file)).mtimeMs;
-				} catch {
-					continue;
-				}
-				if (mtimes.get(file) === mtime) continue;
-				mtimes.set(file, mtime);
-				commentsChanged(name, readFileSync(join(root, file), "utf8"));
-				continue;
+				const text = readIfChanged(file);
+				if (text !== null) commentsChanged(name, text);
+			} else if (file.endsWith(PAGE_SUFFIX)) {
+				const name = pageName(file);
+				seenPages.add(name);
+				const text = readIfChanged(file);
+				if (text !== null) pageChanged(name, text);
 			}
-			if (!file.endsWith(PAGE_SUFFIX)) continue;
-			const name = pageName(file);
-			seen.add(name);
-			let mtime: number;
-			try {
-				mtime = statSync(join(root, file)).mtimeMs;
-			} catch {
-				continue;
-			}
-			if (mtimes.get(name) === mtime) continue;
-			mtimes.set(name, mtime);
-			pageChanged(name, readFileSync(join(root, file), "utf8"));
 		}
 		for (const name of [...texts.keys()]) {
-			if (!seen.has(name)) {
-				mtimes.delete(name);
+			if (!seenPages.has(name)) {
+				modifiedTimes.delete(pageFile(name));
 				pageChanged(name, null);
 			}
 		}
 		for (const name of [...comments.keys()]) {
 			if (!seenComments.has(name)) {
-				mtimes.delete(`${name}${COMMENTS_SUFFIX}`);
+				modifiedTimes.delete(commentsFile(name));
 				commentsChanged(name, null);
 			}
 		}
@@ -196,11 +200,10 @@ export async function startServer(options: ServerOptions) {
 			"/api/page/:name": {
 				PUT: async (request) => {
 					const name = request.params.name;
-					if (!/^[\w-]+$/.test(name)) return new Response("bad page name", { status: 400 });
+					if (!PAGE_NAME.test(name)) return new Response("bad page name", { status: 400 });
 					const text = await request.text();
-					const file = join(root, `${name}${PAGE_SUFFIX}`);
-					writeFileSync(file, text);
-					mtimes.set(name, statSync(file).mtimeMs);
+					writeFileSync(join(root, pageFile(name)), text);
+					rememberModifiedTime(pageFile(name));
 					pageChanged(name, text);
 					return Response.json({ ok: true, cssVersion });
 				},
@@ -208,16 +211,16 @@ export async function startServer(options: ServerOptions) {
 			"/api/comments/:name": {
 				PUT: async (request) => {
 					const name = request.params.name;
-					if (!/^[\w-]+$/.test(name)) return new Response("bad page name", { status: 400 });
+					if (!PAGE_NAME.test(name)) return new Response("bad page name", { status: 400 });
 					const text = await request.text();
 					const file = commentsFile(name);
 					if (text.trim() === "") {
-						if (existsSync(file)) unlinkSync(file);
-						mtimes.delete(`${name}${COMMENTS_SUFFIX}`);
+						if (existsSync(join(root, file))) unlinkSync(join(root, file));
+						modifiedTimes.delete(file);
 						commentsChanged(name, null);
 					} else {
-						writeFileSync(file, text);
-						mtimes.set(`${name}${COMMENTS_SUFFIX}`, statSync(file).mtimeMs);
+						writeFileSync(join(root, file), text);
+						rememberModifiedTime(file);
 						commentsChanged(name, text);
 					}
 					return Response.json({ ok: true });
@@ -227,21 +230,21 @@ export async function startServer(options: ServerOptions) {
 				POST: async (request) => {
 					const name = request.params.name;
 					const to = stringField(await request.json(), "to") ?? "";
-					if (!/^[\w-]+$/.test(to) || !texts.has(name)) return new Response("bad page name", { status: 400 });
-					if (texts.has(to) || existsSync(join(root, `${to}${PAGE_SUFFIX}`))) return new Response(`a page ${to} exists`, { status: 409 });
-					renameSync(join(root, `${name}${PAGE_SUFFIX}`), join(root, `${to}${PAGE_SUFFIX}`));
-					const text = texts.get(name)!;
-					mtimes.delete(name);
-					mtimes.set(to, statSync(join(root, `${to}${PAGE_SUFFIX}`)).mtimeMs);
+					const text = texts.get(name);
+					if (!PAGE_NAME.test(to) || text === undefined) return new Response("bad page name", { status: 400 });
+					if (texts.has(to) || existsSync(join(root, pageFile(to)))) return new Response(`a page ${to} exists`, { status: 409 });
+					renameSync(join(root, pageFile(name)), join(root, pageFile(to)));
+					modifiedTimes.delete(pageFile(name));
+					rememberModifiedTime(pageFile(to));
 					pageChanged(name, null);
 					pageChanged(to, text);
-					const notes = comments.get(name);
-					if (notes !== undefined && existsSync(commentsFile(name))) {
-						renameSync(commentsFile(name), commentsFile(to));
-						mtimes.delete(`${name}${COMMENTS_SUFFIX}`);
-						mtimes.set(`${to}${COMMENTS_SUFFIX}`, statSync(commentsFile(to)).mtimeMs);
+					const pageComments = comments.get(name);
+					if (pageComments !== undefined && existsSync(join(root, commentsFile(name)))) {
+						renameSync(join(root, commentsFile(name)), join(root, commentsFile(to)));
+						modifiedTimes.delete(commentsFile(name));
+						rememberModifiedTime(commentsFile(to));
 						commentsChanged(name, null);
-						commentsChanged(to, notes);
+						commentsChanged(to, pageComments);
 					}
 					return Response.json({ ok: true });
 				},
@@ -250,12 +253,12 @@ export async function startServer(options: ServerOptions) {
 				POST: (request) => {
 					const name = request.params.name;
 					if (!texts.has(name)) return new Response("no such page", { status: 404 });
-					unlinkSync(join(root, `${name}${PAGE_SUFFIX}`));
-					mtimes.delete(name);
+					unlinkSync(join(root, pageFile(name)));
+					modifiedTimes.delete(pageFile(name));
 					pageChanged(name, null);
-					if (existsSync(commentsFile(name))) {
-						unlinkSync(commentsFile(name));
-						mtimes.delete(`${name}${COMMENTS_SUFFIX}`);
+					if (existsSync(join(root, commentsFile(name)))) {
+						unlinkSync(join(root, commentsFile(name)));
+						modifiedTimes.delete(commentsFile(name));
 						commentsChanged(name, null);
 					}
 					return Response.json({ ok: true });
@@ -263,8 +266,8 @@ export async function startServer(options: ServerOptions) {
 			},
 			"/api/colors": () => {
 				const system = project().system;
-				const first = (v: { values: Record<string, string> }) => Object.values(v.values)[0] ?? "";
-				return Response.json(colorTokens(config.css, colorVariables(system).map((v) => ({ name: v.name, value: first(v) }))));
+				const firstModeValue = (variable: Variable) => Object.values(variable.values)[0] ?? "";
+				return Response.json(colorTokens(config.css, colorVariables(system).map((variable) => ({ name: variable.name, value: firstModeValue(variable) }))));
 			},
 			"/api/system/import": {
 				POST: () => {
@@ -274,12 +277,12 @@ export async function startServer(options: ServerOptions) {
 			},
 			"/frame": (request) => {
 				const key = new URL(request.url).searchParams.get("key") ?? "";
-				const p = project();
-				const frame = findFrame(p, key);
+				const currentProject = project();
+				const frame = findFrame(currentProject, key);
 				const body = frame
-					? renderFrameHtml(p, frame)
+					? renderFrameHtml(currentProject, frame)
 					: key.startsWith("component:")
-						? renderComponentHtml(p, key.slice("component:".length))
+						? renderComponentHtml(currentProject, key.slice("component:".length))
 						: "";
 				if (!body) return new Response(`no frame ${key}`, { status: 404 });
 				const theme = frame ? (/\bdata-theme="([\w-]+)"/.exec(body)?.[1] ?? "") : "";

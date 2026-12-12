@@ -16,11 +16,7 @@ export function setIframe(root: Path, iframe: HTMLIFrameElement | null): void {
 	else iframes.delete(root);
 }
 
-export function iframeOf(root: Path): HTMLIFrameElement | undefined {
-	return iframes.get(root);
-}
-
-export function boxFor(path: Path): Box | undefined {
+function boxFor(path: Path): Box | undefined {
 	let best: Box | undefined;
 	for (const box of boxes) {
 		if (path === box.root || path.startsWith(`${box.root}.`) || box.members?.some((m) => path === m || path.startsWith(`${m}.`))) {
@@ -46,10 +42,6 @@ export function worldRect(path: Path): Rect | null {
 	const r = element.getBoundingClientRect();
 	if (r.width === 0 && r.height === 0) return null;
 	return { x: box.x + r.left, y: box.y + r.top, w: r.width, h: r.height };
-}
-
-export function allBoxes(): Box[] {
-	return boxes;
 }
 
 /** The deepest node with a path under a canvas point, or null. */

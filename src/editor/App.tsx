@@ -163,4 +163,5 @@ function App() {
 
 loadProject(await (await fetch("/api/project")).json());
 connect();
-createRoot(document.getElementById("root")!).render(<App />);
+const rootElement = document.getElementById("root");
+if (rootElement) createRoot(rootElement).render(<App />);

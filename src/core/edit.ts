@@ -25,7 +25,7 @@ function rank(name: string): number {
 	return 50;
 }
 
-export function formatValue(value: AttrValue): string {
+function formatValue(value: AttrValue): string {
 	if (value === true) return "";
 	if (typeof value === "number") return `={${Math.round(value * 100) / 100}}`;
 	const quote = value.includes('"') ? "'" : '"';
@@ -42,7 +42,7 @@ function mustFind(doc: Doc, path: Path): ElementNode {
 	return node;
 }
 
-export function indentUnit(source: string): string {
+function indentUnit(source: string): string {
 	const match = /\n( +|\t)\S/.exec(source);
 	if (!match) return "\t";
 	return match[1].startsWith("\t") ? "\t" : match[1];
@@ -58,8 +58,15 @@ function lineEnd(source: string, offset: number): number {
 }
 
 function indentAt(source: string, offset: number): string {
-	const start = lineStart(source, offset);
-	return /^[ \t]*/.exec(source.slice(start))![0];
+	const line = source.slice(lineStart(source, offset), lineEnd(source, offset));
+	return line.slice(0, line.length - line.trimStart().length);
+}
+
+/** The offset after the last attribute of a self-closing tag, before ` />`. */
+function selfClosingTagEnd(source: string, node: ElementNode): number {
+	let end = node.openTagClose;
+	while (end > 0 && /\s/.test(source[end - 1])) end--;
+	return end;
 }
 
 /** True when the node is the only thing on its first and last line. */
@@ -100,12 +107,8 @@ export function setAttrs(source: string, path: Path, values: Record<string, Attr
 
 export function setText(source: string, path: Path, text: string): string {
 	const node = mustFind(parse(source), path);
-	if (node.selfClosing) {
-		let end = node.openTagClose;
-		while (end > 0 && /\s/.test(source[end - 1])) end--;
-		return splice(source, end, node.end, `>${text}</${node.tag}>`);
-	}
-	const texts = node.children.filter((c) => c.type === "text");
+	if (node.selfClosing) return splice(source, selfClosingTagEnd(source, node), node.end, `>${text}</${node.tag}>`);
+	const texts = node.children.filter((child) => child.type === "text");
 	if (node.children.length > 0 && texts.length === node.children.length) {
 		return splice(source, texts[0].start, texts[texts.length - 1].end, text);
 	}
@@ -172,11 +175,9 @@ export function insertNode(
 	const node = mustFind(doc, parent);
 	const indent = indentAt(source, node.start) + unit;
 	if (node.selfClosing) {
-		let end = node.openTagClose;
-		while (end > 0 && /\s/.test(source[end - 1])) end--;
 		const outer = indentAt(source, node.start);
 		const body = `>\n${reindent(text, indent)}\n${outer}</${node.tag}>`;
-		return { source: splice(source, end, node.end, body), path };
+		return { source: splice(source, selfClosingTagEnd(source, node), node.end, body), path };
 	}
 	const closeLineStart = lineStart(source, node.closeStart);
 	const closeOnOwnLine = source.slice(closeLineStart, node.closeStart).trim() === "";
@@ -207,7 +208,7 @@ export function moveNode(source: string, from: Path, toParent: Path | null, inde
 }
 
 /** The path of `path` after the element at `removed` is taken out of the document. */
-export function pathAfterRemove(path: Path, removed: Path): Path {
+function pathAfterRemove(path: Path, removed: Path): Path {
 	const from = removed.split(".");
 	const parts = path.split(".");
 	const depth = from.length - 1;
@@ -253,17 +254,6 @@ export function setClasses(source: string, path: Path, classes: string[]): strin
 	return classes.length === 0 ? removeAttr(source, path, "class") : setAttr(source, path, "class", classes.join(" "));
 }
 
-/** Replaces the classes that `match` selects with `add`, keeping the order of the others. */
-export function replaceClasses(source: string, path: Path, match: (c: string) => boolean, add: string[]): string {
-	const node = mustFind(parse(source), path);
-	const current = classesOf(node);
-	const index = current.findIndex(match);
-	const kept = current.filter((c) => !match(c));
-	const at = index < 0 ? kept.length : index;
-	kept.splice(at, 0, ...add);
-	return setClasses(source, path, kept);
-}
-
 // ── Source, replace, group, ungroup ─────────────────────────────
 
 /** The source of an element with its first-line indent removed from every line. */
@@ -281,14 +271,14 @@ export function replaceNode(source: string, path: Path, text: string): string {
 
 /** Sorts paths so that later siblings and deeper nodes come first: safe order for removals. */
 export function removalOrder(paths: Path[]): Path[] {
-	const key = (p: Path) => p.split(".").map(Number);
+	const indices = (path: Path) => path.split(".").map(Number);
 	return [...paths].sort((a, b) => {
-		const ka = key(a);
-		const kb = key(b);
-		for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
-			if (ka[i] === undefined) return 1;
-			if (kb[i] === undefined) return -1;
-			if (ka[i] !== kb[i]) return kb[i] - ka[i];
+		const aIndices = indices(a);
+		const bIndices = indices(b);
+		for (let i = 0; i < Math.max(aIndices.length, bIndices.length); i++) {
+			if (aIndices[i] === undefined) return 1;
+			if (bIndices[i] === undefined) return -1;
+			if (aIndices[i] !== bIndices[i]) return bIndices[i] - aIndices[i];
 		}
 		return 0;
 	});
@@ -298,14 +288,14 @@ export function removalOrder(paths: Path[]): Path[] {
 export function wrapNodes(source: string, paths: Path[], open: string): { source: string; path: Path } {
 	if (paths.length === 0) throw new Error("nothing to wrap");
 	const parent = parentPath(paths[0]);
-	if (paths.some((p) => parentPath(p) !== parent)) throw new Error("select siblings to group them");
+	if (paths.some((path) => parentPath(path) !== parent)) throw new Error("select siblings to group them");
 	const sorted = removalOrder(paths).reverse();
-	const texts = sorted.map((p) => nodeSource(source, p));
+	const texts = sorted.map((sortedPath) => nodeSource(source, sortedPath));
 	const first = Number(sorted[0].split(".").pop());
 	let next = source;
-	for (const p of removalOrder(paths)) next = removeNode(next, p);
+	for (const removedPath of removalOrder(paths)) next = removeNode(next, removedPath);
 	const tag = /^<([\w.-]+)/.exec(open)?.[1] ?? "div";
-	const body = texts.map((t) => reindent(t, indentUnit(source))).join("\n");
+	const body = texts.map((text) => reindent(text, indentUnit(source))).join("\n");
 	return insertNode(next, parent, first, `${open}\n${body}\n</${tag}>`);
 }
 
@@ -313,9 +303,9 @@ export function wrapNodes(source: string, paths: Path[], open: string): { source
 export function unwrapNode(source: string, path: Path): { source: string; path: Path } {
 	const doc = parse(source);
 	const node = mustFind(doc, path);
-	const kids = elements(node.children);
-	if (kids.length === 0) return { source: removeNode(source, path), path: parentPath(path) ?? "0" };
-	const texts = kids.map((k) => nodeText(source, k));
+	const children = elements(node.children);
+	if (children.length === 0) return { source: removeNode(source, path), path: parentPath(path) ?? "0" };
+	const texts = children.map((child) => nodeText(source, child));
 	const parent = parentPath(path);
 	const index = Number(path.split(".").pop());
 	let next = removeNode(source, path);

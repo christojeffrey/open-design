@@ -10,10 +10,6 @@ export function eventElement(target: EventTarget | null): Element | null {
 	return target instanceof Element ? target : null;
 }
 
-export function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 export function Icon({ name, size = 14, className }: { name: IconName; size?: number; className?: string }) {
 	const data = ICONS.get(name) ?? [];
 	return (

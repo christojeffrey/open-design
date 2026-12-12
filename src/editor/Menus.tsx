@@ -8,10 +8,11 @@ import { importSystem } from "./system";
 import { type MenuItem, type Modal, getState, select, setState, useStore } from "./store";
 import { Icon } from "./ui";
 
-export function item(id: string, label?: string): MenuItem {
-	const c = command(id);
+/** The menu item of a command, with its first key, its enabled state and, for a view toggle, its check mark. */
+export function commandItem(id: string, label?: string): MenuItem {
+	const found = command(id);
 	const checked = PREF_CHECKS[id]?.();
-	return { label: label ?? c.label, shortcut: keyLabel(c.keys?.[0]), run: c.run, disabled: c.enabled ? !c.enabled() : false, checked };
+	return { label: label ?? found.label, shortcut: keyLabel(found.keys?.[0]), run: found.run, disabled: found.enabled ? !found.enabled() : false, checked };
 }
 
 const PREF_CHECKS: Record<string, () => boolean> = {
@@ -29,51 +30,51 @@ export function canvasMenu(): MenuItem[] {
 	const { selected, selection, page } = getState();
 	if (selected.length === 0) {
 		return [
-			item("edit.paste", "Paste here"),
+			commandItem("edit.paste", "Paste here"),
 			"separator",
-			...(page === SYSTEM_PAGE ? [] : [item("insert.frame", "Add desktop frame"), item("insert.mobile", "Add mobile frame"), item("insert.section", "Add section"), "separator" as const]),
-			item("edit.selectAll"),
-			item("view.fit"),
+			...(page === SYSTEM_PAGE ? [] : [commandItem("insert.frame", "Add desktop frame"), commandItem("insert.mobile", "Add mobile frame"), commandItem("insert.section", "Add section"), "separator" as const]),
+			commandItem("edit.selectAll"),
+			commandItem("view.fit"),
 			"separator",
-			item("view.rulers"),
-			item("view.layoutGrids"),
-			item("view.dotGrid"),
-			item("view.snap"),
+			commandItem("view.rulers"),
+			commandItem("view.layoutGrids"),
+			commandItem("view.dotGrid"),
+			commandItem("view.snap"),
 		];
 	}
 	const node = nodeOf(selection);
 	const instance = node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
 	return [
-		item("edit.copy"),
-		item("edit.cut"),
-		item("edit.paste", "Paste here"),
-		item("edit.duplicate"),
-		item("edit.delete"),
+		commandItem("edit.copy"),
+		commandItem("edit.cut"),
+		commandItem("edit.paste", "Paste here"),
+		commandItem("edit.duplicate"),
+		commandItem("edit.delete"),
 		"separator",
-		item("edit.copyCode"),
-		item("edit.selectParent"),
-		item("edit.selectChildren"),
+		commandItem("edit.copyCode"),
+		commandItem("edit.selectParent"),
+		commandItem("edit.selectChildren"),
 		"separator",
-		item("object.group"),
-		item("object.ungroup"),
-		item("object.autoLayout"),
-		item("object.component"),
-		...(instance ? [item("object.main")] : []),
+		commandItem("object.group"),
+		commandItem("object.ungroup"),
+		commandItem("object.autoLayout"),
+		commandItem("object.component"),
+		...(instance ? [commandItem("object.main")] : []),
 		"separator",
-		item("object.forward"),
-		item("object.backward"),
+		commandItem("object.forward"),
+		commandItem("object.backward"),
 		"separator",
-		item("object.hide"),
-		item("object.lock"),
-		item("object.rename"),
+		commandItem("object.hide"),
+		commandItem("object.lock"),
+		commandItem("object.rename"),
 		"separator",
-		item("view.fitSelection"),
-		item("view.play", "Play from here"),
+		commandItem("view.fitSelection"),
+		commandItem("view.play", "Play from here"),
 	];
 }
 
 export function mainMenu(): MenuItem[] {
-	const group = (name: Command["group"]) => COMMANDS.filter((c) => c.group === name).map((c) => item(c.id));
+	const group = (name: Command["group"]) => COMMANDS.filter((entry) => entry.group === name).map((entry) => commandItem(entry.id));
 	return [
 		{ label: "Page", items: [...group("Page"), "separator", { label: "Import variables from the project CSS", run: importSystem }] },
 		{ label: "Edit", items: group("Edit") },
@@ -357,7 +358,7 @@ export function Shortcuts() {
 							{COMMANDS.filter((c) => c.group === g && c.keys).map((c) => (
 								<div key={c.id} className="shortcut">
 									<span>{c.label}</span>
-									<span className="menu-key">{c.keys!.map(keyLabel).join("  ")}</span>
+									<span className="menu-key">{c.keys?.map(keyLabel).join("  ")}</span>
 								</div>
 							))}
 						</div>

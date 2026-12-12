@@ -37,20 +37,20 @@ const ENTITIES: [string, string][] = [
 	["}", "&#125;"],
 ];
 
-export function encodeText(text: string): string {
+function encodeText(text: string): string {
 	let out = text.replace(/\s+/g, " ").trim();
 	for (const [plain, entity] of ENTITIES) out = out.split(plain).join(entity);
 	return out;
 }
 
-export function decodeText(text: string): string {
+function decodeText(text: string): string {
 	let out = text;
 	for (const [plain, entity] of [...ENTITIES].reverse()) out = out.split(entity).join(plain);
 	return out;
 }
 
 function textOfNode(node: ElementNode): string {
-	return decodeText(node.children.map((c) => (c.type === "text" ? c.value : "")).join(" "));
+	return decodeText(node.children.map((child) => (child.type === "text" ? child.value : "")).join(" "));
 }
 
 /** The comments of a comments file, each with its replies, in file order. */
@@ -94,7 +94,7 @@ function quote(value: string): string {
 }
 
 /** The next free id: c1, c2, … */
-export function nextCommentId(comments: Comment[]): string {
+function nextCommentId(comments: Comment[]): string {
 	let n = 1;
 	const taken = new Set(comments.map((c) => c.id));
 	while (taken.has(`c${n}`)) n++;

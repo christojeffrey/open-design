@@ -1,6 +1,7 @@
 /** Every editor command, with its keys. The keyboard, the menus and the command palette all read this list. */
 import { nodeSource } from "../core/edit";
 import { isComponentTag } from "../core/parse";
+import { isLibraryPage } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import {
 	FRAME_PRESETS,
@@ -10,20 +11,15 @@ import {
 	copySelection,
 	createComponentFromSelection,
 	cutSelection,
-	deletePage,
-	isLibraryPage,
 	deleteSelection,
 	distributeSelection,
-	duplicatePage,
 	duplicateSelection,
 	fitView,
 	goToMainComponent,
 	groupSelection,
 	newComponent,
-	newPage,
 	nodeOf,
 	paste,
-	renamePage,
 	renameSelection,
 	selectAll,
 	selectChildren,
@@ -35,10 +31,12 @@ import {
 	startPlay,
 	toggleAttr,
 	ungroupSelection,
+	wrapSelectionInFlex,
 	zoomBy,
 	zoomTo,
 } from "./actions";
-import { type Prefs, currentPage, getState, setPrefs, setState, toast, undo } from "./store";
+import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
+import { type Prefs, currentPage, getState, redo, setPrefs, setState, toast, undo } from "./store";
 
 export type Command = {
 	id: string;
@@ -56,7 +54,7 @@ const hasSelection = () => getState().selected.length > 0;
 const single = () => getState().selected.length === 1;
 const notSystem = () => getState().page !== SYSTEM_PAGE;
 const notLibrary = () => !isLibraryPage(getState().page);
-const toggle = (key: keyof Prefs, label: string) => () => {
+const togglePref = (key: keyof Prefs, label: string) => () => {
 	const on = !getState().prefs[key];
 	setPrefs({ [key]: on });
 	toast(`${label} ${on ? "on" : "off"}`);
@@ -71,8 +69,8 @@ export const COMMANDS: Command[] = [
 	{ id: "tool.text", label: "Text", group: "Tools", keys: ["t"], run: () => setTool("text"), enabled: notSystem },
 	{ id: "tool.comment", label: "Comment", group: "Tools", keys: ["c"], run: () => setTool("comment") },
 
-	{ id: "edit.undo", label: "Undo", group: "Edit", keys: ["mod+z"], run: () => undo() },
-	{ id: "edit.redo", label: "Redo", group: "Edit", keys: ["shift+mod+z", "mod+y"], run: () => undo(true) },
+	{ id: "edit.undo", label: "Undo", group: "Edit", keys: ["mod+z"], run: undo },
+	{ id: "edit.redo", label: "Redo", group: "Edit", keys: ["shift+mod+z", "mod+y"], run: redo },
 	{ id: "edit.copy", label: "Copy", group: "Edit", keys: ["mod+c"], native: true, run: copySelection, enabled: hasSelection },
 	{ id: "edit.cut", label: "Cut", group: "Edit", keys: ["mod+x"], native: true, run: cutSelection, enabled: hasSelection },
 	{ id: "edit.paste", label: "Paste", group: "Edit", keys: ["mod+v"], native: true, run: () => paste() },
@@ -99,9 +97,9 @@ export const COMMANDS: Command[] = [
 	},
 
 	{ id: "object.rename", label: "Rename", group: "Object", keys: ["mod+r"], run: renameSelection, enabled: single },
-	{ id: "object.group", label: "Group selection", group: "Object", keys: ["mod+g"], run: () => groupSelection(false), enabled: hasSelection },
+	{ id: "object.group", label: "Group selection", group: "Object", keys: ["mod+g"], run: groupSelection, enabled: hasSelection },
 	{ id: "object.ungroup", label: "Ungroup", group: "Object", keys: ["shift+mod+g"], run: ungroupSelection, enabled: single },
-	{ id: "object.autoLayout", label: "Wrap in flex", group: "Object", keys: ["shift+a"], run: () => groupSelection(true), enabled: hasSelection },
+	{ id: "object.autoLayout", label: "Wrap in flex", group: "Object", keys: ["shift+a"], run: wrapSelectionInFlex, enabled: hasSelection },
 	{ id: "object.component", label: "Create component", group: "Object", keys: ["alt+mod+k"], run: createComponentFromSelection, enabled: single },
 	{
 		id: "object.main",
@@ -137,11 +135,11 @@ export const COMMANDS: Command[] = [
 	{ id: "view.zoom100", label: "Zoom to 100%", group: "View", keys: ["shift+0"], run: () => zoomTo(1) },
 	{ id: "view.fit", label: "Zoom to fit", group: "View", keys: ["shift+1"], run: () => fitView() },
 	{ id: "view.fitSelection", label: "Zoom to selection", group: "View", keys: ["shift+2"], run: () => fitView(selectionBounds()), enabled: hasSelection },
-	{ id: "view.rulers", label: "Rulers", group: "View", keys: ["shift+r"], run: toggle("rulers", "Rulers") },
-	{ id: "view.pixelGrid", label: "Pixel grid", group: "View", keys: ["shift+'"], run: toggle("pixelGrid", "Pixel grid") },
-	{ id: "view.layoutGrids", label: "Layout grids", group: "View", keys: ["ctrl+g"], run: toggle("layoutGrids", "Layout grids") },
-	{ id: "view.dotGrid", label: "Dot grid", group: "View", run: toggle("dotGrid", "Dot grid") },
-	{ id: "view.snap", label: "Snap to objects", group: "View", run: toggle("snap", "Snapping") },
+	{ id: "view.rulers", label: "Rulers", group: "View", keys: ["shift+r"], run: togglePref("rulers", "Rulers") },
+	{ id: "view.pixelGrid", label: "Pixel grid", group: "View", keys: ["shift+'"], run: togglePref("pixelGrid", "Pixel grid") },
+	{ id: "view.layoutGrids", label: "Layout grids", group: "View", keys: ["ctrl+g"], run: togglePref("layoutGrids", "Layout grids") },
+	{ id: "view.dotGrid", label: "Dot grid", group: "View", run: togglePref("dotGrid", "Dot grid") },
+	{ id: "view.snap", label: "Snap to objects", group: "View", run: togglePref("snap", "Snapping") },
 	{
 		id: "view.ui",
 		label: "Show / hide UI",

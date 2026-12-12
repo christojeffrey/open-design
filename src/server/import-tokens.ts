@@ -69,7 +69,6 @@ export function importSystemFromCss(cssPath: string): string {
 	return `${parts.join("\n\n")}\n`;
 }
 
-
 /**
  * The color tokens a frame can use, with their light values: `--color-*` of the project CSS `@theme` blocks
  * (and their `:root` values), then the color variables of the system page, which win.
@@ -80,15 +79,15 @@ export function colorTokens(cssPath: string | null, system: { name: string; valu
 		const css = readCssWithImports(cssPath);
 		const root = declarations(blocks(css, /:root/));
 		const theme = declarations(blocks(css, /@theme(\s+inline)?/));
-		const resolve = (value: string, depth = 0): string => {
-			const ref = /^var\(--([\w-]+)\)$/.exec(value);
-			if (!ref || depth > 8) return value;
-			return resolve(root.get(ref[1]) ?? theme.get(ref[1]) ?? value, depth + 1);
+		const resolveVar = (value: string, depth = 0): string => {
+			const reference = /^var\(--([\w-]+)\)$/.exec(value);
+			if (!reference || depth > 8) return value;
+			return resolveVar(root.get(reference[1]) ?? theme.get(reference[1]) ?? value, depth + 1);
 		};
 		for (const [name, value] of theme) {
-			if (name.startsWith("color-") && !/-\d{2,3}$/.test(name)) tokens.set(name.slice("color-".length), resolve(value));
+			if (name.startsWith("color-") && !/-\d{2,3}$/.test(name)) tokens.set(name.slice("color-".length), resolveVar(value));
 		}
 	}
-	for (const v of system) tokens.set(v.name, v.value);
+	for (const variable of system) tokens.set(variable.name, variable.value);
 	return [...tokens].map(([name, value]) => ({ name, value })).sort((a, b) => a.name.localeCompare(b.name));
 }

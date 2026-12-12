@@ -44,7 +44,7 @@ describe("comments file", () => {
 	test("a broken file reports the parse error instead of throwing", () => {
 		const result = readComments("<Comment id=");
 		expect(result.comments).toEqual([]);
-		expect(result.error).not.toBeNull();
+		expect(result.error).toBe('1:13 expected "string" or {number}');
 	});
 
 	test("the terminal format marks a comment whose frame is gone", () => {

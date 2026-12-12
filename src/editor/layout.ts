@@ -1,7 +1,7 @@
 /** The canvas layout of one page: its sections, frames and component sets. */
 import { attrNumber, attrString, elements } from "../core/parse";
 import { type Page, type Project, renderComponentHtml, renderFrameHtml } from "../core/project";
-import { SYSTEM_PAGE, readSystem, renderCollectionBoard, renderTextStylesBoard } from "../core/tokens";
+import { SYSTEM_PAGE, renderCollectionBoard, renderTextStylesBoard } from "../core/tokens";
 import type { Rect } from "./boxes";
 
 export type Item = Rect & {
@@ -18,12 +18,12 @@ export type Item = Rect & {
 
 export type SectionBox = Rect & { path: string; name: string };
 
-export const SECTION_PAD = 120;
+const SECTION_PAD = 120;
 const COMPONENT_GAP = 96;
 
 export function layoutPage(page: Page | undefined, project: Project, sizes: Map<string, { w: number; h: number }>): { items: Item[]; sections: SectionBox[] } {
 	if (!page?.doc) return { items: [], sections: [] };
-	if (page.name === SYSTEM_PAGE) return { items: systemBoards(page, sizes), sections: [] };
+	if (page.name === SYSTEM_PAGE) return { items: systemBoards(project, sizes), sections: [] };
 	const items: Item[] = page.frames.map((frame) => ({
 		root: frame.path,
 		kind: "frame",
@@ -49,7 +49,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 		const x = hasPosition ? attrNumber(node, "x") : startX;
 		const y = hasPosition ? attrNumber(node, "y") : cursorY;
 		if (!hasPosition) cursorY += size.h + COMPONENT_GAP;
-		const def = project.components.get(name);
+		const componentDefinition = project.components.get(name);
 		items.push({
 			root,
 			kind: "component",
@@ -58,20 +58,23 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 			w: size.w,
 			h: size.h,
 			label: name,
-			sub: def ? def.props.filter((p) => p.values).map((p) => p.name).join(" · ") : "",
+			sub: componentDefinition ? componentDefinition.props.filter((prop) => prop.values).map((prop) => prop.name).join(" · ") : "",
 			html: renderComponentHtml(project, name),
 			autoSize: true,
 		});
 	});
 
 	const sections: SectionBox[] = page.sections.map((section) => {
-		const frames = items.filter((i) => i.root.startsWith(`${section.path}.`));
-		if (frames.length === 0) return { path: section.path, name: section.name, x: section.x, y: section.y, w: 400, h: 300 };
-		const x1 = Math.min(...frames.map((f) => f.x)) - SECTION_PAD;
-		const y1 = Math.min(...frames.map((f) => f.y)) - SECTION_PAD;
-		const x2 = Math.max(...frames.map((f) => f.x + f.w)) + SECTION_PAD;
-		const y2 = Math.max(...frames.map((f) => f.y + f.h)) + SECTION_PAD;
-		return { path: section.path, name: section.name, x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+		const framesBounds = bounds(items.filter((item) => item.root.startsWith(`${section.path}.`)));
+		if (!framesBounds) return { path: section.path, name: section.name, x: section.x, y: section.y, w: 400, h: 300 };
+		return {
+			path: section.path,
+			name: section.name,
+			x: framesBounds.x - SECTION_PAD,
+			y: framesBounds.y - SECTION_PAD,
+			w: framesBounds.w + 2 * SECTION_PAD,
+			h: framesBounds.h + 2 * SECTION_PAD,
+		};
 	});
 	return { items, sections };
 }
@@ -85,11 +88,20 @@ export function bounds(rects: Rect[]): Rect | null {
 	return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
+export type LayoutGrid = { columns: number; gutter: number; margin: number };
+
+/** The layout grid of a frame: `grid="columns:12 gutter:24 margin:80"`. */
+export function parseGrid(value: string | undefined): LayoutGrid | null {
+	if (!value) return null;
+	const field = (key: string, fallback: number) => Number(new RegExp(`${key}:(\\d+)`).exec(value)?.[1] ?? fallback);
+	return { columns: Math.max(1, field("columns", 12)), gutter: field("gutter", 24), margin: field("margin", 0) };
+}
+
 const BOARD_GAP = 64;
 
 /** The system page shows one board per collection, then one board with all text styles. */
-function systemBoards(page: Page, sizes: Map<string, { w: number; h: number }>): Item[] {
-	const system = readSystem(page.doc);
+function systemBoards(project: Project, sizes: Map<string, { w: number; h: number }>): Item[] {
+	const { system } = project;
 	const items: Item[] = [];
 	let y = 0;
 	const add = (root: string, label: string, sub: string, html: string, members?: string[]) => {
@@ -97,8 +109,8 @@ function systemBoards(page: Page, sizes: Map<string, { w: number; h: number }>):
 		items.push({ root, kind: "board", x: 0, y, w: size.w, h: size.h, label, sub, html, autoSize: true, members });
 		y += size.h + BOARD_GAP;
 	};
-	for (const c of system.collections) add(c.path, c.name, c.modes.join(" · "), renderCollectionBoard(c));
-	const styles = system.textStyles.map((t) => t.path);
+	for (const collection of system.collections) add(collection.path, collection.name, collection.modes.join(" · "), renderCollectionBoard(collection));
+	const styles = system.textStyles.map((textStyle) => textStyle.path);
 	add(system.textStylesPath ?? "text-styles", "Text styles", `${styles.length}`, renderTextStylesBoard(system), styles);
 	return items;
 }

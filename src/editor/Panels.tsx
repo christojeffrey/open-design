@@ -7,8 +7,8 @@ import { fitView, insertComponent, insertTarget, selectionBounds, setTool, start
 import { keyLabel, command } from "./commands";
 import { FrameView } from "./FrameView";
 import { goToLine } from "./Layers";
-import { item, mainMenu } from "./Menus";
-import { type Prefs, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
+import { commandItem, mainMenu } from "./Menus";
+import { DEFAULT_PREFS, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
 function folderName(root: string): string {
@@ -61,22 +61,22 @@ export function TopBar() {
 				title="Zoom"
 				onClick={(e) =>
 					openMenu(e, [
-						item("view.zoomIn"),
-						item("view.zoomOut"),
-						item("view.zoom100"),
+						commandItem("view.zoomIn"),
+						commandItem("view.zoomOut"),
+						commandItem("view.zoom100"),
 						{ label: "Zoom to 50%", run: () => zoomTo(0.5) },
 						{ label: "Zoom to 200%", run: () => zoomTo(2) },
 						"separator",
-						item("view.fit"),
-						item("view.fitSelection"),
+						commandItem("view.fit"),
+						commandItem("view.fitSelection"),
 						"separator",
-						item("view.rulers"),
-						item("view.pixelGrid"),
-						item("view.layoutGrids"),
-						item("view.dotGrid"),
-						item("view.snap"),
+						commandItem("view.rulers"),
+						commandItem("view.pixelGrid"),
+						commandItem("view.layoutGrids"),
+						commandItem("view.dotGrid"),
+						commandItem("view.snap"),
 						"separator",
-						item("view.source"),
+						commandItem("view.source"),
 					])
 				}
 			>
@@ -112,15 +112,15 @@ export function Toolbar() {
 	return (
 		<div className="toolbar" role="toolbar" aria-label="Tools">
 			{TOOLS.map((t) => {
-				const c = command(t.id);
+				const toolCommand = command(t.id);
 				const disabled = system && t.tool !== "move" && t.tool !== "hand" && t.tool !== "comment";
 				return (
 					<button
 						key={t.tool}
 						type="button"
 						className={`tool-btn${tool === t.tool ? " active" : ""}`}
-						title={`${c.label} (${c.keys!.map(keyLabel).join(" or ")})`}
-						aria-label={c.label}
+						title={`${toolCommand.label} (${toolCommand.keys?.map(keyLabel).join(" or ")})`}
+						aria-label={toolCommand.label}
 						aria-pressed={tool === t.tool}
 						disabled={disabled}
 						onClick={() => setTool(t.tool)}
@@ -202,14 +202,14 @@ export function ProblemsPanel() {
 }
 
 /** A drag handle that changes one panel size. */
-export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: keyof Prefs; axis: "x" | "y"; invert?: boolean; min: number; max: number }) {
+export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: "leftWidth" | "rightWidth" | "sourceHeight"; axis: "x" | "y"; invert?: boolean; min: number; max: number }) {
 	const start = useRef<{ at: number; value: number } | null>(null);
 	return (
 		<div
 			className={`resizer ${axis}`}
 			onPointerDown={(e) => {
 				e.currentTarget.setPointerCapture(e.pointerId);
-				start.current = { at: axis === "x" ? e.clientX : e.clientY, value: Number(getState().prefs[prefKey]) };
+				start.current = { at: axis === "x" ? e.clientX : e.clientY, value: getState().prefs[prefKey] };
 			}}
 			onPointerMove={(e) => {
 				if (!start.current) return;
@@ -220,7 +220,7 @@ export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: keyof Pr
 			onPointerUp={() => {
 				start.current = null;
 			}}
-			onDoubleClick={() => setPrefs({ [prefKey]: prefKey === "sourceHeight" ? 190 : prefKey === "leftWidth" ? 260 : 280 })}
+			onDoubleClick={() => setPrefs({ [prefKey]: DEFAULT_PREFS[prefKey] })}
 		/>
 	);
 }
@@ -240,6 +240,7 @@ export function SourcePanel() {
 	}, [from, page?.name, open]);
 
 	if (!page) return null;
+	const { error } = page;
 	const lines = page.text.split("\n");
 	return (
 		<div className={`source${open ? "" : " closed"}`} style={open ? { height } : undefined}>
@@ -254,17 +255,17 @@ export function SourcePanel() {
 						{node ? `:${from}` : ""}
 					</span>
 				</button>
-				{page.error && (
+				{error && (
 					<button
 						type="button"
 						className="parse-error"
 						onClick={() => {
 							setPrefs({ showSource: true });
-							requestAnimationFrame(() => document.querySelector(`.src-line[data-line="${page.error!.line}"]`)?.scrollIntoView({ block: "center" }));
+							requestAnimationFrame(() => document.querySelector(`.src-line[data-line="${error.line}"]`)?.scrollIntoView({ block: "center" }));
 						}}
 					>
 						<Icon name="CircleX" size={12} />
-						Line {page.error.line}: {page.error.message}. The canvas shows the last good version.
+						Line {error.line}: {error.message}. The canvas shows the last good version.
 					</button>
 				)}
 				<span className="spacer" />
@@ -275,7 +276,7 @@ export function SourcePanel() {
 					{lines.map((line, i) => {
 						const n = i + 1;
 						const on = n >= from && n <= to;
-						const bad = page.error?.line === n;
+						const bad = error?.line === n;
 						return (
 							<div key={n} data-line={n} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} onClick={() => goToLine(page.name, n)}>
 								<span className="ln">{n}</span>
@@ -347,8 +348,9 @@ export function Play() {
 								const view = doc.defaultView;
 								const link = view && event.target instanceof view.Element ? event.target.closest("[data-goto]") : null;
 								if (link) {
-									const target = link.getAttribute("data-goto")!;
-									if (findFrame(getState().project, target)) setState({ play: { stack: [...getState().play!.stack, target] } });
+									const target = link.getAttribute("data-goto");
+									const stack = getState().play?.stack;
+									if (target && stack && findFrame(getState().project, target)) setState({ play: { stack: [...stack, target] } });
 									return;
 								}
 								for (const el of doc.querySelectorAll<HTMLElement>("[data-goto]")) {

@@ -26,6 +26,10 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 	measure.current = onMeasure;
 	const click = useRef(onClick);
 	click.current = onClick;
+	const measureContent = (frameDocument: Document) => {
+		const content = frameDocument.body.firstElementChild;
+		if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+	};
 
 	useEffect(() => {
 		if (root) setIframe(root, ref.current);
@@ -37,9 +41,8 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 	useEffect(() => {
 		if (!doc) return;
 		if (doc.body.innerHTML !== html) doc.body.innerHTML = html;
-		const content = doc.body.firstElementChild;
-		doc.documentElement.className = content?.getAttribute("data-theme") ?? "";
-		if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+		doc.documentElement.className = doc.body.firstElementChild?.getAttribute("data-theme") ?? "";
+		measureContent(doc);
 		onReady?.(doc);
 		bumpLayout();
 	}, [doc, html]);
@@ -54,8 +57,7 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 			next.href = href;
 			next.onload = () => {
 				link.remove();
-				const content = doc.body.firstElementChild;
-				if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+				measureContent(doc);
 				bumpLayout();
 			};
 			link.after(next);

@@ -46,7 +46,7 @@ export class ParseError extends Error {
 	}
 }
 
-export function lineOf(source: string, offset: number): number {
+function lineOf(source: string, offset: number): number {
 	let line = 1;
 	for (let i = 0; i < offset && i < source.length; i++) {
 		if (source.charCodeAt(i) === 10) line++;
@@ -69,9 +69,9 @@ export function parse(source: string): Doc {
 
 	const readName = (): string => {
 		const match = /^[A-Za-z_][\w.:-]*/.exec(source.slice(pos, pos + 200));
-		if (!match) fail("expected a name");
-		pos += match![0].length;
-		return match![0];
+		if (!match) return fail("expected a name");
+		pos += match[0].length;
+		return match[0];
 	};
 
 	const readComment = (): CommentNode => {
@@ -264,13 +264,11 @@ export function isComponentTag(tag: string): boolean {
 	return /^[A-Z]/.test(tag);
 }
 
-export const STRUCTURE_TAGS = new Set(["Component", "Prop", "Variant", "Slot", "Text", "Section", "Frame", "Icon"]);
-
 /** Plain text of an element whose children are only text. */
 export function textOf(node: ElementNode): string | undefined {
 	if (node.children.length === 0) return "";
-	if (node.children.every((c) => c.type === "text")) {
-		return node.children.map((c) => (c.type === "text" ? c.value : "")).join(" ");
+	if (node.children.every((child) => child.type === "text")) {
+		return node.children.map((child) => (child.type === "text" ? child.value : "")).join(" ");
 	}
 	return undefined;
 }

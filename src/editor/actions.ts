@@ -18,18 +18,13 @@ import {
 	wrapNodes,
 } from "../core/edit";
 import { type ElementNode, type Path, ParseError, attrNumber, attrString, childPath, elements, isComponentTag, nodeAt, parentPath, parse } from "../core/parse";
-import { PAGE_SUFFIX, type Page } from "../core/project";
+import { COMPONENTS_PAGE, PAGE_SUFFIX, type Page } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { type Rect, worldRect } from "./boxes";
-import { bounds, layoutPage } from "./layout";
-import { type Tool, confirm, currentPage, edit, externalPageChange, getState, prompt, select, selectMany, setState, toast } from "./store";
+import { type SectionBox, bounds, layoutPage } from "./layout";
+import { createPage } from "./pages";
+import { type Tool, currentPage, edit, getState, prompt, select, selectMany, setState, toast } from "./store";
 
-export const COMPONENTS_PAGE = "components";
-
-/** The pages that hold the design system. They are not renamed, duplicated or deleted from the editor. */
-export function isLibraryPage(name: string): boolean {
-	return name === SYSTEM_PAGE || name === COMPONENTS_PAGE;
-}
 const VOID = new Set(["input", "img", "br", "hr", "Icon", "Text", "Prop", "Variant", "Slot", "Variable", "TextStyle"]);
 const POSITIONED = new Set(["Frame", "Section", "Component"]);
 
@@ -49,11 +44,11 @@ export function topSelection(): Path[] {
 	return selected.filter((p) => !selected.some((q) => q !== p && p.startsWith(`${q}.`)));
 }
 
-export function componentHasSlot(name: string): boolean {
-	const def = getState().project.components.get(name);
-	if (!def) return false;
-	const has = (nodes: ElementNode[]): boolean => nodes.some((n) => n.tag === "Slot" || has(elements(n.children)));
-	return has(def.body);
+function componentHasSlot(name: string): boolean {
+	const componentDefinition = getState().project.components.get(name);
+	if (!componentDefinition) return false;
+	const hasSlot = (nodes: ElementNode[]): boolean => nodes.some((node) => node.tag === "Slot" || hasSlot(elements(node.children)));
+	return hasSlot(componentDefinition.body);
 }
 
 export function canHaveChildren(node: ElementNode): boolean {
@@ -132,7 +127,8 @@ export function cutSelection(): void {
 	if (copySelection()) deleteSelection();
 }
 
-function escapeText(text: string): string {
+/** Plain text as the text of a design element: markup characters escaped, braces dropped. */
+function escapeDesignText(text: string): string {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[{}]/g, "");
 }
 
@@ -148,7 +144,7 @@ export function paste(text: string = clipboard): void {
 		if (!(error instanceof ParseError)) throw error;
 	}
 	if (nodes.length === 0) {
-		pasted = `<p>${escapeText(pasted)}</p>`;
+		pasted = `<p>${escapeDesignText(pasted)}</p>`;
 		nodes = elements(parse(pasted).children);
 	}
 	const { selection } = getState();
@@ -168,7 +164,8 @@ export function paste(text: string = clipboard): void {
 			edit((source) => insertMany(source, sectionPath, elements(section.children).length, pasted));
 			return;
 		}
-		edit((source) => insertMany(source, null, elements(page.doc!.children).length, pasted));
+		const topLevelCount = elements(page.doc.children).length;
+		edit((source) => insertMany(source, null, topLevelCount, pasted));
 		return;
 	}
 	const target = insertTarget(selection);
@@ -190,16 +187,16 @@ export function shiftSelection(delta: -1 | 1): void {
 }
 
 /** Moves positioned nodes (frames, sections, component sets) by a number of pixels. */
-export function nudgeSelection(dx: number, dy: number): void {
+function nudgeSelection(dx: number, dy: number): void {
 	const page = currentPage();
-	const paths = topSelection().filter((p) => isPositioned(nodeOf(p, page)));
-	if (paths.length === 0) return;
+	const origins = topSelection().flatMap((path) => {
+		const node = nodeOf(path, page);
+		return node && isPositioned(node) ? [{ path, ...positionOf(path, node) }] : [];
+	});
+	if (origins.length === 0) return;
 	edit((text) => {
 		let next = text;
-		for (const p of paths) {
-			const origin = positionOf(p, nodeOf(p, page)!);
-			next = setAttrs(next, p, { x: origin.x + dx, y: origin.y + dy });
-		}
+		for (const origin of origins) next = setAttrs(next, origin.path, { x: origin.x + dx, y: origin.y + dy });
 		return next;
 	});
 }
@@ -220,23 +217,37 @@ export function arrowKey(dx: number, dy: number): void {
 	else shiftSelection(dx + dy < 0 ? -1 : 1);
 }
 
-export function groupSelection(auto: boolean): void {
+/** The top selection when each node is a layer inside a frame; else a toast and null. */
+function groupableSelection(): { paths: Path[]; nodes: ElementNode[] } | null {
 	const page = currentPage();
 	const paths = topSelection();
-	if (paths.length === 0) return;
-	const nodes = paths.map((p) => nodeOf(p, page));
-	if (nodes.some((n) => !n || POSITIONED.has(n.tag))) return toast("Group works on layers inside a frame", "error");
-	// "Wrap in flex" on one container that has children makes the container itself flex.
-	if (auto && paths.length === 1) {
-		const node = nodes[0]!;
+	if (paths.length === 0) return null;
+	const nodes = paths.map((path) => nodeOf(path, page)).filter((node) => node !== undefined);
+	if (nodes.length !== paths.length || nodes.some((node) => POSITIONED.has(node.tag))) {
+		toast("Group works on layers inside a frame", "error");
+		return null;
+	}
+	return { paths, nodes };
+}
+
+export function groupSelection(): void {
+	const selection = groupableSelection();
+	if (selection) edit((text) => wrapNodes(text, selection.paths, "<div>"));
+}
+
+/** Wraps the selection in a flex column. One container that has children becomes the flex column itself. */
+export function wrapSelectionInFlex(): void {
+	const selection = groupableSelection();
+	if (!selection) return;
+	const [node] = selection.nodes;
+	if (selection.paths.length === 1) {
 		const classes = classesOf(node);
 		if (canHaveChildren(node) && !isComponentTag(node.tag) && !classes.includes("flex") && elements(node.children).length > 0) {
-			edit((text) => setClasses(text, paths[0], ["flex", "flex-col", "gap-2", ...classes]));
+			edit((text) => setClasses(text, selection.paths[0], ["flex", "flex-col", "gap-2", ...classes]));
 			return;
 		}
 	}
-	const open = auto ? '<div class="flex flex-col gap-2">' : "<div>";
-	edit((text) => wrapNodes(text, paths, open));
+	edit((text) => wrapNodes(text, selection.paths, '<div class="flex flex-col gap-2">'));
 }
 
 export function ungroupSelection(): void {
@@ -310,7 +321,8 @@ export const TEMPLATES = {
 	image: (w = 240, h = 160) => `<img class="h-[${h}px] w-[${w}px] rounded-md bg-muted object-cover" src="" alt="" />`,
 };
 
-export function insertMarkup(markup: string, target = insertTarget(), editText = false): boolean {
+/** Inserts markup at the target. With `editText`, the canvas then edits the text of the new layer. */
+export function insertMarkup(markup: string, target = insertTarget(), { editText = false } = {}): boolean {
 	if (!target) {
 		toast("Select a frame or a layer first", "error");
 		return false;
@@ -347,10 +359,16 @@ function nextFrameId(page: Page, mobile: boolean): { id: string; n: number } {
 	return { id: mobile ? `frame-${n}-mobile` : `frame-${n}`, n };
 }
 
+/** The y of a new section: below the lowest section of the page. */
+function belowSections(sections: SectionBox[]): number {
+	return sections.length ? Math.max(...sections.map((section) => section.y + section.h)) + 160 : 0;
+}
+
 /** Adds a frame. With `at`, at that canvas point (inside the section under it); else to the right of the selected section. */
 export function addFrame(size: { w: number; h: number }, at?: { x: number; y: number }): void {
 	const page = currentPage();
-	if (!page?.doc || page.name === SYSTEM_PAGE) return;
+	const doc = page?.doc;
+	if (!page || !doc || page.name === SYSTEM_PAGE) return;
 	const mobile = size.w < 600;
 	const { id, n } = nextFrameId(page, mobile);
 	const name = `${mobile ? "Mobile" : "Frame"} ${n}`;
@@ -361,8 +379,8 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 	const inside = at
 		? sections.find((s) => at.x >= s.x && at.y >= s.y && at.x < s.x + s.w && at.y < s.y + s.h)
 		: sections.find((s) => selection && (selection === s.path || selection.startsWith(`${s.path}.`)));
-	if (inside) {
-		const section = nodeOf(inside.path, page)!;
+	const section = inside && nodeOf(inside.path, page);
+	if (inside && section) {
 		const sx = attrNumber(section, "x");
 		const sy = attrNumber(section, "y");
 		let x: number;
@@ -378,30 +396,33 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 		edit((source) => insertNode(source, inside.path, elements(section.children).length, frameText(x, y)));
 		return;
 	}
+	const topLevelCount = elements(doc.children).length;
 	if (at) {
-		edit((source) => insertNode(source, null, elements(page.doc!.children).length, frameText(at.x, at.y)));
+		edit((source) => insertNode(source, null, topLevelCount, frameText(at.x, at.y)));
 		return;
 	}
-	const bottom = sections.length ? Math.max(...sections.map((s) => s.y + s.h)) + 160 : 0;
-	const text = `<Section name="Section ${page.sections.length + 1}" x={0} y={${Math.round(bottom)}}>\n\t${frameText(0, 0).replace(/\n/g, "\n\t")}\n</Section>`;
-	edit((source) => insertNode(source, null, elements(page.doc!.children).length, text));
+	const text = `<Section name="Section ${page.sections.length + 1}" x={0} y={${Math.round(belowSections(sections))}}>\n\t${frameText(0, 0).replace(/\n/g, "\n\t")}\n</Section>`;
+	edit((source) => insertNode(source, null, topLevelCount, text));
 }
 
 export function addSection(at?: { x: number; y: number }): void {
 	const page = currentPage();
-	if (!page?.doc || page.name === SYSTEM_PAGE) return;
+	const doc = page?.doc;
+	if (!page || !doc || page.name === SYSTEM_PAGE) return;
 	const { sections } = layoutPage(page, getState().project, new Map());
-	const point = at ?? { x: 0, y: sections.length ? Math.max(...sections.map((s) => s.y + s.h)) + 160 : 0 };
+	const point = at ?? { x: 0, y: belowSections(sections) };
 	const text = `<Section name="Section ${page.sections.length + 1}" x={${Math.round(point.x)}} y={${Math.round(point.y)}}>\n</Section>`;
-	edit((source) => insertNode(source, null, elements(page.doc!.children).length, text));
+	const topLevelCount = elements(doc.children).length;
+	edit((source) => insertNode(source, null, topLevelCount, text));
 }
 
 // ── Components ──────────────────────────────────────────────────
 
-function addToComponentsPage(markup: string, open: boolean): void {
+/** Adds a component to the components page. With `open`, the editor shows it. */
+function addToComponentsPage(markup: string, { open }: { open: boolean }): void {
 	const components = getState().pages.find((p) => p.name === COMPONENTS_PAGE);
 	if (!components?.doc) {
-		createPage(COMPONENTS_PAGE, `${markup}\n`, open);
+		createPage(COMPONENTS_PAGE, `${markup}\n`, { open });
 		return;
 	}
 	const index = elements(components.doc.children).length;
@@ -409,7 +430,7 @@ function addToComponentsPage(markup: string, open: boolean): void {
 	if (open) select(String(index), COMPONENTS_PAGE);
 }
 
-const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]*$/;
+export const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]*$/;
 
 export function createComponentFromSelection(): void {
 	const page = currentPage();
@@ -426,7 +447,7 @@ export function createComponentFromSelection(): void {
 			if (!COMPONENT_NAME.test(name)) return "Use PascalCase, like StatusCard";
 			if (project.components.has(name)) return `A component ${name} exists`;
 			const body = nodeSource(page.text, selection).replace(/\n/g, "\n\t");
-			addToComponentsPage(`<Component name="${name}">\n\t${body}\n</Component>`, false);
+			addToComponentsPage(`<Component name="${name}">\n\t${body}\n</Component>`, { open: false });
 			edit((source) => ({ source: replaceNode(source, selection, `<${name} />`), path: selection }));
 			toast(`Created ${name} in ${COMPONENTS_PAGE}${PAGE_SUFFIX}`);
 			return null;
@@ -444,7 +465,7 @@ export function newComponent(): void {
 		onSubmit: (name) => {
 			if (!COMPONENT_NAME.test(name)) return "Use PascalCase, like StatusCard";
 			if (getState().project.components.has(name)) return `A component ${name} exists`;
-			addToComponentsPage(`<Component name="${name}">\n\t<div class="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm">\n\t\t<Slot />\n\t</div>\n</Component>`, true);
+			addToComponentsPage(`<Component name="${name}">\n\t<div class="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm">\n\t\t<Slot />\n\t</div>\n</Component>`, { open: true });
 			return null;
 		},
 	});
@@ -452,83 +473,8 @@ export function newComponent(): void {
 
 export function goToMainComponent(): void {
 	const node = nodeOf(getState().selection);
-	const def = node && getState().project.components.get(node.tag);
-	if (def) select(def.path, def.page);
-}
-
-// ── Pages ───────────────────────────────────────────────────────
-
-const NEW_PAGE = `<Section name="Main" x={0} y={0}>\n\t<Frame id="main" name="Main" x={0} y={0} w={1440} h={900} class="bg-background">\n\t</Frame>\n</Section>\n`;
-
-export async function createPage(name: string, text = NEW_PAGE, open = true): Promise<void> {
-	const response = await fetch(`/api/page/${name}`, { method: "PUT", body: text });
-	if (!response.ok) return toast(`Cannot create ${name}: ${response.status}`, "error");
-	externalPageChange(name, text);
-	if (open) select(null, name);
-}
-
-const PAGE_NAME = /^[\w-]+$/;
-
-export function newPage(): void {
-	prompt({
-		title: "New page",
-		label: "File name",
-		value: "",
-		placeholder: "stock-count",
-		submit: "Create page",
-		onSubmit: (name) => {
-			if (!PAGE_NAME.test(name)) return "Use letters, digits, - and _";
-			if (getState().pages.some((p) => p.name === name)) return `A page ${name} exists`;
-			createPage(name);
-			return null;
-		},
-	});
-}
-
-export function renamePage(name: string): void {
-	prompt({
-		title: "Rename page",
-		label: "File name",
-		value: name,
-		submit: "Rename",
-		onSubmit: (to) => {
-			if (to === name) return null;
-			if (!PAGE_NAME.test(to)) return "Use letters, digits, - and _";
-			if (getState().pages.some((p) => p.name === to)) return `A page ${to} exists`;
-			fetch(`/api/page/${name}/rename`, { method: "POST", body: JSON.stringify({ to }) }).then(async (r) => {
-				if (!r.ok) return toast(await r.text(), "error");
-				const text = getState().pages.find((p) => p.name === name)?.text ?? "";
-				externalPageChange(to, text);
-				externalPageChange(name, null);
-				select(null, to);
-			});
-			return null;
-		},
-	});
-}
-
-export function duplicatePage(name: string): void {
-	const page = getState().pages.find((p) => p.name === name);
-	if (!page) return;
-	let n = 2;
-	while (getState().pages.some((p) => p.name === `${name}-${n}`)) n++;
-	createPage(`${name}-${n}`, page.text);
-}
-
-export function deletePage(name: string): void {
-	const page = getState().pages.find((p) => p.name === name);
-	confirm({
-		title: `Delete ${name}?`,
-		message: `This deletes ${name}${PAGE_SUFFIX} and its ${page?.frames.length ?? 0} frames from the folder. Only git or the vault history can bring it back.`,
-		submit: "Delete page",
-		danger: true,
-		onSubmit: () => {
-			fetch(`/api/page/${name}/delete`, { method: "POST" }).then(async (r) => {
-				if (!r.ok) return toast(await r.text(), "error");
-				externalPageChange(name, null);
-			});
-		},
-	});
+	const componentDefinition = node && getState().project.components.get(node.tag);
+	if (componentDefinition) select(componentDefinition.path, componentDefinition.page);
 }
 
 // ── Align and distribute positioned nodes ──────────────────────
@@ -544,8 +490,8 @@ function positionedSelection(): { path: Path; rect: Rect; node: ElementNode }[] 
 
 export function alignSelection(edge: AlignEdge): void {
 	const items = positionedSelection();
-	if (items.length < 2) return toast("Select 2 or more frames to align", "error");
-	const all = bounds(items.map((i) => i.rect))!;
+	const all = bounds(items.map((item) => item.rect));
+	if (items.length < 2 || !all) return toast("Select 2 or more frames to align", "error");
 	edit((text) => {
 		let next = text;
 		for (const { path, rect: r, node } of items) {
@@ -621,7 +567,7 @@ export function zoomBy(factor: number): void {
 	zoomTo((s.views[s.page]?.zoom ?? 1) * factor);
 }
 
-export function pageBounds(): Rect | null {
+function pageBounds(): Rect | null {
 	const s = getState();
 	const { items, sections } = layoutPage(currentPage(), s.project, new Map());
 	return bounds([...items, ...sections]);

@@ -1,18 +1,19 @@
 /** The left panel: pages and layers on the File tab, components, icons, text styles and colors on the Assets tab. */
-import { ICONS } from "../core/icons";
 import { useEffect, useMemo, useState } from "react";
 import { classesOf, moveNode } from "../core/edit";
-import { type ElementNode, type Path, attrString, childPath, elements, isComponentTag, nodeAt, textOf } from "../core/parse";
-import { PAGE_SUFFIX, instanceCounts } from "../core/project";
+import { ICONS, iconFileName } from "../core/icons";
+import { type ElementNode, type Path, attrString, childPath, elements, isComponentTag, nodeAt, parentPath, textOf } from "../core/parse";
+import { COMPONENTS_PAGE, PAGE_SUFFIX, instanceCounts, isLibraryPage } from "../core/project";
+import { LAYER_ATTRIBUTES } from "../core/render";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { COMPONENTS_PAGE, TEMPLATES, canHaveChildren, deletePage, duplicatePage, insertComponent, isLibraryPage, insertMarkup, insertTarget, newComponent, newPage, renamePage, toggleAttr } from "./actions";
+import { TEMPLATES, canHaveChildren, insertComponent, insertMarkup, insertTarget, newComponent, toggleAttr } from "./actions";
+import { CommentsPanel, useOpenCommentCount } from "./Comments";
 import { canvasMenu } from "./Menus";
+import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { usePalette } from "./palette";
 import { openSystem } from "./system";
 import { type MenuItem, currentPage, edit, getState, select, setPrefs, setState, toggleSelect, useStore } from "./store";
 import { Icon, IconButton, type IconName, PanelSection, Swatch, plural } from "./ui";
-import { CommentsPanel, useOpenCommentCount } from "./Comments";
-
 
 function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame" } {
 	if (node.tag === "Section") return { icon: "SquareDashed" };
@@ -44,7 +45,7 @@ function layerLabel(node: ElementNode): { text: string; sub?: string } {
 	if (node.tag === "Icon") return { text: name ?? "icon" };
 	const text = textOf(node);
 	if (isComponentTag(node.tag)) {
-		const props = node.attrs.filter((a) => !["class", "goto", "name", "hidden", "locked"].includes(a.name)).map((a) => `${a.value}`).join(" ");
+		const props = node.attrs.filter((attribute) => !LAYER_ATTRIBUTES.includes(attribute.name)).map((attribute) => `${attribute.value}`).join(" ");
 		return { text: name ?? node.tag, sub: [props, text].filter(Boolean).join(" · ") };
 	}
 	if (name) return { text: name, sub: node.tag };
@@ -126,9 +127,9 @@ function Pages() {
 	);
 }
 
-function matches(node: ElementNode, q: string): boolean {
+function layerMatchesQuery(node: ElementNode, query: string): boolean {
 	const { text, sub } = layerLabel(node);
-	return `${text} ${sub ?? ""} ${node.tag}`.toLowerCase().includes(q);
+	return `${text} ${sub ?? ""} ${node.tag}`.toLowerCase().includes(query);
 }
 
 function LayerTree() {
@@ -158,7 +159,7 @@ function LayerTree() {
 		const { path, where } = target;
 		const node = nodeAt(page.doc, path);
 		if (!node) return;
-		const parent = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : null;
+		const parent = parentPath(path);
 		const index = Number(path.split(".").pop());
 		const [toParent, toIndex] = where === "inside" ? [path, elements(node.children).length] : [parent, where === "before" ? index : index + 1];
 		edit((text) => moveNode(text, dragging, toParent, toIndex));
@@ -187,8 +188,8 @@ function LayerTree() {
 			const path = childPath(base, index);
 			const kids = elements(node.children);
 			const open = q ? true : !collapsed.has(path);
-			const subtreeMatch = (n: ElementNode): boolean => matches(n, q) || elements(n.children).some(subtreeMatch);
-			if (q && !subtreeMatch(node)) return;
+			const subtreeMatches = (candidate: ElementNode): boolean => layerMatchesQuery(candidate, q) || elements(candidate.children).some(subtreeMatches);
+			if (q && !subtreeMatches(node)) return;
 			const { icon, tone } = layerIcon(node);
 			const { text, sub } = layerLabel(node);
 			const hidden = node.attrs.some((a) => a.name === "hidden");
@@ -306,10 +307,6 @@ function LayerTree() {
 	);
 }
 
-function iconFileName(name: string): string {
-	return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([a-zA-Z])(\d)/g, "$1-$2").toLowerCase();
-}
-
 function Assets() {
 	const project = useStore((s) => s.project);
 	const counts = useMemo(() => instanceCounts(project), [project]);
@@ -318,9 +315,9 @@ function Assets() {
 	const [query, setQuery] = useState("");
 	const q = query.trim().toLowerCase();
 	const byPage = new Map<string, string[]>();
-	for (const [name, def] of project.components) {
+	for (const [name, componentDefinition] of project.components) {
 		if (q && !name.toLowerCase().includes(q)) continue;
-		byPage.set(def.page, [...(byPage.get(def.page) ?? []), name].sort());
+		byPage.set(componentDefinition.page, [...(byPage.get(componentDefinition.page) ?? []), name].sort());
 	}
 	const iconNames = useMemo(() => {
 		const key = q.replace(/[\s-]/g, "");
@@ -345,18 +342,19 @@ function Assets() {
 					<div key={pageName} className="asset-group">
 						<div className="asset-group-title">{pageName}</div>
 						{names.map((name) => {
-							const def = project.components.get(name)!;
+							const componentDefinition = project.components.get(name);
+							if (!componentDefinition) return null;
 							return (
 								<div key={name} className="asset-row" draggable onDragStart={dragData("component", name)}>
 									<button type="button" className="asset-main" disabled={!canInsert} onClick={() => insertComponent(name)} title={canInsert ? `Insert <${name}>` : "Select a layer to insert into"}>
 										<Icon name="Component" size={12} className="comp" />
 										<span className="ellipsis">{name}</span>
-										<span className="muted">{def.props.filter((p) => p.values).map((p) => p.name).join(" · ")}</span>
+										<span className="muted">{componentDefinition.props.filter((prop) => prop.values).map((prop) => prop.name).join(" · ")}</span>
 									</button>
 									<span className="asset-count" title={`${plural(counts.get(name) ?? 0, "instance")}`}>
 										{counts.get(name) ?? 0}
 									</span>
-									<IconButton icon="ArrowUpRight" title="Go to main component" onClick={() => select(def.path, def.page)} />
+									<IconButton icon="ArrowUpRight" title="Go to main component" onClick={() => select(componentDefinition.path, componentDefinition.page)} />
 								</div>
 							);
 						})}
@@ -375,7 +373,7 @@ function Assets() {
 							["Input", "TextCursorInput", `<input class="h-8 w-[240px] rounded-md border px-2.5 text-sm" placeholder="Value…" />`],
 						] satisfies [string, IconName, string][]
 					).map(([label, icon, markup]) => (
-						<button key={label} type="button" className="element-btn" disabled={!canInsert} onClick={() => insertMarkup(markup, insertTarget(), label === "Text")} title={canInsert ? `Insert ${label.toLowerCase()}` : "Select a layer to insert into"}>
+						<button key={label} type="button" className="element-btn" disabled={!canInsert} onClick={() => insertMarkup(markup, insertTarget(), { editText: label === "Text" })} title={canInsert ? `Insert ${label.toLowerCase()}` : "Select a layer to insert into"}>
 							<Icon name={icon} size={16} />
 							{label}
 						</button>

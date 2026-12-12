@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { write } from "../core/classes";
+import { writeProperty } from "../core/classes";
 import { classesOf, duplicateNode, moveNode, setAttr, setAttrs, setClasses, setText } from "../core/edit";
-import { type Path, attrString, elements, isComponentTag, nodeAt, parentPath, textOf } from "../core/parse";
+import { type ElementNode, type Path, attrString, elements, isComponentTag, parentPath, textOf } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, positionOf, setTool } from "./actions";
+import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, nodeOf, positionOf, setTool } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
+import { CommentLayer, startCommentAt } from "./Comments";
 import { FrameView } from "./FrameView";
-import { type Item, layoutPage } from "./layout";
+import { type Item, bounds, layoutPage, parseGrid } from "./layout";
 import { canvasMenu } from "./Menus";
 import { Rulers } from "./Rulers";
 import { currentPage, edit, getState, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
 import { eventElement, isTyping } from "./ui";
-import { CommentLayer, startCommentAt } from "./Comments";
 
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 type Start = { path: Path; x: number; y: number };
@@ -90,20 +90,6 @@ function measureLines(a: Rect, b: Rect): Measure[] {
 	return lines;
 }
 
-/** The layout grid of a frame: `grid="columns:12 gutter:24 margin:80"`. */
-export function parseGrid(value: string | undefined): { columns: number; gutter: number; margin: number } | null {
-	if (!value) return null;
-	const get = (key: string, fallback: number) => Number(new RegExp(`${key}:(\\d+)`).exec(value)?.[1] ?? fallback);
-	return { columns: Math.max(1, get("columns", 12)), gutter: get("gutter", 24), margin: get("margin", 0) };
-}
-
-function unionRect(rects: Rect[]): Rect | null {
-	if (rects.length === 0) return null;
-	const x1 = Math.min(...rects.map((r) => r.x));
-	const y1 = Math.min(...rects.map((r) => r.y));
-	return { x: x1, y: y1, w: Math.max(...rects.map((r) => r.x + r.w)) - x1, h: Math.max(...rects.map((r) => r.y + r.h)) - y1 };
-}
-
 export function Canvas() {
 	const page = useStore(currentPage);
 	const project = useStore((s) => s.project);
@@ -163,7 +149,7 @@ export function Canvas() {
 
 	const toWorld = useCallback(
 		(clientX: number, clientY: number) => {
-			const r = canvasRef.current!.getBoundingClientRect();
+			const r = canvasRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
 			return { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom };
 		},
 		[v.x, v.y, v.zoom],
@@ -226,13 +212,12 @@ export function Canvas() {
 		};
 	}, []);
 
-	const nodeOf = (path: Path | null) => (page?.doc && path ? nodeAt(page.doc, path) : undefined);
 	const itemOf = (path: Path): Item | undefined => items.find((i) => i.root === path);
 
 	// Start inline text editing for a layer that a tool just made.
 	useEffect(() => {
 		if (!editingText) return;
-		const node = nodeOf(editingText);
+		const node = nodeOf(editingText, page);
 		const text = node ? textOf(node) : undefined;
 		if (text !== undefined && worldRect(editingText)) {
 			setEditing({ path: editingText, value: text, attr: "text", fresh: true });
@@ -285,7 +270,7 @@ export function Canvas() {
 		const hit = hitNode(wx, wy);
 		if (!hit || itemOf(hit.box.root)?.kind !== "frame") return null;
 		for (let p: Path | null = hit.path; p !== null; p = parentPath(p)) {
-			const node = nodeOf(p);
+			const node = nodeOf(p, page);
 			if (node && canHaveChildren(node) && node.tag !== "Section") return { parent: p, index: indexAt(p, wx, wy).index };
 		}
 		return null;
@@ -293,7 +278,7 @@ export function Canvas() {
 
 	/** The child index of `parent` that a point falls before, along the parent's flow direction. */
 	const indexAt = (parent: Path, wx: number, wy: number): { index: number; row: boolean; rects: (Rect | null)[] } => {
-		const parentNode = page?.doc ? nodeAt(page.doc, parent) : null;
+		const parentNode = nodeOf(parent, page);
 		const parentEl = elementFor(parent);
 		const win = parentEl?.ownerDocument.defaultView;
 		const style = parentEl && win ? win.getComputedStyle(parentEl) : null;
@@ -319,10 +304,13 @@ export function Canvas() {
 	};
 
 	const startMove = (event: React.PointerEvent, paths: Path[]) => {
-		const positioned = paths.filter((p) => isPositioned(nodeOf(p)));
-		const rect = unionRect(positioned.map((p) => sections.find((s) => s.path === p) ?? worldRect(p)).filter((r): r is Rect => !!r));
+		const positioned = paths.flatMap((path) => {
+			const node = nodeOf(path, page);
+			return node && isPositioned(node) ? [{ path, node }] : [];
+		});
+		const rect = bounds(positioned.map(({ path }) => sections.find((section) => section.path === path) ?? worldRect(path)).filter((r): r is Rect => !!r));
 		if (!rect) return;
-		const starts = positioned.map((p) => ({ path: p, ...positionOf(p, nodeOf(p)!) }));
+		const starts = positioned.map(({ path, node }) => ({ path, ...positionOf(path, node) }));
 		setDrag({ kind: "move", starts, rect, sx: event.clientX, sy: event.clientY, moved: false, duplicate: event.altKey });
 	};
 
@@ -362,7 +350,7 @@ export function Canvas() {
 		}
 		const handleName = target.closest("[data-handle]")?.getAttribute("data-handle");
 		const handle = EDGES.find((edge) => edge === handleName);
-		const node = nodeOf(selection);
+		const node = nodeOf(selection, page);
 		if (handle && selection && node) {
 			const rect = worldRect(selection);
 			if (rect) {
@@ -395,7 +383,7 @@ export function Canvas() {
 		const path = pickPath(hit.path, hit.box.root, event.metaKey || event.ctrlKey);
 		const paths = clickSelect(event, path);
 		if (event.shiftKey) return;
-		if (isPositioned(nodeOf(path))) startMove(event, paths);
+		if (isPositioned(nodeOf(path, page))) startMove(event, paths);
 		else setDrag({ kind: "reorder", path, sx: event.clientX, sy: event.clientY, active: false });
 	};
 
@@ -509,7 +497,7 @@ export function Canvas() {
 		} else if (tool === "rect") {
 			insertMarkup(TEMPLATES.rect(rect?.w, rect?.h), container);
 		} else if (tool === "text") {
-			insertMarkup(TEMPLATES.text(), container, true);
+			insertMarkup(TEMPLATES.text(), container, { editText: true });
 		}
 		setTool("move");
 	};
@@ -537,11 +525,11 @@ export function Canvas() {
 			if (drag.frame) {
 				edit((text) => setAttrs(text, drag.path, { w, h, x: drag.origin.x + resize.rect.x - drag.rect.x, y: drag.origin.y + resize.rect.y - drag.rect.y }));
 			} else {
-				const node = nodeOf(drag.path);
+				const node = nodeOf(drag.path, page);
 				if (node) {
 					let classes = classesOf(node);
-					if (/[ew]/.test(drag.edge)) classes = write(classes, "width", `w-[${w}px]`);
-					if (/[ns]/.test(drag.edge)) classes = write(classes, "height", `h-[${h}px]`);
+					if (/[ew]/.test(drag.edge)) classes = writeProperty(classes, "width", `w-[${w}px]`);
+					if (/[ns]/.test(drag.edge)) classes = writeProperty(classes, "height", `h-[${h}px]`);
 					edit((text) => setClasses(text, drag.path, classes));
 				}
 			}
@@ -561,7 +549,7 @@ export function Canvas() {
 		if (tool !== "move") return;
 		const label = eventElement(event.target)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) {
-			const node = nodeOf(label);
+			const node = nodeOf(label, page);
 			if (node && node.tag !== "Component") setEditing({ path: label, attr: "name", value: attrString(node, "name") ?? "" });
 			return;
 		}
@@ -569,8 +557,8 @@ export function Canvas() {
 		const hit = hitNode(w.x, w.y);
 		if (!hit || itemOf(hit.box.root)?.kind === "board") return;
 		const current = getState().selection;
-		const currentNode = nodeOf(current);
-		const leafText = (n: typeof currentNode) => (n && elements(n.children).length === 0 && n.tag !== "Frame" ? textOf(n) : undefined);
+		const currentNode = nodeOf(current, page);
+		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? textOf(node) : undefined);
 		const text = leafText(currentNode);
 		if (current && text !== undefined && (hit.path === current || hit.path.startsWith(`${current}.`))) {
 			setEditing({ path: current, attr: "text", value: text });
@@ -579,7 +567,7 @@ export function Canvas() {
 		const deeper = deeperPath(hit.path, hit.box.root);
 		if (!deeper) return;
 		select(deeper);
-		const t = leafText(nodeOf(deeper));
+		const t = leafText(nodeOf(deeper, page));
 		if (t !== undefined) setEditing({ path: deeper, attr: "text", value: t });
 	};
 
@@ -615,7 +603,7 @@ export function Canvas() {
 			undo();
 			return;
 		}
-		edit((text) => (attr === "text" ? setText(text, path, value) : value ? setAttr(text, path, "name", value) : text), undefined, fresh);
+		edit((text) => (attr === "text" ? setText(text, path, value) : value ? setAttr(text, path, "name", value) : text), undefined, { joinLastUndoStep: fresh });
 	};
 
 	// ── Overlay geometry, in screen pixels ───────────────────────
@@ -630,12 +618,11 @@ export function Canvas() {
 		}
 		return worldRect(path);
 	};
-	void layoutVersion;
 	const selRects = selected.map((p) => ({ path: p, rect: rectOf(p) })).filter((r): r is { path: Path; rect: Rect } => r.rect !== null);
-	const selBounds = unionRect(selRects.map((r) => r.rect));
+	const selBounds = bounds(selRects.map((r) => r.rect));
 	const hoverRect = hover && !selected.includes(hover) ? rectOf(hover) : null;
-	const hoverNode = nodeOf(hover);
-	const selNode = nodeOf(selection);
+	const hoverNode = nodeOf(hover, page);
+	const selNode = nodeOf(selection, page);
 	const single = selected.length === 1 && !!selNode;
 	const onBoard = page?.name === SYSTEM_PAGE;
 	const canResize = single && !onBoard && selNode.tag !== "Section" && selNode.tag !== "Component" && selNode.tag !== "Icon";
@@ -651,6 +638,7 @@ export function Canvas() {
 
 	const editRect = editing?.attr === "text" ? worldRect(editing.path) : null;
 	const editLabel = editing?.attr === "name" ? (itemOf(editing.path) ?? sections.find((s) => s.path === editing.path)) : null;
+	const editLabelScreen = editLabel ? toScreen(editLabel) : null;
 
 	const dragging = !!drag && (drag.kind === "resize" || drag.kind === "create" || (drag.kind === "move" && drag.moved) || (drag.kind === "reorder" && drag.active));
 	let gridStep = 8;
@@ -666,7 +654,7 @@ export function Canvas() {
 			: {};
 	const cursor = drag?.kind === "pan" ? "grabbing" : space || tool === "hand" ? "grab" : tool !== "move" ? "crosshair" : undefined;
 	const tint = (path: Path | null) => {
-		const n = nodeOf(path);
+		const n = nodeOf(path, page);
 		if (!n) return "";
 		return n.tag === "Component" || (isComponentTag(n.tag) && !isPositioned(n) && n.tag !== "Icon") ? " comp" : "";
 	};
@@ -727,7 +715,7 @@ export function Canvas() {
 
 			{prefs.layoutGrids &&
 				items.map((item) => {
-					const node = item.kind === "frame" ? nodeOf(item.root) : undefined;
+					const node = item.kind === "frame" ? nodeOf(item.root, page) : undefined;
 					const grid = parseGrid(node ? attrString(node, "grid") : undefined);
 					if (!grid) return null;
 					const o = moved(item.root);
@@ -804,7 +792,7 @@ export function Canvas() {
 			})}
 			{alt && hoverRect && !drag && <div className="outline measure-target" style={box(toScreen(hoverRect))} />}
 			{drop && <div className="drop-line" style={box(toScreen(drop.line))} />}
-			{editing && (editRect || editLabel) && (
+			{editing && (editRect || editLabelScreen) && (
 				<input
 					className="inline-edit"
 					autoFocus
@@ -814,9 +802,9 @@ export function Canvas() {
 						editRect
 							? toScreen(editRect)
 							: {
-									x: toScreen(editLabel!).x,
-									y: toScreen(editLabel!).y - (sections.some((s) => s.path === editing.path) ? 26 : 22),
-									w: Math.max(200, Math.min(toScreen(editLabel!).w, 400)),
+									x: editLabelScreen?.x ?? 0,
+									y: (editLabelScreen?.y ?? 0) - (sections.some((s) => s.path === editing.path) ? 26 : 22),
+									w: Math.max(200, Math.min(editLabelScreen?.w ?? 0, 400)),
 									h: 22,
 								},
 					)}
