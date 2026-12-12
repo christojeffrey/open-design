@@ -237,6 +237,8 @@ code { font-family: var(--mono); font-size: 10.5px; background: var(--ui-bg-2); 
 .section-label.hover { background: #d6d6d6; }
 .section-label.selected { background: var(--ui-accent); color: white; }
 .frame { position: absolute; }
+/* In WebKit a swipe over a frame with backdrop-filter does not reach the canvas. This layer takes it first. */
+.frame::after { content: ""; position: absolute; inset: 0; }
 .frame.frame { background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.06); }
 .frame.component { outline: 1px dashed var(--ui-comp); outline-offset: 0; background: white; }
 .frame.board { background: white; border-radius: 8px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.04); overflow: hidden; }
