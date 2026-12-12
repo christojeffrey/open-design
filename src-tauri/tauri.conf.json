@@ -28,7 +28,7 @@
 		"category": "DeveloperTool",
 		"shortDescription": "A local design editor",
 		"externalBin": ["binaries/open-design-cli"],
-		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
+		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico", "icons/icon.png"],
 		"macOS": {
 			"minimumSystemVersion": "11.0",
 			"signingIdentity": "-",

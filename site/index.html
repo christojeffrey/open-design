@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>open-design</title>
-		<meta name="description" content="A design editor for Mac. The design is a text file: draw on the canvas or edit the file." />
+		<meta name="description" content="A design editor for Mac and Windows. The design is a text file: draw on the canvas or edit the file." />
 		<link rel="icon" href="favicon.png" />
 		<style>
 			:root {
@@ -45,7 +45,6 @@
 			.button:hover { background: var(--bg-2); }
 			.button.primary { background: var(--text); border-color: var(--text); color: var(--bg); }
 			.button.primary:hover { opacity: 0.85; }
-			.hint { margin: 12px 0 0; font-size: 14px; color: var(--text-2); }
 
 			figure { margin-inline: auto; }
 			video { display: block; width: 100%; height: auto; border-radius: 8px; }
@@ -64,12 +63,12 @@
 	<body>
 		<header class="wrap">
 			<h1><img src="icon.png" alt="" />open-design</h1>
-			<p>A design editor for Mac where the design is a text file. Draw on the canvas or edit the file, and the other side updates.</p>
+			<p>A design editor for Mac and Windows where the design is a text file. Draw on the canvas or edit the file, and the other side updates.</p>
 			<div class="actions">
 				<a class="button primary" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-arm64.dmg">Download for Apple Silicon</a>
 				<a class="button" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-x64.dmg">Download for Intel</a>
+				<a class="button" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-windows-x64-setup.exe">Download for Windows</a>
 			</div>
-			<p class="hint">Not sure which? Open the Apple menu → About This Mac. “Chip: Apple…” is Apple Silicon.</p>
 		</header>
 
 		<figure class="wide">
@@ -77,30 +76,35 @@
 		</figure>
 
 		<main class="wrap">
-			<h2>First time</h2>
+			<h2>Install</h2>
 			<ol>
-				<li>Open the <code>.dmg</code> and drag open-design to Applications.</li>
+				<li>Mac: open the <code>.dmg</code> and drag open-design to Applications. Windows: run the setup <code>.exe</code>.</li>
 				<li>
-					Open it. macOS blocks it, because Apple has not checked the app. Close the warning, then go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>. Or run this in Terminal:
+					Open the app. It is not signed, so your computer warns you.
+					<ul>
+						<li>Windows: click <strong>More info → Run anyway</strong>.</li>
+						<li>Mac: close the warning. In System Settings → Privacy &amp; Security, click <strong>Open Anyway</strong>. Or run this in Terminal:</li>
+					</ul>
 					<div class="copy"><pre>xattr -dr com.apple.quarantine /Applications/open-design.app</pre><button type="button" data-copy>Copy</button></div>
 				</li>
-				<li>Click <strong>Open folder…</strong> and pick a folder for your designs. An empty folder is fine.</li>
+				<li>Click <strong>Open folder…</strong> and pick a folder for your designs.</li>
 				<li>Click <strong>+</strong> next to Pages, then add a frame from the right panel.</li>
 			</ol>
 
-			<h2>Working on it together</h2>
+			<h2>Work as a team</h2>
 			<p>Put the design folder in git, then push and pull it like code.</p>
-			<p>To leave a comment, press <code>C</code> and click the canvas. Comments are saved in the folder, so git carries them too.</p>
+			<p>To leave a comment, press <code>C</code> and click the canvas. Comments are saved in the folder, so you share them through git.</p>
 
-			<h2>Using it with an AI agent</h2>
-			<p>This teaches Claude Code, Codex or Cursor the file format:</p>
+			<h2>Use an AI agent</h2>
+			<p>Teach Claude Code, Codex or Cursor the file format:</p>
 			<div class="copy"><pre>npx skills add christojeffrey/open-design</pre><button type="button" data-copy>Copy</button></div>
 
 			<h2>Terminal commands (optional)</h2>
-			<p>The app works without them. Install with Homebrew, using the full name. <code>brew install open-design</code> installs a different app.</p>
+			<p>On a Mac, install with Homebrew:</p>
 			<div class="copy"><pre>brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design
 brew install christojeffrey/open-design/open-design-cli</pre><button type="button" data-copy>Copy</button></div>
-			<p>Then, inside your design folder:</p>
+			<p>On Windows, download the <a href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-cli-windows-x64.zip">command line zip</a>. For <code>render</code>, set <code>OPEN_DESIGN_BROWSER</code> to the path of <code>chrome.exe</code>.</p>
+			<p>In your design folder:</p>
 			<div class="copy"><pre>open-design dev .        # editor in the browser
 open-design check .      # list problems
 open-design render .     # PNGs in out/ (needs Chrome)

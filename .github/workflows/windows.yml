@@ -1,0 +1,89 @@
+# Builds the open-design CLI and the app for Windows x64.
+#   On a published GitHub release: sets the version from the tag (v1.2.3) and uploads the files to the release.
+#   On a pull request that touches the build, or by hand: builds and keeps the files as workflow artifacts.
+#
+# The files are not signed, so Windows SmartScreen warns on the first run.
+name: Windows
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/windows.yml
+      - scripts/**
+      - src-tauri/**
+      - package.json
+      - bun.lock
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Set the version from the release tag
+        if: github.event_name == 'release'
+        run: bun scripts/set-version.ts "$GITHUB_REF_NAME"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Test
+        run: |
+          bun run typecheck
+          bun test
+
+      - name: Build the CLI
+        env:
+          OPEN_DESIGN_BROWSER: C:\Program Files\Google\Chrome\Application\chrome.exe
+        run: |
+          bun scripts/build-cli.ts dist/open-design.exe
+          dist/open-design.exe --version
+          mkdir -p "$RUNNER_TEMP/smoke"
+          printf '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div class="p-4">Hello</div>\n</Frame>\n' > "$RUNNER_TEMP/smoke/home.design.jsx"
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/open-design.exe" check smoke && "$GITHUB_WORKSPACE/dist/open-design.exe" render smoke)
+          test -s "$RUNNER_TEMP/smoke/out/home/home.png"
+          (cd dist && 7z a open-design-cli-windows-x64.zip open-design.exe)
+
+      - name: Build the app
+        run: |
+          bun scripts/build-app.ts --bundles nsis
+          cp src-tauri/target/*/release/bundle/nsis/*.exe dist/open-design-windows-x64-setup.exe
+
+      - name: Upload to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/open-design-cli-windows-x64.zip dist/open-design-windows-x64-setup.exe --clobber
+
+      - name: Keep as workflow artifacts
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-design-windows-x64
+          path: |
+            dist/open-design-cli-windows-x64.zip
+            dist/open-design-windows-x64-setup.exe
