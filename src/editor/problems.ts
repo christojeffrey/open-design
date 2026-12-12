@@ -2,6 +2,10 @@
 import { useEffect, useState } from "react";
 import { type Project, checkProject, componentsSource, frameRenderProblems } from "../core/project";
 import type { FrameInfo, Problem } from "../core/render";
+import { getState } from "./store";
+
+/** The check waits this long after a pan or zoom: one frame can take 100 ms to render, longer than the idle time between two frames of a pan. */
+const STILL_VIEW_MILLIS = 300;
 
 const checks = new WeakMap<Project, Promise<Problem[]>>();
 let latestProject: Project | null = null;
@@ -37,7 +41,11 @@ function checkInIdleTime(project: Project): Promise<Problem[]> {
 				renderProblemsByKey = new Map();
 				renderedComponents = components;
 			}
-			while (index < frames.length && deadline.timeRemaining() > 1) {
+			if (viewMovedLately()) {
+				setTimeout(() => requestIdleCallback(step), STILL_VIEW_MILLIS);
+				return;
+			}
+			while (index < frames.length && deadline.timeRemaining() > 1 && !viewMovedLately()) {
 				const { frame, key } = frames[index++];
 				const problems = renderProblemsByKey.get(key) ?? frameRenderProblems(project, frame);
 				renderProblemsByKey.set(key, problems);
@@ -55,6 +63,18 @@ function checkInIdleTime(project: Project): Promise<Problem[]> {
 	});
 	checks.set(project, check);
 	return check;
+}
+
+let lastViews = getState().views;
+let viewMovedAt = 0;
+
+function viewMovedLately(): boolean {
+	const { views } = getState();
+	if (views !== lastViews) {
+		lastViews = views;
+		viewMovedAt = performance.now();
+	}
+	return performance.now() - viewMovedAt < STILL_VIEW_MILLIS;
 }
 
 function frameKey(pageText: string, frame: FrameInfo): string {
