@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { PAGE_NAME, PAGE_SUFFIX, buildProject, findFrame, loadPage, pageName, renderComponentHtml, renderFrameHtml } from "../core/project";
+import { PAGE_NAME, PAGE_SUFFIX, type Project, buildProject, findFrame, loadPage, pageName, renderComponentHtml, renderFrameHtml } from "../core/project";
 import editor from "../editor/index.html";
 import { COMMENTS_SUFFIX } from "../core/comments";
 import { SYSTEM_PAGE, type Variable, colorVariables, systemCss } from "../core/tokens";
@@ -24,6 +24,12 @@ export type ServerMessage =
 /** `~/x` → `/Users/<user>/x`. */
 export function expandHome(path: string): string {
 	return path.replace(/^~(?=\/)/, homedir());
+}
+
+/** The project of a design folder, read from its page files. */
+export function readProject(root: string): Project {
+	const pageFiles = readdirSync(root).filter((file) => file.endsWith(PAGE_SUFFIX));
+	return buildProject(pageFiles.map((file) => loadPage(pageName(file), readFileSync(join(root, file), "utf8"))));
 }
 
 function stringField(value: unknown, key: string): string | undefined {

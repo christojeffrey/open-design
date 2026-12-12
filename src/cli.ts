@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { COMMENTS_SUFFIX, formatComments, readComments } from "./core/comments";
 import { COMPONENTS_PAGE, checkProject, formatProblem } from "./core/project";
-import { expandHome, startServer } from "./server/server";
+import { expandHome, readProject, startServer } from "./server/server";
 
 const [command, folder = ".", filter = ""] = process.argv.slice(2);
 const root = resolve(expandHome(folder));
@@ -21,9 +21,7 @@ async function dev() {
 }
 
 async function check() {
-	const server = await startServer({ root, port: 0, watchFiles: false });
-	const problems = checkProject(server.project());
-	server.stop();
+	const problems = checkProject(readProject(root));
 	for (const problem of problems) console.log(formatProblem(problem));
 	const errors = problems.filter((problem) => problem.level === "error").length;
 	console.log(`${errors} errors, ${problems.length - errors} warnings`);
@@ -62,9 +60,7 @@ async function render() {
 }
 
 async function comments() {
-	const server = await startServer({ root, port: 0, watchFiles: false });
-	const frames = new Set(server.project().pages.flatMap((projectPage) => projectPage.frames.map((frame) => frame.id)));
-	server.stop();
+	const frames = new Set(readProject(root).pages.flatMap((projectPage) => projectPage.frames.map((frame) => frame.id)));
 	let open = 0;
 	for (const file of readdirSync(root).filter((fileName) => fileName.endsWith(COMMENTS_SUFFIX)).sort()) {
 		const page = file.slice(0, -COMMENTS_SUFFIX.length);
