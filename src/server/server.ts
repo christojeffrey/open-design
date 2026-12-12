@@ -53,6 +53,15 @@ function frameDocument(body: string, cssVersion: number, theme = ""): string {
 	return `<!doctype html><html class="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/api/css?v=${cssVersion}"><style>${FRAME_STYLE}</style></head><body>${body}</body></html>`;
 }
 
+/**
+ * Bun bundles the editor on its first request and puts the working directory into the script and style URLs, which
+ * gives a blank page from a folder outside the checkout. The `open-design` executable has the editor bundled already.
+ */
+function enterCheckout() {
+	const checkout = join(import.meta.dir, "../..");
+	if (existsSync(join(checkout, "src/editor/index.html"))) process.chdir(checkout);
+}
+
 export async function startServer(options: ServerOptions) {
 	const root = resolve(options.root);
 	const config = readConfig(root);
@@ -241,6 +250,7 @@ export async function startServer(options: ServerOptions) {
 		: null;
 	const poll = watching ? setInterval(rescan, 500) : null;
 
+	enterCheckout();
 	const server = Bun.serve({
 		port: options.port ?? 4400,
 		development: { hmr: false, console: false },

@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server/server";
 
+const CLI = join(import.meta.dir, "../src/cli.ts");
+
 const COMPONENTS = `<Component name="Box">
 	<Prop name="space" default="4" />
 	<div class="p-{{space}}" />
@@ -45,4 +47,19 @@ describe("server CSS", () => {
 		await server.framesScanned();
 		expect(await servedCss(server.url)).toContain(".p-17 {");
 	});
+});
+
+describe("editor page", () => {
+	test("loads its script and style when the CLI runs outside the checkout", async () => {
+		const folder = mkdtempSync(join(tmpdir(), "open-design-"));
+		writeFileSync(join(folder, "home.design.jsx"), pageWithBox(13));
+		const cli = Bun.spawn([process.execPath, CLI, "dev", "."], { cwd: folder, env: { ...process.env, PORT: "0" }, stdout: "pipe", stderr: "ignore" });
+		stop = () => cli.kill();
+		const reader = cli.stdout.getReader();
+		const url = /http:\S+/.exec(new TextDecoder().decode((await reader.read()).value))?.[0] ?? "";
+		const html = await (await fetch(url)).text();
+		const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((match) => match[1]);
+		expect(assets).toHaveLength(2);
+		for (const asset of assets) expect((await fetch(new URL(asset, url))).status).toBe(200);
+	}, 30_000);
 });

@@ -186,16 +186,19 @@ pub fn run() {
             let folder_menu = SubmenuBuilder::new(app, "Folder").item(&open).item(&close).build()?;
             let menu = Menu::default(app.handle())?;
             menu.insert(&folder_menu, 1)?;
-            let update = MenuItemBuilder::with_id("check-for-update", "Check for Updates…").build(app)?;
-            if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
-                app_menu.insert(&update, 1)?;
+            // latest.json lists only the macOS builds, so only the macOS app can update itself.
+            if cfg!(target_os = "macos") {
+                let update = MenuItemBuilder::with_id("check-for-update", "Check for Updates…").build(app)?;
+                if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+                    app_menu.insert(&update, 1)?;
+                }
+                app.manage(UpdateMenuItem(update));
+                // A development run has no app bundle for an update to replace.
+                if !tauri::is_dev() {
+                    check_for_update(app.handle(), UpdateCheck::Launch);
+                }
             }
             app.set_menu(menu)?;
-            app.manage(UpdateMenuItem(update));
-            // A development run has no app bundle for an update to replace.
-            if !tauri::is_dev() {
-                check_for_update(app.handle(), UpdateCheck::Launch);
-            }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {

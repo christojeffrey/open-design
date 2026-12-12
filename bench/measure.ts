@@ -91,13 +91,17 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	const zoom = await measureFrames(page, async (step) => page.mouse.wheel(0, step < 30 ? -8 : 8));
 	await page.keyboard.up("Control");
 
+	const fitTransform = await page.evaluate(() => document.querySelector(".world")?.getAttribute("style"));
+	const centerFrame = await page.evaluate(frameNearestCenter);
 	const zoomedInAt = performance.now();
-	await page.keyboard.press("Shift+0");
+	await page.mouse.click(centerFrame.x, centerFrame.y);
+	await page.keyboard.press("Shift+2");
+	await page.waitForFunction((before) => document.querySelector(".world")?.getAttribute("style") !== before, fitTransform, { polling: 10 });
 	await page.waitForFunction(framesInViewShown, MIN_CONTENT_SIZE, { polling: 20 });
 	const zoomInContentMillis = performance.now() - zoomedInAt;
-	const framesWithContentAt100 = await page.locator(".world iframe").count();
+	const framesWithContentZoomedIn = await page.locator(".world iframe").count();
 	await page.waitForTimeout(1000);
-	const panAt100 = await measureFrames(page, async (step) => page.mouse.wheel(step < 30 ? 15 : -15, step < 30 ? 10 : -10));
+	const panZoomedIn = await measureFrames(page, async (step) => page.mouse.wheel(step < 30 ? 15 : -15, step < 30 ? 10 : -10));
 	await page.keyboard.press("Shift+1");
 	await page.waitForTimeout(1000);
 
@@ -146,11 +150,11 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 		"css MB downloaded": Math.round(cssBytes / 1e5) / 10,
 		"pan fps": pan.fps,
 		"zoom fps": zoom.fps,
-		"content after zoom to 100% ms": Math.round(zoomInContentMillis),
-		"iframes at 100%": framesWithContentAt100,
-		"pan fps at 100%": panAt100.fps,
+		"content after zoom to a frame ms": Math.round(zoomInContentMillis),
+		"iframes zoomed in": framesWithContentZoomedIn,
+		"pan fps zoomed in": panZoomedIn.fps,
 		"drag fps": drag.fps,
-		"longest frame ms": Math.max(pan.longestFrameMillis, zoom.longestFrameMillis, panAt100.longestFrameMillis, drag.longestFrameMillis),
+		"longest frame ms": Math.max(pan.longestFrameMillis, zoom.longestFrameMillis, panZoomedIn.longestFrameMillis, drag.longestFrameMillis),
 		"canvas edit ms": Math.round(canvasEditMillis),
 		"file edit ms": shown ? Math.round(fileEditMillis) : "timeout",
 		"file to page message ms": pageMessage ? Math.round(pageMessage.at - writtenAt) : "none",
@@ -170,6 +174,17 @@ function openTagClose(text: string, path: string): number {
 	const node = nodeAt(parse(text), path);
 	if (!node) throw new Error(`the page has no node ${path}`);
 	return node.openTagClose;
+}
+
+/** The center of the frame nearest to the center of the canvas, where a click selects that frame. */
+function frameNearestCenter(): { x: number; y: number } {
+	const canvas = document.querySelector(".canvas")?.getBoundingClientRect();
+	if (!canvas) throw new Error("no canvas");
+	const distance = (rect: DOMRect) => Math.hypot(rect.left + rect.width / 2 - canvas.left - canvas.width / 2, rect.top + rect.height / 2 - canvas.top - canvas.height / 2);
+	const rects = [...document.querySelectorAll(".world > .frame")].map((frame) => frame.getBoundingClientRect()).sort((first, second) => distance(first) - distance(second));
+	const nearest = rects[0];
+	if (!nearest) throw new Error("no frame in the canvas");
+	return { x: nearest.left + nearest.width / 2, y: nearest.top + nearest.height / 2 };
 }
 
 /** The label of the frame nearest to the center of the canvas, which selects and moves that frame. */

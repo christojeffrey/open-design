@@ -4,7 +4,8 @@ A local design editor. The canvas and a text file are the same design: a canvas 
 
 ## Install
 
-- **App** (macOS): download `open-design-macos-arm64.dmg` (Apple Silicon) or `open-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/open-design.app`. The app offers to install a newer release when it starts, and from **open-design → Check for Updates…**.
+- **App** (macOS): download `open-design-macos-arm64.dmg` (Apple Silicon) or `open-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/open-design.app`. The macOS app offers to install a newer release when it starts, and from **open-design → Check for Updates…**.
+- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. For `open-design render`, set `OPEN_DESIGN_BROWSER` to the path of `chrome.exe`.
 - **CLI** (macOS), with Homebrew:
 
   ```bash
@@ -150,4 +151,6 @@ Publish a GitHub release with a tag like `v0.2.0`. `.github/workflows/release.ym
 
 A release needs the updater signing key in the `TAURI_SIGNING_PRIVATE_KEY` secret. Keep a copy of the key: installed apps reject an update that another key signed.
 
-The app is ad-hoc signed. To sign and notarize it, add the `APPLE_*` secrets listed at the top of the workflow.
+`.github/workflows/windows.yml` also builds the Windows x64 CLI and app, and uploads `open-design-cli-windows-x64.zip` and `open-design-windows-x64-setup.exe`.
+
+The macOS app is ad-hoc signed. To sign and notarize it, add the `APPLE_*` secrets listed at the top of the workflow.
