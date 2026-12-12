@@ -105,7 +105,8 @@ export async function startServer(options: ServerOptions) {
 	await makeCompiler(systemCss(project().system));
 
 	let css = "";
-	let cssVersion = 0;
+	// Starts at the start time, so that a cached /api/css?v= from an earlier run is never reused.
+	let cssVersion = Date.now();
 	let building: Promise<boolean> = Promise.resolve(false);
 	/** The classes come from the files and from the rendered HTML (renderer classes, {{prop}} values). */
 	const rebuildCss = (): Promise<boolean> => {
@@ -208,7 +209,11 @@ export async function startServer(options: ServerOptions) {
 					pages: [...texts].map(([name, text]) => ({ name, text })),
 					comments: [...comments].map(([name, text]) => ({ name, text })),
 				}),
-			"/api/css": () => new Response(css, { headers: { "content-type": "text/css", "cache-control": "no-store" } }),
+			// Each frame is an iframe that loads this CSS. The current version can be cached, so the browser fetches it once.
+			"/api/css": (request) => {
+				const current = new URL(request.url).searchParams.get("v") === String(cssVersion);
+				return new Response(css, { headers: { "content-type": "text/css", "cache-control": current ? "private, max-age=31536000, immutable" : "no-store" } });
+			},
 			"/api/frame-shell": () => new Response(frameDocument("", cssVersion), { headers: { "content-type": "text/html" } }),
 			"/api/page/:name": {
 				PUT: async (request) => {

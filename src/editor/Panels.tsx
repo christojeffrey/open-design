@@ -1,7 +1,8 @@
 /** Top bar, floating toolbar, problems, source panel, play mode and panel resizers. */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { nodeAt } from "../core/parse";
-import { PAGE_SUFFIX, checkProject, findFrame, renderFrameHtml } from "../core/project";
+import { PAGE_SUFFIX, type Project, checkProject, findFrame, renderFrameHtml } from "../core/project";
+import type { Problem } from "../core/render";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { fitView, insertComponent, insertTarget, selectionBounds, setTool, startPlay, zoomBy, zoomTo } from "./actions";
 import { keyLabel, command } from "./commands";
@@ -10,6 +11,28 @@ import { goToLine } from "./Layers";
 import { commandItem, mainMenu } from "./Menus";
 import { DEFAULT_PREFS, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
+
+const checked = new WeakMap<Project, Problem[]>();
+
+/** The problems of the project. The check renders every frame, so it runs once per project, when the browser is idle. */
+function useProblems(project: Project): Problem[] | null {
+	const [problems, setProblems] = useState(() => checked.get(project) ?? null);
+	useEffect(() => {
+		const cached = checked.get(project);
+		if (cached) return setProblems(cached);
+		setProblems(null);
+		const idle = requestIdleCallback(
+			() => {
+				const found = checked.get(project) ?? checkProject(project);
+				checked.set(project, found);
+				setProblems(found);
+			},
+			{ timeout: 5000 },
+		);
+		return () => cancelIdleCallback(idle);
+	}, [project]);
+	return problems;
+}
 
 function folderName(root: string): string {
 	return root.split("/").filter(Boolean).slice(-2).join(" / ");
@@ -22,9 +45,9 @@ export function TopBar() {
 	const message = useStore((state) => state.statusMessage);
 	const zoom = useStore((state) => state.views[state.page]?.zoom ?? 1);
 	const project = useStore((state) => state.project);
-	const problems = useMemo(() => checkProject(project), [project]);
-	const errors = problems.filter((problem) => problem.level === "error").length;
-	const warnings = problems.length - errors;
+	const problems = useProblems(project);
+	const errors = problems?.filter((problem) => problem.level === "error").length ?? 0;
+	const warnings = (problems?.length ?? 0) - errors;
 	const showProblems = useStore((state) => state.showProblems);
 	const showLeft = useStore((state) => state.prefs.showLeft);
 	const showRight = useStore((state) => state.prefs.showRight);
@@ -46,7 +69,7 @@ export function TopBar() {
 			<span className="spacer" />
 			<button type="button" className={`bar-btn${errors ? " bad" : warnings ? " warn" : ""}${showProblems ? " active" : ""}`} onClick={() => setState({ showProblems: !showProblems })} title="Problems (⇧⌘M)">
 				<Icon name={errors ? "CircleX" : warnings ? "TriangleAlert" : "CircleCheck"} />
-				{errors ? plural(errors, "error") : warnings ? plural(warnings, "warning") : "No problems"}
+				{!problems ? "Checking" : errors ? plural(errors, "error") : warnings ? plural(warnings, "warning") : "No problems"}
 			</button>
 			<span className={`save ${status}`} title={message}>
 				{status === "saving" ? "Saving…" : status === "error" ? "Not saved" : "Saved"}
@@ -177,8 +200,9 @@ export function Toolbar() {
 export function ProblemsPanel() {
 	const show = useStore((state) => state.showProblems);
 	const project = useStore((state) => state.project);
-	const problems = useMemo(() => checkProject(project), [project]);
+	const problems = useProblems(project);
 	if (!show) return null;
+	if (!problems) return <div className="problems"><p className="hint pad">Checking…</p></div>;
 	return (
 		<div className="problems">
 			<div className="problems-head">
