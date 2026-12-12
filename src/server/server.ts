@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { PAGE_NAME, PAGE_SUFFIX, type Project, buildProject, findFrame, loadPage, pageName, renderComponentHtml, renderFrameHtml } from "../core/project";
+import { PAGE_NAME, PAGE_SUFFIX, type Project, buildProject, componentsSource, findFrame, loadPage, pageName, renderComponentHtml, renderFrameHtml } from "../core/project";
 import editor from "../editor/index.html";
 import { COMMENTS_SUFFIX } from "../core/comments";
 import { SYSTEM_PAGE, type Variable, colorVariables, systemCss } from "../core/tokens";
@@ -87,7 +87,9 @@ export async function startServer(options: ServerOptions) {
 		}
 	}
 
-	const project = () => buildProject([...texts].map(([name, text]) => loadPage(name, text)));
+	const pages = new Map([...texts].map(([name, text]) => [name, loadPage(name, text)]));
+	let currentProject = buildProject([...pages.values()]);
+	const project = () => currentProject;
 
 	let compiler: CssCompiler;
 	let compilerExtra = "";
@@ -102,49 +104,95 @@ export async function startServer(options: ServerOptions) {
 		}
 		compilerExtra = extra;
 	};
-	await makeCompiler(systemCss(project().system));
+	await makeCompiler(systemCss(currentProject.system));
 
 	let css = "";
 	// Starts at the start time, so that a cached /api/css?v= from an earlier run is never reused.
 	let cssVersion = Date.now();
-	let building: Promise<boolean> = Promise.resolve(false);
-	/** The classes come from the files and from the rendered HTML (renderer classes, {{prop}} values). */
-	const rebuildCss = (): Promise<boolean> => {
-		building = building.then(async () => {
-			const currentProject = project();
-			const extra = systemCss(currentProject.system);
-			if (extra !== compilerExtra) await makeCompiler(extra);
-			const rendered = currentProject.pages.flatMap((page) => page.frames.map((frame) => renderFrameHtml(currentProject, frame)));
-			for (const name of currentProject.components.keys()) rendered.push(renderComponentHtml(currentProject, name));
-			const textStyleClasses = currentProject.system.textStyles.map((textStyle) => `type-${textStyle.name}`).join(" ");
-			const next = compiler.build([...texts.values(), ...rendered, textStyleClasses]);
-			if (next === css) return false;
-			css = next;
-			cssVersion++;
-			return true;
-		});
-		return building;
+	/** Tailwind keeps each class that it was given, so a build adds the classes of `contents` to the CSS. */
+	const buildCss = (contents: string[]): boolean => {
+		const next = compiler.build(contents);
+		if (next === css) return false;
+		css = next;
+		cssVersion++;
+		return true;
 	};
-	await rebuildCss();
-
 	const sockets = new Set<ServerWebSocket<unknown>>();
 	const broadcast = (message: ServerMessage) => {
 		const text = JSON.stringify(message);
 		for (const socket of sockets) socket.send(text);
 	};
+	const broadcastCss = () => broadcast({ type: "css", version: cssVersion, error: cssError });
+
+	/** The keys of the frames and component sets whose rendered HTML the compiler has, for the components in `scannedComponents`. */
+	let scannedFrames = new Set<string>();
+	let scannedComponents = "";
+	let scanRun = 0;
+	let framesScanned = Promise.resolve();
+	/**
+	 * A rendered frame can have a class that no file has, from a {{prop}} value. Rendering every frame of a large folder
+	 * takes seconds, so this scans the frames that changed in short slices after the CSS of the files is served.
+	 */
+	const scanRenderedFrames = (): Promise<void> => {
+		const run = ++scanRun;
+		const scannedProject = currentProject;
+		framesScanned = (async () => {
+			const components = componentsSource(scannedProject);
+			if (components !== scannedComponents) {
+				scannedFrames = new Set();
+				scannedComponents = components;
+			}
+			const renders = [
+				...scannedProject.pages.flatMap((page) => page.frames.map((frame) => ({ key: `${page.name}\n${page.text.slice(frame.node.start, frame.node.end)}`, render: () => renderFrameHtml(scannedProject, frame) }))),
+				...[...scannedProject.components.keys()].map((name) => ({ key: `component:${name}`, render: () => renderComponentHtml(scannedProject, name) })),
+			];
+			const waiting = renders.filter((entry) => !scannedFrames.has(entry.key));
+			let index = 0;
+			while (index < waiting.length) {
+				await Bun.sleep(0);
+				if (run !== scanRun) return;
+				const sliceEnd = performance.now() + 20;
+				const rendered: string[] = [];
+				for (; index < waiting.length && performance.now() < sliceEnd; index++) {
+					rendered.push(waiting[index].render());
+					scannedFrames.add(waiting[index].key);
+				}
+				if (buildCss(rendered)) broadcastCss();
+			}
+			scannedFrames = new Set(renders.map((entry) => entry.key));
+		})();
+		return framesScanned;
+	};
+
+	let building = Promise.resolve();
+	const rebuildCss = (): Promise<void> => {
+		building = building.then(async () => {
+			const extra = systemCss(currentProject.system);
+			if (extra !== compilerExtra) {
+				await makeCompiler(extra);
+				scannedFrames = new Set();
+			}
+			const textStyleClasses = currentProject.system.textStyles.map((textStyle) => `type-${textStyle.name}`).join(" ");
+			if (buildCss([...texts.values(), textStyleClasses])) broadcastCss();
+			scanRenderedFrames();
+		});
+		return building;
+	};
+	await rebuildCss();
 
 	const pageChanged = (name: string, text: string | null) => {
 		if (text === null) {
 			if (!texts.delete(name)) return;
+			pages.delete(name);
 			broadcast({ type: "remove", name });
 		} else {
 			if (texts.get(name) === text) return;
 			texts.set(name, text);
+			pages.set(name, loadPage(name, text));
 			broadcast({ type: "page", name, text });
 		}
-		rebuildCss().then((changed) => {
-			if (changed) broadcast({ type: "css", version: cssVersion, error: cssError });
-		});
+		currentProject = buildProject([...pages.values()]);
+		rebuildCss();
 	};
 
 	const commentsChanged = (name: string, text: string | null) => {
@@ -326,6 +374,8 @@ export async function startServer(options: ServerOptions) {
 	return {
 		url: `http://localhost:${server.port}`,
 		project,
+		/** Resolves when the CSS has the classes of every rendered frame, not only those of the files. */
+		framesScanned: () => framesScanned,
 		stop: () => {
 			watcher?.close();
 			if (poll) clearInterval(poll);
