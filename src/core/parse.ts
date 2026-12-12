@@ -46,19 +46,28 @@ export class ParseError extends Error {
 	}
 }
 
-function lineAt(source: string, offset: number): number {
-	let line = 1;
-	for (let index = 0; index < offset && index < source.length; index++) {
-		if (source.charCodeAt(index) === 10) line++;
-	}
-	return line;
+/** Gives the line of an offset in `source`, with a binary search on the line starts. */
+function lineIndex(source: string): (offset: number) => number {
+	const starts = [0];
+	for (let index = source.indexOf("\n"); index >= 0; index = source.indexOf("\n", index + 1)) starts.push(index + 1);
+	return (offset) => {
+		let low = 0;
+		let high = starts.length - 1;
+		while (low < high) {
+			const middle = (low + high + 1) >> 1;
+			if (starts[middle] <= offset) low = middle;
+			else high = middle - 1;
+		}
+		return low + 1;
+	};
 }
 
 export function parse(source: string): DesignTree {
 	let pos = 0;
+	const lineAt = lineIndex(source);
 
 	const fail = (message: string, at = pos): never => {
-		const line = lineAt(source, at);
+		const line = lineAt(at);
 		const column = at - source.lastIndexOf("\n", at - 1);
 		throw new ParseError(message, line, column);
 	};
@@ -125,8 +134,8 @@ export function parse(source: string): DesignTree {
 					openTagClose,
 					closeStart: pos,
 					selfClosing: true,
-					line: lineAt(source, start),
-					endLine: lineAt(source, pos),
+					line: lineAt(start),
+					endLine: lineAt(pos),
 				};
 			}
 			if (source[pos] === ">") break;
@@ -152,7 +161,7 @@ export function parse(source: string): DesignTree {
 		const closeStart = pos;
 		pos += 2; // </
 		const closeName = readName();
-		if (closeName !== tag) fail(`</${closeName}> closes <${tag}> of line ${lineAt(source, start)}`, closeStart);
+		if (closeName !== tag) fail(`</${closeName}> closes <${tag}> of line ${lineAt(start)}`, closeStart);
 		skipSpace();
 		if (source[pos] !== ">") fail(`</${tag} has no >`);
 		pos++;
@@ -166,8 +175,8 @@ export function parse(source: string): DesignTree {
 			openTagClose,
 			closeStart,
 			selfClosing: false,
-			line: lineAt(source, start),
-			endLine: lineAt(source, pos),
+			line: lineAt(start),
+			endLine: lineAt(pos),
 		};
 	};
 
