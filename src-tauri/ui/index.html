@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>jeff-design</title>
+		<style>
+			:root {
+				--bg: #ffffff;
+				--bg-2: #f5f5f5;
+				--border: #e6e6e6;
+				--text: #1e1e1e;
+				--text-2: #5c5c5c;
+				--muted: #8f8f8f;
+				--accent: #0d99ff;
+				--accent-2: #0a85e0;
+				--bad: #e03e2d;
+				--mono: ui-monospace, "SF Mono", Menlo, monospace;
+				color-scheme: light dark;
+				font: 13px/20px Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+				color: var(--text);
+				-webkit-font-smoothing: antialiased;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #1e1e1e;
+					--bg-2: #2a2a2a;
+					--border: #383838;
+					--text: #f0f0f0;
+					--text-2: #b4b4b4;
+					--muted: #8a8a8a;
+				}
+			}
+			* { box-sizing: border-box; }
+			html, body { margin: 0; height: 100%; background: var(--bg); }
+			body { display: grid; place-items: center; user-select: none; -webkit-user-select: none; cursor: default; }
+			main { width: min(440px, calc(100% - 32px)); }
+			.mark { width: 44px; height: 44px; margin-bottom: 20px; }
+			h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+			.lead { color: var(--text-2); margin: 4px 0 24px; }
+			button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+			.primary { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border-radius: 6px; background: var(--accent); color: white; font-weight: 500; }
+			.primary:hover { background: var(--accent-2); }
+			kbd { font: 11px var(--mono); opacity: 0.75; }
+			h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 32px 0 6px; }
+			ul { list-style: none; margin: 0; padding: 0; }
+			li button { display: block; width: 100%; text-align: left; padding: 7px 10px; margin: 0 -10px; width: calc(100% + 20px); border-radius: 6px; }
+			li button:hover { background: var(--bg-2); }
+			.name { font-weight: 500; }
+			.path { display: block; font: 11px/16px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+			.error { color: var(--bad); white-space: pre-wrap; font: 11px/16px var(--mono); margin-top: 16px; max-height: 200px; overflow: auto; }
+			.status { color: var(--muted); margin-top: 16px; }
+			code { font: 12px var(--mono); background: var(--bg-2); padding: 1px 4px; border-radius: 4px; }
+			[hidden] { display: none !important; }
+		</style>
+	</head>
+	<body>
+		<main>
+			<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+				<rect width="64" height="64" rx="14" fill="#1e1e1e" />
+				<rect x="14" y="14" width="22" height="22" rx="3" fill="none" stroke="#0d99ff" stroke-width="3" />
+				<path d="M28 50 L50 50 M28 42 L44 42" stroke="#ffffff" stroke-width="3" stroke-linecap="round" />
+				<circle cx="44" cy="22" r="6" fill="#ffffff" />
+			</svg>
+			<h1>jeff-design</h1>
+			<p class="lead">Open a folder of <code>*.design.jsx</code> pages. The canvas and the files stay in step.</p>
+			<button class="primary" id="open">Open folder… <kbd>⌘O</kbd></button>
+			<p class="status" id="status" hidden>Starting the editor…</p>
+			<p class="error" id="error" hidden></p>
+			<section id="recent-section" hidden>
+				<h2>Recent</h2>
+				<ul id="recent"></ul>
+			</section>
+		</main>
+		<script>
+			const { invoke } = window.__TAURI__.core;
+			const status = document.getElementById("status");
+			const error = document.getElementById("error");
+
+			async function open(path) {
+				error.hidden = true;
+				status.hidden = false;
+				try {
+					const opened = await invoke("open_folder", { path });
+					if (!opened) status.hidden = true;
+				} catch (message) {
+					status.hidden = true;
+					error.textContent = String(message);
+					error.hidden = false;
+				}
+			}
+
+			document.getElementById("open").addEventListener("click", () => open(null));
+
+			invoke("recent_folders").then((folders) => {
+				const list = document.getElementById("recent");
+				for (const folder of folders) {
+					const item = document.createElement("li");
+					const button = document.createElement("button");
+					const name = document.createElement("span");
+					name.className = "name";
+					name.textContent = folder.split("/").filter(Boolean).pop() ?? folder;
+					const path = document.createElement("span");
+					path.className = "path";
+					path.textContent = folder;
+					button.append(name, path);
+					button.addEventListener("click", () => open(folder));
+					item.append(button);
+					list.append(item);
+				}
+				document.getElementById("recent-section").hidden = folders.length === 0;
+			});
+		</script>
+	</body>
+</html>
