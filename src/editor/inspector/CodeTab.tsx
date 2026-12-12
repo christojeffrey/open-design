@@ -13,7 +13,7 @@ export function CodeTab({ path }: { path: Path | null }) {
 	const text = draft ?? source;
 	return (
 		<div className="code-tab">
-			<textarea className="code-area mono" spellCheck={false} value={text} onChange={(e) => setDraft(e.target.value)} aria-label="Markup of the selection" />
+			<textarea className="code-area mono" spellCheck={false} value={text} onChange={(event) => setDraft(event.target.value)} aria-label="Markup of the selection" />
 			<Row>
 				<button
 					type="button"
@@ -21,7 +21,7 @@ export function CodeTab({ path }: { path: Path | null }) {
 					disabled={draft === null || draft === source}
 					onClick={() => {
 						if (draft === null) return;
-						const ok = path ? edit((t) => ({ source: replaceNode(t, path, draft), path })) : edit(() => draft);
+						const ok = path ? edit((pageText) => ({ source: replaceNode(pageText, path, draft), path })) : edit(() => draft);
 						if (ok) setDraft(null);
 					}}
 				>

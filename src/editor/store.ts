@@ -144,7 +144,7 @@ export function setPrefs(patch: Partial<Prefs>): void {
 	setState({ prefs });
 }
 
-export function useStore<T>(select: (s: State) => T): T {
+export function useStore<T>(select: (state: State) => T): T {
 	return useSyncExternalStore(
 		(listener) => {
 			listeners.add(listener);
@@ -163,26 +163,26 @@ export function toast(text: string, tone: "info" | "error" = "info"): void {
 	}, tone === "error" ? 6000 : 2500);
 }
 
-export function currentPage(s: State = state): Page | undefined {
-	return s.pages.find((p) => p.name === s.page);
+export function currentPage(storeState: State = state): Page | undefined {
+	return storeState.pages.find((candidatePage) => candidatePage.name === storeState.page);
 }
 
-export function selectedNode(s: State = state) {
-	const page = currentPage(s);
-	return page?.designTree && s.selection ? nodeAt(page.designTree, s.selection) : undefined;
+export function selectedNode(storeState: State = state) {
+	const page = currentPage(storeState);
+	return page?.designTree && storeState.selection ? nodeAt(page.designTree, storeState.selection) : undefined;
 }
 
 /** The pages and project with the new text of one page, and that page. */
 function withPage(name: string, text: string): { pages: Page[]; project: Project; page: Page } {
-	const previous = state.pages.find((p) => p.name === name);
+	const previous = state.pages.find((page) => page.name === name);
 	const page = loadPage(name, text, previous);
-	const pages = sortPages([...state.pages.filter((p) => p.name !== name), page]);
+	const pages = sortPages([...state.pages.filter((page) => page.name !== name), page]);
 	return { pages, project: buildProject(pages), page };
 }
 
 /** The page to show when no page is asked for: the first feature page, else the first page. */
 function defaultPage(pages: Page[]): string {
-	return pages.find((p) => !isLibraryPage(p.name))?.name ?? pages[0]?.name ?? "";
+	return pages.find((page) => !isLibraryPage(page.name))?.name ?? pages[0]?.name ?? "";
 }
 
 export function loadProject(data: {
@@ -194,16 +194,16 @@ export function loadProject(data: {
 	pages: { name: string; text: string }[];
 	comments: { name: string; text: string }[];
 }): void {
-	const pages = sortPages(data.pages.map((p) => loadPage(p.name, p.text)));
+	const pages = sortPages(data.pages.map((pageFile) => loadPage(pageFile.name, pageFile.text)));
 	const hash = readHash();
-	const page = pages.find((p) => p.name === hash.page)?.name ?? defaultPage(pages);
+	const page = pages.find((candidatePage) => candidatePage.name === hash.page)?.name ?? defaultPage(pages);
 	setState({
 		root: data.root,
 		css: data.css,
 		cssError: data.cssError,
 		cssVersion: data.cssVersion,
 		author: data.author,
-		comments: Object.fromEntries(data.comments.map((c) => [c.name, c.text])),
+		comments: Object.fromEntries(data.comments.map((commentsFile) => [commentsFile.name, commentsFile.text])),
 		pages,
 		project: buildProject(pages),
 		page,
@@ -214,16 +214,16 @@ export function loadProject(data: {
 /** A change made outside the editor: bash, another editor, git. */
 export function externalPageChange(name: string, text: string | null): void {
 	if (text === null) {
-		const pages = state.pages.filter((p) => p.name !== name);
+		const pages = state.pages.filter((page) => page.name !== name);
 		const page = state.page === name ? defaultPage(pages) : state.page;
 		setState({ pages, project: buildProject(pages), page, selection: state.page === name ? null : state.selection });
 		return;
 	}
-	if (state.pages.find((p) => p.name === name)?.text === text) return;
+	if (state.pages.find((page) => page.name === name)?.text === text) return;
 	const { pages, project, page } = withPage(name, text);
 	const designTree = page.designTree;
 	if (state.page !== name || !designTree) return setState({ pages, project });
-	const selected = state.selected.filter((p) => nodeAt(designTree, p));
+	const selected = state.selected.filter((path) => nodeAt(designTree, path));
 	const selection = state.selection && selected.includes(state.selection) ? state.selection : (selected[selected.length - 1] ?? null);
 	setState({ pages, project, selection, selected });
 }
@@ -266,7 +266,7 @@ type EditResult = string | { source: string; path?: Path | null; paths?: Path[] 
 
 /** Applies a text edit to a page, saves it, and records it for undo. */
 export function edit(change: (text: string) => EditResult, pageName = state.page, { joinLastUndoStep = false } = {}): boolean {
-	const page = state.pages.find((p) => p.name === pageName);
+	const page = state.pages.find((page) => page.name === pageName);
 	if (!page) return false;
 	if (page.error && pageName === state.page) {
 		toast(`Fix line ${page.error.line} of ${pageName}.design.jsx first: ${page.error.message}`, "error");
@@ -320,7 +320,7 @@ function restoreFrom(from: Map<string, string[]>, to: Map<string, string[]>, not
 	to.set(state.page, toStack);
 	const { pages, project, page: restored } = withPage(state.page, text);
 	const designTree = restored.designTree;
-	const selected = designTree ? state.selected.filter((p) => nodeAt(designTree, p)) : [];
+	const selected = designTree ? state.selected.filter((path) => nodeAt(designTree, path)) : [];
 	setState({ pages, project, selected, selection: state.selection && selected.includes(state.selection) ? state.selection : (selected[0] ?? null) });
 	savePage(state.page, text);
 }
@@ -332,7 +332,7 @@ export function select(path: Path | null, page = state.page): void {
 /** Shift-click: adds or removes a node from the selection. */
 export function toggleSelect(path: Path): void {
 	const has = state.selected.includes(path);
-	const selected = has ? state.selected.filter((p) => p !== path) : [...state.selected, path];
+	const selected = has ? state.selected.filter((selectedPath) => selectedPath !== path) : [...state.selected, path];
 	setState({ selected, selection: selected[selected.length - 1] ?? null });
 }
 
@@ -346,7 +346,7 @@ export function bumpLayout(): void {
 
 export function followHash(): void {
 	const { page, selection } = readHash();
-	if (!page || !state.pages.some((p) => p.name === page)) return;
+	if (!page || !state.pages.some((candidatePage) => candidatePage.name === page)) return;
 	if (page === state.page && selection === state.selection) return;
 	setState({ page, selection });
 }

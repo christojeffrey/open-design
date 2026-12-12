@@ -34,25 +34,25 @@ function connect(): void {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-	const s = getState();
-	if (s.play) {
+	const state = getState();
+	if (state.play) {
 		if (event.key === "Escape") setState({ play: null });
-		if (event.key === "Backspace") setState({ play: s.play.stack.length > 1 ? { stack: s.play.stack.slice(0, -1) } : null });
+		if (event.key === "Backspace") setState({ play: state.play.stack.length > 1 ? { stack: state.play.stack.slice(0, -1) } : null });
 		return;
 	}
-	if (s.modal || s.palette) return;
-	if (s.shortcuts) {
+	if (state.modal || state.palette) return;
+	if (state.shortcuts) {
 		if (event.key === "Escape") setState({ shortcuts: false });
 		return;
 	}
 	if (isTyping() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
 	if (event.key === "Escape") {
 		event.preventDefault();
-		if (s.menu) setState({ menu: null });
-		else if (s.commentThread) setState({ commentThread: null });
-		else if (s.showProblems) setState({ showProblems: false });
-		else if (s.tool !== "move") setTool("move");
-		else if (s.selected.length > 1) setState({ selection: s.selection, selected: s.selection ? [s.selection] : [] });
+		if (state.menu) setState({ menu: null });
+		else if (state.commentThread) setState({ commentThread: null });
+		else if (state.showProblems) setState({ showProblems: false });
+		else if (state.tool !== "move") setTool("move");
+		else if (state.selected.length > 1) setState({ selection: state.selection, selected: state.selection ? [state.selection] : [] });
 		else selectParent();
 		return;
 	}
@@ -94,10 +94,10 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function App() {
-	const loaded = useStore((s) => s.root !== "");
-	const cssError = useStore((s) => s.cssError);
-	const pageName = useStore((s) => s.page);
-	const prefs = useStore((s) => s.prefs);
+	const loaded = useStore((state) => state.root !== "");
+	const cssError = useStore((state) => state.cssError);
+	const pageName = useStore((state) => state.page);
+	const prefs = useStore((state) => state.prefs);
 
 	useEffect(() => {
 		document.title = pageName ? `${pageName} · jeff-design` : "jeff-design";

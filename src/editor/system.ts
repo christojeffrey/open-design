@@ -9,7 +9,7 @@ import { confirm, edit, getState, prompt, select, toast } from "./store";
 export const TOKEN_NAME_RULE = "Use lowercase letters, digits and -";
 
 function systemPage() {
-	return getState().pages.find((p) => p.name === SYSTEM_PAGE);
+	return getState().pages.find((page) => page.name === SYSTEM_PAGE);
 }
 
 export async function importSystem(): Promise<void> {
@@ -64,13 +64,13 @@ export function addVariable(collection: Path, type: VariableType): void {
 	const node = pageNode(collection, page);
 	if (!node) return;
 	const taken = new Set(getState().project.system.collections.flatMap((systemCollection) => systemCollection.variables.map((variable) => variable.name)));
-	let n = 1;
-	while (taken.has(`${type}-${n}`)) n++;
+	let suffix = 1;
+	while (taken.has(`${type}-${suffix}`)) suffix++;
 	const modes = collectionModes(node);
 	const sample = { color: "#888888", length: "8px", number: "1", font: "Inter, sans-serif", string: "" }[type];
 	const values = modes.map((mode) => `${mode}="${sample}"`).join(" ");
 	const index = elements(node.children).length;
-	edit((source) => insertNode(source, collection, index, `<Variable name="${type}-${n}" type="${type}" ${values} />`), SYSTEM_PAGE);
+	edit((source) => insertNode(source, collection, index, `<Variable name="${type}-${suffix}" type="${type}" ${values} />`), SYSTEM_PAGE);
 	select(`${collection}.${index}`, SYSTEM_PAGE);
 }
 
@@ -89,9 +89,9 @@ export function addMode(collection: Path): void {
 			if (modes.includes(mode)) return `The mode ${mode} exists`;
 			edit((source) => {
 				let next = setAttribute(source, collection, "modes", [...modes, mode].join(" "));
-				elements(node.children).forEach((child, i) => {
+				elements(node.children).forEach((child, index) => {
 					const copy = stringAttribute(child, modes[0]) ?? stringAttribute(child, "value");
-					if (copy !== undefined) next = setAttribute(next, `${collection}.${i}`, mode, copy);
+					if (copy !== undefined) next = setAttribute(next, `${collection}.${index}`, mode, copy);
 				});
 				return next;
 			}, SYSTEM_PAGE);
@@ -107,8 +107,8 @@ export function removeMode(collection: Path, mode: string): void {
 	if (modes.length === 0) return toast("A collection keeps one mode", "error");
 	edit((source) => {
 		let next = setAttribute(source, collection, "modes", modes.join(" "));
-		elements(node.children).forEach((_, i) => {
-			next = removeAttribute(next, `${collection}.${i}`, mode);
+		elements(node.children).forEach((_, index) => {
+			next = removeAttribute(next, `${collection}.${index}`, mode);
 		});
 		return next;
 	}, SYSTEM_PAGE);

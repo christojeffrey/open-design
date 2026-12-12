@@ -7,34 +7,34 @@ const RULER = 20;
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
 
 function stepFor(zoom: number): number {
-	return STEPS.find((s) => s * zoom >= 56) ?? 10000;
+	return STEPS.find((step) => step * zoom >= 56) ?? 10000;
 }
 
 function draw(canvas: HTMLCanvasElement, axis: "x" | "y", view: View, length: number, selection: Rect | null) {
 	const dpr = window.devicePixelRatio || 1;
-	const w = axis === "x" ? length : RULER;
-	const h = axis === "x" ? RULER : length;
-	if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-		canvas.width = w * dpr;
-		canvas.height = h * dpr;
-		canvas.style.width = `${w}px`;
-		canvas.style.height = `${h}px`;
+	const canvasWidth = axis === "x" ? length : RULER;
+	const canvasHeight = axis === "x" ? RULER : length;
+	if (canvas.width !== canvasWidth * dpr || canvas.height !== canvasHeight * dpr) {
+		canvas.width = canvasWidth * dpr;
+		canvas.height = canvasHeight * dpr;
+		canvas.style.width = `${canvasWidth}px`;
+		canvas.style.height = `${canvasHeight}px`;
 	}
 	const context = canvas.getContext("2d");
 	if (!context) return;
 	context.setTransform(dpr, 0, 0, dpr, 0, 0);
-	context.clearRect(0, 0, w, h);
+	context.clearRect(0, 0, canvasWidth, canvasHeight);
 	context.fillStyle = "#ffffff";
-	context.fillRect(0, 0, w, h);
+	context.fillRect(0, 0, canvasWidth, canvasHeight);
 
 	const offset = axis === "x" ? view.x : view.y;
-	const toScreen = (v: number) => v * view.zoom + offset;
+	const toScreen = (value: number) => value * view.zoom + offset;
 	if (selection) {
-		const a = toScreen(axis === "x" ? selection.x : selection.y);
-		const b = toScreen(axis === "x" ? selection.x + selection.w : selection.y + selection.h);
+		const selectionStart = toScreen(axis === "x" ? selection.x : selection.y);
+		const selectionEnd = toScreen(axis === "x" ? selection.x + selection.w : selection.y + selection.h);
 		context.fillStyle = "rgb(13 153 255 / 0.14)";
-		if (axis === "x") context.fillRect(a, 0, b - a, RULER);
-		else context.fillRect(0, a, RULER, b - a);
+		if (axis === "x") context.fillRect(selectionStart, 0, selectionEnd - selectionStart, RULER);
+		else context.fillRect(0, selectionStart, RULER, selectionEnd - selectionStart);
 	}
 
 	const step = stepFor(view.zoom);
@@ -47,48 +47,48 @@ function draw(canvas: HTMLCanvasElement, axis: "x" | "y", view: View, length: nu
 	context.lineWidth = 1;
 	context.beginPath();
 	const labels: { at: number; text: string }[] = [];
-	for (let v = start; v <= end; v += minor) {
-		const s = Math.round(toScreen(v)) + 0.5;
-		const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
+	for (let tickValue = start; tickValue <= end; tickValue += minor) {
+		const screen = Math.round(toScreen(tickValue)) + 0.5;
+		const major = Math.abs(tickValue / step - Math.round(tickValue / step)) < 1e-6;
 		const tick = major ? 8 : 4;
 		if (axis === "x") {
-			context.moveTo(s, RULER);
-			context.lineTo(s, RULER - tick);
+			context.moveTo(screen, RULER);
+			context.lineTo(screen, RULER - tick);
 		} else {
-			context.moveTo(RULER, s);
-			context.lineTo(RULER - tick, s);
+			context.moveTo(RULER, screen);
+			context.lineTo(RULER - tick, screen);
 		}
-		if (major) labels.push({ at: s, text: String(Math.round(v)) });
+		if (major) labels.push({ at: screen, text: String(Math.round(tickValue)) });
 	}
 	context.stroke();
 	const blocked: [number, number][] = [];
 	if (selection) {
-		const a = axis === "x" ? selection.x : selection.y;
+		const position = axis === "x" ? selection.x : selection.y;
 		const size = axis === "x" ? selection.w : selection.h;
-		for (const v of [a, a + size]) {
-			const s = toScreen(v);
-			blocked.push([s - 24, s + 24]);
+		for (const edge of [position, position + size]) {
+			const screenPosition = toScreen(edge);
+			blocked.push([screenPosition - 24, screenPosition + 24]);
 		}
 	}
 	for (const { at, text } of labels) {
-		if (blocked.some(([a, b]) => at > a && at < b)) continue;
+		if (blocked.some(([blockStart, blockEnd]) => at > blockStart && at < blockEnd)) continue;
 		drawLabel(context, axis, at, text);
 	}
 	if (selection) {
 		context.fillStyle = "#0d99ff";
-		const a = axis === "x" ? selection.x : selection.y;
+		const position = axis === "x" ? selection.x : selection.y;
 		const size = axis === "x" ? selection.w : selection.h;
-		drawLabel(context, axis, toScreen(a), String(Math.round(a)), "end");
-		drawLabel(context, axis, toScreen(a + size), String(Math.round(a + size)), "start");
+		drawLabel(context, axis, toScreen(position), String(Math.round(position)), "end");
+		drawLabel(context, axis, toScreen(position + size), String(Math.round(position + size)), "start");
 	}
 	context.strokeStyle = "#e6e6e6";
 	context.beginPath();
 	if (axis === "x") {
 		context.moveTo(0, RULER - 0.5);
-		context.lineTo(w, RULER - 0.5);
+		context.lineTo(canvasWidth, RULER - 0.5);
 	} else {
 		context.moveTo(RULER - 0.5, 0);
-		context.lineTo(RULER - 0.5, h);
+		context.lineTo(RULER - 0.5, canvasHeight);
 	}
 	context.stroke();
 }

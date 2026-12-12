@@ -25,14 +25,14 @@ function blocks(css: string, selector: RegExp): string {
 	const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
 	for (const match of clean.matchAll(new RegExp(`(^|[}\\s])${selector.source}\\s*\\{`, "g"))) {
 		let depth = 1;
-		let i = (match.index ?? 0) + match[0].length;
-		const start = i;
-		while (i < clean.length && depth > 0) {
-			if (clean[i] === "{") depth++;
-			if (clean[i] === "}") depth--;
-			i++;
+		let position = (match.index ?? 0) + match[0].length;
+		const start = position;
+		while (position < clean.length && depth > 0) {
+			if (clean[position] === "{") depth++;
+			if (clean[position] === "}") depth--;
+			position++;
 		}
-		out += clean.slice(start, i - 1);
+		out += clean.slice(start, position - 1);
 	}
 	return out;
 }
@@ -89,5 +89,5 @@ export function colorTokens(cssPath: string | null, system: { name: string; valu
 		}
 	}
 	for (const variable of system) tokens.set(variable.name, variable.value);
-	return [...tokens].map(([name, value]) => ({ name, value })).sort((a, b) => a.name.localeCompare(b.name));
+	return [...tokens].map(([name, value]) => ({ name, value })).sort((first, second) => first.name.localeCompare(second.name));
 }

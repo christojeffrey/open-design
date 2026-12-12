@@ -78,10 +78,10 @@ function ownsLines(source: string, node: ElementNode): boolean {
 
 export function setAttribute(source: string, path: Path, name: string, value: AttributeValue): string {
 	const node = mustFind(parse(source), path);
-	const existing = node.attributes.find((a) => a.name === name);
+	const existing = node.attributes.find((attribute) => attribute.name === name);
 	const text = `${name}${formatValue(value)}`;
 	if (existing) return splice(source, existing.start, existing.end, text);
-	const after = node.attributes.find((a) => rank(a.name) > rank(name));
+	const after = node.attributes.find((attribute) => rank(attribute.name) > rank(name));
 	if (after) return splice(source, after.start, after.start, `${text} `);
 	const last = node.attributes[node.attributes.length - 1];
 	const at = last ? last.end : node.start + 1 + node.tag.length;
@@ -90,7 +90,7 @@ export function setAttribute(source: string, path: Path, name: string, value: At
 
 export function removeAttribute(source: string, path: Path, name: string): string {
 	const node = mustFind(parse(source), path);
-	const existing = node.attributes.find((a) => a.name === name);
+	const existing = node.attributes.find((attribute) => attribute.name === name);
 	if (!existing) return source;
 	let start = existing.start;
 	while (start > 0 && /[ \t]/.test(source[start - 1])) start--;
@@ -134,7 +134,7 @@ function nodeText(source: string, node: ElementNode): string {
 	const text = source.slice(node.start, node.end);
 	return text
 		.split("\n")
-		.map((line, i) => (i > 0 && line.startsWith(indent) ? line.slice(indent.length) : line))
+		.map((line, index) => (index > 0 && line.startsWith(indent) ? line.slice(indent.length) : line))
 		.join("\n");
 }
 
@@ -212,7 +212,7 @@ function pathAfterRemove(path: Path, removed: Path): Path {
 	const from = removed.split(".");
 	const parts = path.split(".");
 	const depth = from.length - 1;
-	const sameParent = from.slice(0, depth).every((part, i) => parts[i] === part);
+	const sameParent = from.slice(0, depth).every((part, index) => parts[index] === part);
 	if (parts.length > depth && sameParent && Number(parts[depth]) > Number(from[depth])) {
 		parts[depth] = String(Number(parts[depth]) - 1);
 	}
@@ -224,18 +224,18 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 	const node = mustFind(designTree, path);
 	let text = nodeText(source, node);
 	if (node.tag === "Frame" || node.tag === "Section") {
-		const id = node.attributes.find((a) => a.name === "id");
+		const id = node.attributes.find((attribute) => attribute.name === "id");
 		if (id && typeof id.value === "string") {
 			const taken = new Set<string>();
 			for (const match of source.matchAll(/\bid="([^"]+)"/g)) taken.add(match[1]);
-			let n = 2;
-			while (taken.has(`${id.value}-${n}`)) n++;
-			text = text.replace(`id="${id.value}"`, `id="${id.value}-${n}"`);
+			let suffix = 2;
+			while (taken.has(`${id.value}-${suffix}`)) suffix++;
+			text = text.replace(`id="${id.value}"`, `id="${id.value}-${suffix}"`);
 		}
-		const x = node.attributes.find((a) => a.name === "x");
-		const w = node.attributes.find((a) => a.name === "w");
-		if (node.tag === "Frame" && typeof x?.value === "number" && typeof w?.value === "number") {
-			text = text.replace(/\bx=\{-?[\d.]+\}/, `x={${x.value + w.value + 80}}`);
+		const x = node.attributes.find((attribute) => attribute.name === "x");
+		const widthAttribute = node.attributes.find((attribute) => attribute.name === "w");
+		if (node.tag === "Frame" && typeof x?.value === "number" && typeof widthAttribute?.value === "number") {
+			text = text.replace(/\bx=\{-?[\d.]+\}/, `x={${x.value + widthAttribute.value + 80}}`);
 		}
 	}
 	const parent = parentPath(path);
@@ -246,7 +246,7 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 // ── Classes ─────────────────────────────────────────────────────
 
 export function nodeClasses(node: ElementNode): string[] {
-	const value = node.attributes.find((a) => a.name === "class")?.value;
+	const value = node.attributes.find((attribute) => attribute.name === "class")?.value;
 	return typeof value === "string" ? value.split(/\s+/).filter(Boolean) : [];
 }
 
@@ -272,13 +272,13 @@ export function replaceNode(source: string, path: Path, text: string): string {
 /** Sorts paths so that later siblings and deeper nodes come first: safe order for removals. */
 export function removalOrder(paths: Path[]): Path[] {
 	const indices = (path: Path) => path.split(".").map(Number);
-	return [...paths].sort((a, b) => {
-		const aIndices = indices(a);
-		const bIndices = indices(b);
-		for (let i = 0; i < Math.max(aIndices.length, bIndices.length); i++) {
-			if (aIndices[i] === undefined) return 1;
-			if (bIndices[i] === undefined) return -1;
-			if (aIndices[i] !== bIndices[i]) return bIndices[i] - aIndices[i];
+	return [...paths].sort((first, second) => {
+		const aIndices = indices(first);
+		const bIndices = indices(second);
+		for (let index = 0; index < Math.max(aIndices.length, bIndices.length); index++) {
+			if (aIndices[index] === undefined) return 1;
+			if (bIndices[index] === undefined) return -1;
+			if (aIndices[index] !== bIndices[index]) return bIndices[index] - aIndices[index];
 		}
 		return 0;
 	});
@@ -309,7 +309,7 @@ export function unwrapNode(source: string, path: Path): { source: string; path: 
 	const parent = parentPath(path);
 	const index = Number(path.split(".").pop());
 	let next = removeNode(source, path);
-	for (let i = texts.length - 1; i >= 0; i--) next = insertNode(next, parent, index, texts[i]).source;
+	for (let textIndex = texts.length - 1; textIndex >= 0; textIndex--) next = insertNode(next, parent, index, texts[textIndex]).source;
 	return { source: next, path: childPath(parent, index) };
 }
 
@@ -321,10 +321,10 @@ export function uniqueIds(text: string, taken: Set<string>): string {
 			return all;
 		}
 		const base = id.replace(/-\d+$/, "");
-		let n = 2;
-		while (taken.has(`${base}-${n}`)) n++;
-		taken.add(`${base}-${n}`);
-		return `${before}${base}-${n}${after}`;
+		let suffix = 2;
+		while (taken.has(`${base}-${suffix}`)) suffix++;
+		taken.add(`${base}-${suffix}`);
+		return `${before}${base}-${suffix}${after}`;
 	});
 }
 
@@ -333,5 +333,5 @@ export function insertMany(source: string, parent: Path | null, index: number, t
 	const count = elements(parse(text).children).length;
 	const { source: next, path } = insertNode(source, parent, index, text.trim());
 	const first = Number(path.split(".").pop());
-	return { source: next, paths: Array.from({ length: count }, (_, i) => childPath(parent, first + i)) };
+	return { source: next, paths: Array.from({ length: count }, (_, index) => childPath(parent, first + index)) };
 }

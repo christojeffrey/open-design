@@ -54,9 +54,9 @@ export function renamePage(name: string): void {
 export function duplicatePage(name: string): void {
 	const page = getState().pages.find((candidate) => candidate.name === name);
 	if (!page) return;
-	let n = 2;
-	while (getState().pages.some((candidate) => candidate.name === `${name}-${n}`)) n++;
-	createPage(`${name}-${n}`, page.text);
+	let suffix = 2;
+	while (getState().pages.some((candidate) => candidate.name === `${name}-${suffix}`)) suffix++;
+	createPage(`${name}-${suffix}`, page.text);
 }
 
 export function deletePage(name: string): void {

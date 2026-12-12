@@ -45,10 +45,10 @@ export function pageName(file: string): string {
 
 /** The system page, then the components page, then the other pages by name. */
 export function sortPages<T extends { name: string }>(pages: T[]): T[] {
-	return [...pages].sort((a, b) => {
+	return [...pages].sort((first, second) => {
 		const rank = (name: string) => (name === SYSTEM_PAGE ? 0 : name === COMPONENTS_PAGE ? 1 : 2);
-		if (rank(a.name) !== rank(b.name)) return rank(a.name) - rank(b.name);
-		return a.name.localeCompare(b.name);
+		if (rank(first.name) !== rank(second.name)) return rank(first.name) - rank(second.name);
+		return first.name.localeCompare(second.name);
 	});
 }
 
@@ -75,7 +75,7 @@ export function loadPage(name: string, text: string, previous?: Page): Page {
 export function buildProject(pages: Page[]): Project {
 	const components = new Map<string, ComponentDefinition>();
 	for (const page of sortPages(pages)) if (page.designTree) collectComponents(page.name, page.designTree, components);
-	const system = readSystem(pages.find((p) => p.name === SYSTEM_PAGE)?.designTree ?? null);
+	const system = readSystem(pages.find((page) => page.name === SYSTEM_PAGE)?.designTree ?? null);
 	return { pages: sortPages(pages), components, system };
 }
 
@@ -94,7 +94,7 @@ export function renderComponentHtml(project: Project, name: string): string {
 
 export function findFrame(project: Project, key: string): FrameInfo | undefined {
 	const [page, id] = key.split("#");
-	return project.pages.find((p) => p.name === page)?.frames.find((f) => f.id === id);
+	return project.pages.find((candidatePage) => candidatePage.name === page)?.frames.find((frame) => frame.id === id);
 }
 
 export function instanceCounts(project: Project): Map<string, number> {
@@ -128,11 +128,11 @@ export function checkProject(project: Project): Problem[] {
 			seen.add(frame.id);
 			keys.add(`${page.name}#${frame.id}`);
 		}
-		const topTags = elements(page.designTree?.children ?? []).map((n) => n.tag);
+		const topTags = elements(page.designTree?.children ?? []).map((node) => node.tag);
 		for (const tag of topTags) {
 			const allowed = page.name === SYSTEM_PAGE ? ["Collection", "TextStyle", "Component"] : ["Section", "Frame", "Component"];
 			if (!allowed.includes(tag)) {
-				problems.push({ page: page.name, line: 1, message: `<${tag}> at the top level; use ${allowed.map((t) => `<${t}>`).join(", ")}`, level: "error" });
+				problems.push({ page: page.name, line: 1, message: `<${tag}> at the top level; use ${allowed.map((allowedTag) => `<${allowedTag}>`).join(", ")}`, level: "error" });
 			}
 		}
 	}
@@ -160,7 +160,7 @@ export function checkProject(project: Project): Problem[] {
 	}
 	const unique = new Map<string, Problem>();
 	for (const problem of problems) unique.set(`${problem.page}:${problem.line}:${problem.message}`, problem);
-	return [...unique.values()].sort((a, b) => a.page.localeCompare(b.page) || a.line - b.line);
+	return [...unique.values()].sort((first, second) => first.page.localeCompare(second.page) || first.line - second.line);
 }
 
 export function formatProblem(problem: Problem): string {

@@ -6,11 +6,11 @@ import { DesignSections } from "./DesignSections";
 import { Row } from "./fields";
 
 export function MultiDesign() {
-	const selected = useStore((s) => s.selected);
+	const selected = useStore((state) => state.selected);
 	const page = useStore(currentPage);
 	const paths = topSelection();
 	const nodes = paths.map((path) => pageNode(path, page)).filter((node): node is ElementNode => !!node);
-	const positioned = nodes.every((n) => isPositioned(n));
+	const positioned = nodes.every((node) => isPositioned(node));
 	const align = (edge: AlignEdge, icon: IconName, title: string) => <IconButton icon={icon} title={title} onClick={() => alignSelection(edge)} />;
 	return (
 		<>

@@ -167,7 +167,7 @@ export const COMMANDS: Command[] = [
 ];
 
 export function command(id: string): Command {
-	const found = COMMANDS.find((c) => c.id === id);
+	const found = COMMANDS.find((command) => command.id === id);
 	if (!found) throw new Error(`no command ${id}`);
 	return found;
 }
@@ -213,5 +213,5 @@ export function keyLabel(keys: string | undefined): string {
 }
 
 export function commandFor(key: string): Command | undefined {
-	return COMMANDS.find((c) => !c.native && c.keys?.includes(key));
+	return COMMANDS.find((command) => !command.native && command.keys?.includes(key));
 }

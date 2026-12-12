@@ -19,7 +19,7 @@ export function setIframe(root: Path, iframe: HTMLIFrameElement | null): void {
 function boxFor(path: Path): Box | undefined {
 	let best: Box | undefined;
 	for (const box of boxes) {
-		if (path === box.root || path.startsWith(`${box.root}.`) || box.members?.some((m) => path === m || path.startsWith(`${m}.`))) {
+		if (path === box.root || path.startsWith(`${box.root}.`) || box.members?.some((mode) => path === mode || path.startsWith(`${mode}.`))) {
 			if (!best || box.root.length > best.root.length) best = box;
 		}
 	}
@@ -39,14 +39,14 @@ export function worldRect(path: Path): Rect | null {
 	if (path === box.root) return { x: box.x, y: box.y, w: box.w, h: box.h };
 	const element = elementFor(path);
 	if (!element) return null;
-	const r = element.getBoundingClientRect();
-	if (r.width === 0 && r.height === 0) return null;
-	return { x: box.x + r.left, y: box.y + r.top, w: r.width, h: r.height };
+	const rect = element.getBoundingClientRect();
+	if (rect.width === 0 && rect.height === 0) return null;
+	return { x: box.x + rect.left, y: box.y + rect.top, w: rect.width, h: rect.height };
 }
 
 /** The deepest node with a path under a canvas point, or null. */
 export function hitNode(wx: number, wy: number): { path: Path; box: Box } | null {
-	const hits = boxes.filter((b) => wx >= b.x && wy >= b.y && wx < b.x + b.w && wy < b.y + b.h);
+	const hits = boxes.filter((box) => wx >= box.x && wy >= box.y && wx < box.x + box.w && wy < box.y + box.h);
 	const box = hits[hits.length - 1];
 	if (!box) return null;
 	const designTree = iframes.get(box.root)?.contentDocument;

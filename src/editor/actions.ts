@@ -41,7 +41,7 @@ export function isPositioned(node: ElementNode | undefined): boolean {
 /** The selected paths without those inside another selected node. */
 export function topSelection(): Path[] {
 	const { selected } = getState();
-	return selected.filter((p) => !selected.some((q) => q !== p && p.startsWith(`${q}.`)));
+	return selected.filter((path) => !selected.some((otherPath) => otherPath !== path && path.startsWith(`${otherPath}.`)));
 }
 
 function componentHasSlot(name: string): boolean {
@@ -71,13 +71,13 @@ export function insertTarget(path: Path | null = getState().selection): { parent
 
 /** The path a node gets after an element was inserted at `inserted`. */
 function shiftAfterInsert(path: Path, inserted: Path): Path {
-	const a = path.split(".").map(Number);
-	const b = inserted.split(".").map(Number);
-	if (a.length < b.length) return path;
-	for (let i = 0; i < b.length - 1; i++) if (a[i] !== b[i]) return path;
-	const depth = b.length - 1;
-	if (a[depth] >= b[depth]) a[depth]++;
-	return a.join(".");
+	const pathIndices = path.split(".").map(Number);
+	const insertedIndices = inserted.split(".").map(Number);
+	if (pathIndices.length < insertedIndices.length) return path;
+	for (let index = 0; index < insertedIndices.length - 1; index++) if (pathIndices[index] !== insertedIndices[index]) return path;
+	const depth = insertedIndices.length - 1;
+	if (pathIndices[depth] >= insertedIndices[depth]) pathIndices[depth]++;
+	return pathIndices.join(".");
 }
 
 // ── Edit commands ───────────────────────────────────────────────
@@ -88,7 +88,7 @@ export function deleteSelection(): void {
 	const parent = parentPath(paths[0]);
 	edit((text) => {
 		let next = text;
-		for (const p of removalOrder(paths)) next = removeNode(next, p);
+		for (const path of removalOrder(paths)) next = removeNode(next, path);
 		return { source: next, paths: [] };
 	});
 	if (parent && pageNode(parent)) select(parent);
@@ -100,11 +100,11 @@ export function duplicateSelection(): void {
 	edit((text) => {
 		let next = text;
 		let results: Path[] = [];
-		for (const p of paths) {
-			const r = duplicateNode(next, p);
-			next = r.source;
-			results = results.map((q) => shiftAfterInsert(q, r.path));
-			results.push(r.path);
+		for (const selectedPath of paths) {
+			const result = duplicateNode(next, selectedPath);
+			next = result.source;
+			results = results.map((earlierResult) => shiftAfterInsert(earlierResult, result.path));
+			results.push(result.path);
 		}
 		return { source: next, paths: results };
 	});
@@ -117,7 +117,7 @@ export function copySelection(): string | null {
 	const paths = topSelection();
 	if (!page || paths.length === 0) return null;
 	const sorted = removalOrder(paths).reverse();
-	clipboard = sorted.map((p) => nodeSource(page.text, p)).join("\n");
+	clipboard = sorted.map((path) => nodeSource(page.text, path)).join("\n");
 	navigator.clipboard?.writeText(clipboard).catch(() => {});
 	toast(paths.length === 1 ? "Copied" : `Copied ${paths.length} layers`);
 	return clipboard;
@@ -148,18 +148,18 @@ export function paste(text: string = clipboard): void {
 		nodes = elements(parse(pasted).children);
 	}
 	const { selection } = getState();
-	const topLevel = nodes.every((n) => POSITIONED.has(n.tag));
+	const topLevel = nodes.every((node) => POSITIONED.has(node.tag));
 	if (topLevel) {
-		pasted = uniqueIds(pasted, new Set(page.frames.map((f) => f.id)));
-		const onlyFrames = nodes.every((n) => n.tag === "Frame");
+		pasted = uniqueIds(pasted, new Set(page.frames.map((frame) => frame.id)));
+		const onlyFrames = nodes.every((node) => node.tag === "Frame");
 		const sectionPath = selection?.split(".")[0] ?? null;
 		const section = pageNode(sectionPath, page);
 		if (onlyFrames && section?.tag === "Section" && sectionPath !== null) {
-			const right = page.frames.filter((f) => f.sectionPath === sectionPath).reduce((m, f) => Math.max(m, f.x - numberAttribute(section, "x") + f.w), 0);
+			const right = page.frames.filter((frame) => frame.sectionPath === sectionPath).reduce((right, frame) => Math.max(right, frame.x - numberAttribute(section, "x") + frame.w), 0);
 			let x = right + 80;
-			nodes.forEach((n, i) => {
-				pasted = setAttribute(pasted, String(i), "x", x);
-				x += numberAttribute(n, "w", 1440) + 80;
+			nodes.forEach((node, index) => {
+				pasted = setAttribute(pasted, String(index), "x", x);
+				x += numberAttribute(node, "w", 1440) + 80;
 			});
 			edit((source) => insertMany(source, sectionPath, elements(section.children).length, pasted));
 			return;
@@ -203,9 +203,9 @@ function nudgeSelection(dx: number, dy: number): void {
 
 /** The x/y attributes of a positioned node; a component set without them has its automatic place. */
 export function nodePosition(path: Path, node: ElementNode): { x: number; y: number } {
-	if (node.tag === "Component" && !node.attributes.some((a) => a.name === "x")) {
-		const r = worldRect(path);
-		if (r) return { x: Math.round(r.x), y: Math.round(r.y) };
+	if (node.tag === "Component" && !node.attributes.some((attribute) => attribute.name === "x")) {
+		const rect = worldRect(path);
+		if (rect) return { x: Math.round(rect.x), y: Math.round(rect.y) };
 	}
 	return { x: numberAttribute(node, "x"), y: numberAttribute(node, "y") };
 }
@@ -258,20 +258,20 @@ export function ungroupSelection(): void {
 	}
 	edit((text) => {
 		const count = elements(node.children).length;
-		const r = unwrapNode(text, selection);
+		const result = unwrapNode(text, selection);
 		const parent = parentPath(selection);
 		const index = Number(selection.split(".").pop());
-		return { source: r.source, paths: Array.from({ length: count }, (_, i) => childPath(parent, index + i)) };
+		return { source: result.source, paths: Array.from({ length: count }, (_, offset) => childPath(parent, index + offset)) };
 	});
 }
 
 export function toggleAttribute(name: "hidden" | "locked", paths = topSelection()): void {
 	const page = currentPage();
 	if (paths.length === 0) return;
-	const on = paths.every((p) => pageNode(p, page)?.attributes.some((a) => a.name === name));
+	const on = paths.every((path) => pageNode(path, page)?.attributes.some((attribute) => attribute.name === name));
 	edit((text) => {
 		let next = text;
-		for (const p of paths) next = on ? removeAttribute(next, p, name) : setAttribute(next, p, name, true);
+		for (const path of paths) next = on ? removeAttribute(next, path, name) : setAttribute(next, path, name, true);
 		return next;
 	});
 }
@@ -282,17 +282,17 @@ export function selectAll(): void {
 	if (!page?.designTree) return;
 	const parent = selection ? parentPath(selection) : null;
 	if (selection && parent !== null) {
-		selectMany(elements(pageNode(parent, page)?.children ?? []).map((_, i) => childPath(parent, i)));
+		selectMany(elements(pageNode(parent, page)?.children ?? []).map((_, index) => childPath(parent, index)));
 		return;
 	}
-	selectMany(page.frames.map((f) => f.path));
+	selectMany(page.frames.map((frame) => frame.path));
 }
 
 export function selectChildren(): void {
 	const { selection } = getState();
 	const node = pageNode(selection);
 	if (!node || !selection) return;
-	const kids = elements(node.children).map((_, i) => childPath(selection, i));
+	const kids = elements(node.children).map((_, index) => childPath(selection, index));
 	if (kids.length) selectMany(kids);
 }
 
@@ -314,11 +314,11 @@ export function selectSibling(delta: 1 | -1): void {
 // ── Insert ──────────────────────────────────────────────────────
 
 export const TEMPLATES = {
-	rect: (w = 120, h = 80) => `<div class="h-[${h}px] w-[${w}px] rounded-md bg-muted"></div>`,
-	frame: (w = 200, h = 120) => `<div class="flex h-[${h}px] w-[${w}px] flex-col gap-2 p-4"></div>`,
+	rect: (width = 120, height = 80) => `<div class="h-[${height}px] w-[${width}px] rounded-md bg-muted"></div>`,
+	frame: (width = 200, height = 120) => `<div class="flex h-[${height}px] w-[${width}px] flex-col gap-2 p-4"></div>`,
 	text: () => `<p class="text-sm">Text</p>`,
 	icon: (name = "circle") => `<Icon name="${name}" />`,
-	image: (w = 240, h = 160) => `<img class="h-[${h}px] w-[${w}px] rounded-md bg-muted object-cover" src="" alt="" />`,
+	image: (width = 240, height = 160) => `<img class="h-[${height}px] w-[${width}px] rounded-md bg-muted object-cover" src="" alt="" />`,
 };
 
 /** Inserts markup at the target. With `editText`, the canvas then edits the text of the new layer. */
@@ -329,9 +329,9 @@ export function insertMarkup(markup: string, target = insertTarget(), { editText
 	}
 	let inserted: Path | null = null;
 	const ok = edit((source) => {
-		const r = insertNode(source, target.parent, target.index, markup);
-		inserted = r.path;
-		return r;
+		const result = insertNode(source, target.parent, target.index, markup);
+		inserted = result.path;
+		return result;
 	});
 	if (ok && editText && inserted) setState({ editingText: inserted });
 	return ok;
@@ -352,11 +352,11 @@ export const FRAME_PRESETS = [
 	{ id: "handheld", label: "Handheld scanner", w: 360, h: 640 },
 ] as const;
 
-function nextFrameId(page: Page, mobile: boolean): { id: string; n: number } {
-	const taken = new Set(page.frames.map((f) => f.id));
-	let n = 1;
-	while (taken.has(`frame-${n}`) || taken.has(`frame-${n}-mobile`)) n++;
-	return { id: mobile ? `frame-${n}-mobile` : `frame-${n}`, n };
+function nextFrameId(page: Page, mobile: boolean): { id: string; suffix: number } {
+	const taken = new Set(page.frames.map((frame) => frame.id));
+	let suffix = 1;
+	while (taken.has(`frame-${suffix}`) || taken.has(`frame-${suffix}-mobile`)) suffix++;
+	return { id: mobile ? `frame-${suffix}-mobile` : `frame-${suffix}`, suffix };
 }
 
 /** The y of a new section: below the lowest section of the page. */
@@ -370,15 +370,15 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 	const designTree = page?.designTree;
 	if (!page || !designTree || page.name === SYSTEM_PAGE) return;
 	const mobile = size.w < 600;
-	const { id, n } = nextFrameId(page, mobile);
-	const name = `${mobile ? "Mobile" : "Frame"} ${n}`;
+	const { id, suffix } = nextFrameId(page, mobile);
+	const name = `${mobile ? "Mobile" : "Frame"} ${suffix}`;
 	const frameText = (x: number, y: number) =>
 		`<Frame id="${id}" name="${name}" x={${Math.round(x)}} y={${Math.round(y)}} w={${Math.round(size.w)}} h={${Math.round(size.h)}} class="bg-background">\n</Frame>`;
 	const { sections } = layoutPage(page, getState().project, new Map());
 	const { selection } = getState();
 	const inside = at
-		? sections.find((s) => at.x >= s.x && at.y >= s.y && at.x < s.x + s.w && at.y < s.y + s.h)
-		: sections.find((s) => selection && (selection === s.path || selection.startsWith(`${s.path}.`)));
+		? sections.find((sectionBox) => at.x >= sectionBox.x && at.y >= sectionBox.y && at.x < sectionBox.x + sectionBox.w && at.y < sectionBox.y + sectionBox.h)
+		: sections.find((sectionBox) => selection && (selection === sectionBox.path || selection.startsWith(`${sectionBox.path}.`)));
 	const section = inside && pageNode(inside.path, page);
 	if (inside && section) {
 		const sx = numberAttribute(section, "x");
@@ -389,9 +389,9 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 			x = at.x - sx;
 			y = at.y - sy;
 		} else {
-			const frames = page.frames.filter((f) => f.sectionPath === inside.path);
-			x = frames.reduce((m, f) => Math.max(m, f.x - sx + f.w + 80), 0);
-			y = frames.length ? Math.min(...frames.map((f) => f.y - sy)) : 0;
+			const frames = page.frames.filter((frame) => frame.sectionPath === inside.path);
+			x = frames.reduce((right, frame) => Math.max(right, frame.x - sx + frame.w + 80), 0);
+			y = frames.length ? Math.min(...frames.map((frame) => frame.y - sy)) : 0;
 		}
 		edit((source) => insertNode(source, inside.path, elements(section.children).length, frameText(x, y)));
 		return;
@@ -420,7 +420,7 @@ export function addSection(at?: { x: number; y: number }): void {
 
 /** Adds a component to the components page. With `open`, the editor shows it. */
 function addToComponentsPage(markup: string, { open }: { open: boolean }): void {
-	const components = getState().pages.find((p) => p.name === COMPONENTS_PAGE);
+	const components = getState().pages.find((page) => page.name === COMPONENTS_PAGE);
 	if (!components?.designTree) {
 		createPage(COMPONENTS_PAGE, `${markup}\n`, { open });
 		return;
@@ -485,7 +485,7 @@ function positionedSelection(): { path: Path; rect: Rect; node: ElementNode }[] 
 	const page = currentPage();
 	return topSelection()
 		.map((path) => ({ path, rect: worldRect(path), node: pageNode(path, page) }))
-		.filter((i): i is { path: Path; rect: Rect; node: ElementNode } => !!i.rect && isPositioned(i.node));
+		.filter((index): index is { path: Path; rect: Rect; node: ElementNode } => !!index.rect && isPositioned(index.node));
 }
 
 export function alignSelection(edge: AlignEdge): void {
@@ -494,10 +494,10 @@ export function alignSelection(edge: AlignEdge): void {
 	if (items.length < 2 || !all) return toast("Select 2 or more frames to align", "error");
 	edit((text) => {
 		let next = text;
-		for (const { path, rect: r, node } of items) {
+		for (const { path, rect: otherRect, node } of items) {
 			const { x, y } = nodePosition(path, node);
-			const dx = edge === "left" ? all.x - r.x : edge === "right" ? all.x + all.w - r.x - r.w : edge === "hcenter" ? all.x + all.w / 2 - r.x - r.w / 2 : 0;
-			const dy = edge === "top" ? all.y - r.y : edge === "bottom" ? all.y + all.h - r.y - r.h : edge === "vcenter" ? all.y + all.h / 2 - r.y - r.h / 2 : 0;
+			const dx = edge === "left" ? all.x - otherRect.x : edge === "right" ? all.x + all.w - otherRect.x - otherRect.w : edge === "hcenter" ? all.x + all.w / 2 - otherRect.x - otherRect.w / 2 : 0;
+			const dy = edge === "top" ? all.y - otherRect.y : edge === "bottom" ? all.y + all.h - otherRect.y - otherRect.h : edge === "vcenter" ? all.y + all.h / 2 - otherRect.y - otherRect.h / 2 : 0;
 			next = setAttributes(next, path, { x: Math.round(x + dx), y: Math.round(y + dy) });
 		}
 		return next;
@@ -505,12 +505,12 @@ export function alignSelection(edge: AlignEdge): void {
 }
 
 export function distributeSelection(axis: "x" | "y"): void {
-	const items = positionedSelection().sort((a, b) => a.rect[axis] - b.rect[axis]);
+	const items = positionedSelection().sort((first, second) => first.rect[axis] - second.rect[axis]);
 	if (items.length < 3) return toast("Select 3 or more frames to distribute", "error");
 	const size = axis === "x" ? "w" : "h";
 	const first = items[0].rect;
 	const last = items[items.length - 1].rect;
-	const total = items.reduce((s, i) => s + i.rect[size], 0);
+	const total = items.reduce((sum, index) => sum + index.rect[size], 0);
 	const gap = (last[axis] + last[size] - first[axis] - total) / (items.length - 1);
 	edit((text) => {
 		let next = text;
@@ -537,46 +537,46 @@ export function fitView(rect: Rect | null = pageBounds()): void {
 	const zoom = Math.min(4, Math.max(0.02, Math.min((canvas.width - pad * 2) / rect.w, (canvas.height - pad * 2) / rect.h)));
 	const x = canvas.width / 2 - (rect.x + rect.w / 2) * zoom;
 	const y = canvas.height / 2 - (rect.y + rect.h / 2) * zoom;
-	const s = getState();
-	setState({ views: { ...s.views, [s.page]: { x, y, zoom } } });
+	const state = getState();
+	setState({ views: { ...state.views, [state.page]: { x, y, zoom } } });
 }
 
 export function zoomTo(zoom: number): void {
 	const canvas = canvasRect();
-	const s = getState();
-	const cur = s.views[s.page];
+	const state = getState();
+	const cur = state.views[state.page];
 	if (!canvas || !cur) return;
 	const next = Math.min(64, Math.max(0.02, zoom));
 	const cx = canvas.width / 2;
 	const cy = canvas.height / 2;
-	const k = next / cur.zoom;
-	setState({ views: { ...s.views, [s.page]: { zoom: next, x: cx - (cx - cur.x) * k, y: cy - (cy - cur.y) * k } } });
+	const scale = next / cur.zoom;
+	setState({ views: { ...state.views, [state.page]: { zoom: next, x: cx - (cx - cur.x) * scale, y: cy - (cy - cur.y) * scale } } });
 }
 
 /** Moves the view so that a canvas point is in the center, at the current zoom. */
 export function centerView(x: number, y: number): void {
 	const canvas = canvasRect();
-	const s = getState();
+	const state = getState();
 	if (!canvas) return;
-	const zoom = s.views[s.page]?.zoom ?? 1;
-	setState({ views: { ...s.views, [s.page]: { zoom, x: canvas.width / 2 - x * zoom, y: canvas.height / 2 - y * zoom } } });
+	const zoom = state.views[state.page]?.zoom ?? 1;
+	setState({ views: { ...state.views, [state.page]: { zoom, x: canvas.width / 2 - x * zoom, y: canvas.height / 2 - y * zoom } } });
 }
 
 export function zoomBy(factor: number): void {
-	const s = getState();
-	zoomTo((s.views[s.page]?.zoom ?? 1) * factor);
+	const state = getState();
+	zoomTo((state.views[state.page]?.zoom ?? 1) * factor);
 }
 
 function pageBounds(): Rect | null {
-	const s = getState();
-	const { items, sections } = layoutPage(currentPage(), s.project, new Map());
+	const state = getState();
+	const { items, sections } = layoutPage(currentPage(), state.project, new Map());
 	return bounds([...items, ...sections]);
 }
 
 export function selectionBounds(): Rect | null {
 	const rects = topSelection()
-		.map((p) => worldRect(p))
-		.filter((r): r is Rect => r !== null);
+		.map((path) => worldRect(path))
+		.filter((rect): rect is Rect => rect !== null);
 	return bounds(rects);
 }
 
@@ -585,10 +585,10 @@ export function setTool(tool: Tool): void {
 }
 
 export function startPlay(): void {
-	const s = getState();
+	const state = getState();
 	const page = currentPage();
 	if (!page) return;
-	const frame = page.frames.find((f) => s.selection && (s.selection === f.path || s.selection.startsWith(`${f.path}.`))) ?? page.frames[0];
+	const frame = page.frames.find((frame) => state.selection && (state.selection === frame.path || state.selection.startsWith(`${frame.path}.`))) ?? page.frames[0];
 	if (!frame) return toast("This page has no frame to play", "error");
 	setState({ play: { stack: [`${page.name}#${frame.id}`] } });
 }

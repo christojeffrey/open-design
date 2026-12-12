@@ -49,7 +49,7 @@ export function ColorField({ classes, prefix, id, paths, palette }: { classes: s
 	const swatch = tokenColor(palette, color?.token);
 	return (
 		<Row className="color-row">
-			<button type="button" className="color-btn" onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())} title={current ?? "Pick a color"}>
+			<button type="button" className="color-btn" onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())} title={current ?? "Pick a color"}>
 				<Swatch color={swatch} />
 				<span className="color-name">{color ? color.token : id === "textColor" ? "Inherit" : "None"}</span>
 			</button>
@@ -80,33 +80,33 @@ export function ColorField({ classes, prefix, id, paths, palette }: { classes: s
 function ColorPicker({ anchor, palette, current, onPick, onClose }: { anchor: DOMRect; palette: ColorToken[]; current?: string; onPick: (token: string) => void; onClose: () => void }) {
 	const [query, setQuery] = useState("");
 	const [hex, setHex] = useState("#");
-	const list = palette.filter((t) => t.name.includes(query.toLowerCase()));
+	const list = palette.filter((token) => token.name.includes(query.toLowerCase()));
 	return (
 		<Popover anchor={anchor} onClose={onClose} width={248}>
-			<input className="input" autoFocus placeholder="Search colors…" aria-label="Search colors" value={query} onChange={(e) => setQuery(e.target.value)} />
+			<input className="input" autoFocus placeholder="Search colors…" aria-label="Search colors" value={query} onChange={(event) => setQuery(event.target.value)} />
 			<div className="color-list">
-				{["white", "black", "transparent"].map((t) => (
-					<button key={t} type="button" className={`color-option${current === t ? " on" : ""}`} onClick={() => onPick(t)}>
-						<Swatch color={t} />
-						{t}
+				{["white", "black", "transparent"].map((keyword) => (
+					<button key={keyword} type="button" className={`color-option${current === keyword ? " on" : ""}`} onClick={() => onPick(keyword)}>
+						<Swatch color={keyword} />
+						{keyword}
 					</button>
 				))}
-				{list.map((t) => (
-					<button key={t.name} type="button" className={`color-option${current === t.name ? " on" : ""}`} onClick={() => onPick(t.name)} title={t.value}>
-						<Swatch color={t.value} />
-						{t.name}
+				{list.map((token) => (
+					<button key={token.name} type="button" className={`color-option${current === token.name ? " on" : ""}`} onClick={() => onPick(token.name)} title={token.value}>
+						<Swatch color={token.value} />
+						{token.name}
 					</button>
 				))}
 				{palette.length === 0 && <div className="muted pad">The project CSS has no color tokens.</div>}
 			</div>
 			<form
 				className="row"
-				onSubmit={(e) => {
-					e.preventDefault();
+				onSubmit={(event) => {
+					event.preventDefault();
 					if (/^#[0-9a-f]{3,8}$/i.test(hex)) onPick(`[${hex}]`);
 				}}
 			>
-				<input className="input mono" aria-label="Custom hex color" value={hex} onChange={(e) => setHex(e.target.value)} />
+				<input className="input mono" aria-label="Custom hex color" value={hex} onChange={(event) => setHex(event.target.value)} />
 				<button type="submit" className="btn">
 					Use
 				</button>
@@ -134,16 +134,16 @@ export type Choice = { value: string; label: string };
 /** A select of the classes of one property, with an icon. The first choice is the default and removes the class. */
 export function ChoiceField({ id, icon, title, choices, classes, paths, onPick }: { id: PropertyId; icon: IconName; title: string; choices: Choice[]; classes: string[]; paths: Path[]; onPick?: (value: string) => void }) {
 	const current = readProperty(classes, id) ?? "";
-	const list = current && !choices.some((c) => c.value === current) ? [...choices, { value: current, label: current }] : choices;
+	const list = current && !choices.some((choice) => choice.value === current) ? [...choices, { value: current, label: current }] : choices;
 	return (
 		<label className="num" title={`${title}: ${current || choices[0].label}`}>
 			<span className="num-label">
 				<Icon name={icon} size={12} />
 			</span>
-			<select className="input select" aria-label={title} value={current} onChange={(e) => (onPick ? onPick(e.target.value) : setProperty(paths, id, e.target.value || null))}>
-				{list.map((c) => (
-					<option key={c.value} value={c.value}>
-						{c.label}
+			<select className="input select" aria-label={title} value={current} onChange={(event) => (onPick ? onPick(event.target.value) : setProperty(paths, id, event.target.value || null))}>
+				{list.map((choice) => (
+					<option key={choice.value} value={choice.value}>
+						{choice.label}
 					</option>
 				))}
 			</select>

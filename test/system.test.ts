@@ -20,7 +20,7 @@ describe("system page", () => {
 
 	test("reads collections, modes and text styles", () => {
 		const system = readSystem(parse(SYSTEM));
-		expect(system.collections.map((c) => c.modes)).toEqual([["light", "dark"], ["value"]]);
+		expect(system.collections.map((collection) => collection.modes)).toEqual([["light", "dark"], ["value"]]);
 		expect(system.collections[0].variables[1].values).toEqual({ light: "#111", dark: "#111" });
 		expect(system.textStyles[0]).toMatchObject({ name: "page-title", classes: "text-xl font-semibold", path: "2" });
 	});

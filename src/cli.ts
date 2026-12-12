@@ -66,7 +66,7 @@ async function comments() {
 	const frames = new Set(server.project().pages.flatMap((projectPage) => projectPage.frames.map((frame) => frame.id)));
 	server.stop();
 	let open = 0;
-	for (const file of readdirSync(root).filter((f) => f.endsWith(COMMENTS_SUFFIX)).sort()) {
+	for (const file of readdirSync(root).filter((fileName) => fileName.endsWith(COMMENTS_SUFFIX)).sort()) {
 		const page = file.slice(0, -COMMENTS_SUFFIX.length);
 		const { comments: all, error } = readComments(readFileSync(join(root, file), "utf8"));
 		if (error) console.log(`${file}: ${error}`);

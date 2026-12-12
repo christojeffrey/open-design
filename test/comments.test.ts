@@ -17,9 +17,9 @@ describe("comments file", () => {
 		source = addReply(source, "c1", { by: "claude", at: "2026-12-12 16:50", text: "Done" });
 		source = addReply(source, "c1", { by: "jeff", at: "2026-12-12 16:51", text: "Thanks" });
 		const lines = source.trim().split("\n").filter(Boolean);
-		expect(lines.map((l) => /^<(\w+)/.exec(l)?.[1])).toEqual(["Comment", "Reply", "Reply", "Comment"]);
+		expect(lines.map((line) => /^<(\w+)/.exec(line)?.[1])).toEqual(["Comment", "Reply", "Reply", "Comment"]);
 		const { comments } = readComments(source);
-		expect(comments[0].replies.map((r) => r.text)).toEqual(["Done", "Thanks"]);
+		expect(comments[0].replies.map((reply) => reply.text)).toEqual(["Done", "Thanks"]);
 		expect(comments[1].replies).toEqual([]);
 	});
 
@@ -37,7 +37,7 @@ describe("comments file", () => {
 		source = setCommentStatus(source, "c1", "resolved");
 		expect(readComments(source).comments[0].status).toBe("resolved");
 		const left = readComments(deleteComment(source, "c1")).comments;
-		expect(left.map((c) => c.id)).toEqual(["c2"]);
+		expect(left.map((comment) => comment.id)).toEqual(["c2"]);
 		expect(deleteComment(source, "c1")).not.toContain("Reply");
 	});
 

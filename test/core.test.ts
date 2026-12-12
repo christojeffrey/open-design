@@ -45,7 +45,7 @@ describe("parse", () => {
 		const designTree = parse(PAGE);
 		const frame = nodeAt(designTree, "0.0");
 		expect(frame?.tag).toBe("Frame");
-		expect(frame?.attributes.map((a) => [a.name, a.value])).toEqual([
+		expect(frame?.attributes.map((attribute) => [attribute.name, attribute.value])).toEqual([
 			["id", "receive"],
 			["name", "Receive — Default"],
 			["x", 0],

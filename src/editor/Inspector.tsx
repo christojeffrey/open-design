@@ -16,11 +16,11 @@ import { Icon, IconButton, type IconName } from "./ui";
 
 export function Inspector() {
 	const node = useStore(selectedNode);
-	const path = useStore((s) => s.selection);
-	const count = useStore((s) => s.selected.length);
-	const tab = useStore((s) => s.prefs.rightTab);
-	const pageName = useStore((s) => s.page);
-	const project = useStore((s) => s.project);
+	const path = useStore((state) => state.selection);
+	const count = useStore((state) => state.selected.length);
+	const tab = useStore((state) => state.prefs.rightTab);
+	const pageName = useStore((state) => state.page);
+	const project = useStore((state) => state.project);
 
 	let design: React.ReactNode;
 	if (count > 1) design = <MultiDesign />;
@@ -53,7 +53,7 @@ export function Inspector() {
 				</Header>
 				{body}
 				{showClasses && <OtherClasses path={path} classes={nodeClasses(node)} />}
-				{showClasses && <Attributes path={path} node={node} skip={new Set(instance ? (project.components.get(node.tag)?.props.map((p) => p.name) ?? []) : [])} />}
+				{showClasses && <Attributes path={path} node={node} skip={new Set(instance ? (project.components.get(node.tag)?.props.map((propDefinition) => propDefinition.name) ?? []) : [])} />}
 			</>
 		);
 	}
@@ -61,9 +61,9 @@ export function Inspector() {
 	return (
 		<div className="inspector">
 			<div className="panel-tabs">
-				{(["design", "prototype", "code"] as const).map((t) => (
-					<button key={t} type="button" className={`panel-tab${tab === t ? " active" : ""}`} onClick={() => setPrefs({ rightTab: t })}>
-						{capitalized(t)}
+				{(["design", "prototype", "code"] as const).map((tabName) => (
+					<button key={tabName} type="button" className={`panel-tab${tab === tabName ? " active" : ""}`} onClick={() => setPrefs({ rightTab: tabName })}>
+						{capitalized(tabName)}
 					</button>
 				))}
 				<span className="spacer" />

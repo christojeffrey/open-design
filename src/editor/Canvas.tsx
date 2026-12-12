@@ -38,7 +38,7 @@ function ancestorsInside(path: Path, root: Path): Path[] {
 	const parts = path.split(".");
 	const depth = root.split(".").length;
 	const chain: Path[] = [];
-	for (let i = depth + 1; i <= parts.length; i++) chain.push(parts.slice(0, i).join("."));
+	for (let index = depth + 1; index <= parts.length; index++) chain.push(parts.slice(0, index).join("."));
 	return chain;
 }
 
@@ -48,7 +48,7 @@ function pickPath(hit: Path, root: Path, deep: boolean): Path {
 	const chain = ancestorsInside(hit, root);
 	const { selection } = getState();
 	if (selection && selection !== root) {
-		const sameLevel = chain.find((p) => parentPath(p) === parentPath(selection));
+		const sameLevel = chain.find((path) => parentPath(path) === parentPath(selection));
 		if (sameLevel) return sameLevel;
 	}
 	return chain[0];
@@ -60,13 +60,13 @@ function deeperPath(hit: Path, root: Path): Path | null {
 	if (!selection) return null;
 	const chain = ancestorsInside(hit, root);
 	if (selection === root) return chain[0] ?? null;
-	return chain.find((p) => parentPath(p) === selection) ?? null;
+	return chain.find((path) => parentPath(path) === selection) ?? null;
 }
 
-function measureLines(a: Rect, b: Rect): Measure[] {
-	const contains = (o: Rect, i: Rect) => i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h;
-	if (contains(b, a) || contains(a, b)) {
-		const [inner, outer] = contains(b, a) ? [a, b] : [b, a];
+function measureLines(rect: Rect, otherRect: Rect): Measure[] {
+	const contains = (rect: Rect, otherRect: Rect) => otherRect.x >= rect.x && otherRect.y >= rect.y && otherRect.x + otherRect.w <= rect.x + rect.w && otherRect.y + otherRect.h <= rect.y + rect.h;
+	if (contains(otherRect, rect) || contains(rect, otherRect)) {
+		const [inner, outer] = contains(otherRect, rect) ? [rect, otherRect] : [otherRect, rect];
 		const cy = inner.y + inner.h / 2;
 		const cx = inner.x + inner.w / 2;
 		return [
@@ -74,35 +74,35 @@ function measureLines(a: Rect, b: Rect): Measure[] {
 			{ x1: inner.x + inner.w, y1: cy, x2: outer.x + outer.w, y2: cy, label: outer.x + outer.w - inner.x - inner.w },
 			{ x1: cx, y1: outer.y, x2: cx, y2: inner.y, label: inner.y - outer.y },
 			{ x1: cx, y1: inner.y + inner.h, x2: cx, y2: outer.y + outer.h, label: outer.y + outer.h - inner.y - inner.h },
-		].filter((l) => l.label > 0.5);
+		].filter((line) => line.label > 0.5);
 	}
 	const lines: Measure[] = [];
-	const top = Math.max(a.y, b.y);
-	const bottom = Math.min(a.y + a.h, b.y + b.h);
-	const cy = top < bottom ? (top + bottom) / 2 : a.y + a.h / 2;
-	if (a.x + a.w <= b.x) lines.push({ x1: a.x + a.w, y1: cy, x2: b.x, y2: cy, label: b.x - a.x - a.w });
-	else if (b.x + b.w <= a.x) lines.push({ x1: b.x + b.w, y1: cy, x2: a.x, y2: cy, label: a.x - b.x - b.w });
-	const left = Math.max(a.x, b.x);
-	const right = Math.min(a.x + a.w, b.x + b.w);
-	const cx = left < right ? (left + right) / 2 : a.x + a.w / 2;
-	if (a.y + a.h <= b.y) lines.push({ x1: cx, y1: a.y + a.h, x2: cx, y2: b.y, label: b.y - a.y - a.h });
-	else if (b.y + b.h <= a.y) lines.push({ x1: cx, y1: b.y + b.h, x2: cx, y2: a.y, label: a.y - b.y - b.h });
+	const top = Math.max(rect.y, otherRect.y);
+	const bottom = Math.min(rect.y + rect.h, otherRect.y + otherRect.h);
+	const cy = top < bottom ? (top + bottom) / 2 : rect.y + rect.h / 2;
+	if (rect.x + rect.w <= otherRect.x) lines.push({ x1: rect.x + rect.w, y1: cy, x2: otherRect.x, y2: cy, label: otherRect.x - rect.x - rect.w });
+	else if (otherRect.x + otherRect.w <= rect.x) lines.push({ x1: otherRect.x + otherRect.w, y1: cy, x2: rect.x, y2: cy, label: rect.x - otherRect.x - otherRect.w });
+	const left = Math.max(rect.x, otherRect.x);
+	const right = Math.min(rect.x + rect.w, otherRect.x + otherRect.w);
+	const cx = left < right ? (left + right) / 2 : rect.x + rect.w / 2;
+	if (rect.y + rect.h <= otherRect.y) lines.push({ x1: cx, y1: rect.y + rect.h, x2: cx, y2: otherRect.y, label: otherRect.y - rect.y - rect.h });
+	else if (otherRect.y + otherRect.h <= rect.y) lines.push({ x1: cx, y1: otherRect.y + otherRect.h, x2: cx, y2: rect.y, label: rect.y - otherRect.y - otherRect.h });
 	return lines;
 }
 
 export function Canvas() {
 	const page = useStore(currentPage);
-	const project = useStore((s) => s.project);
-	const cssVersion = useStore((s) => s.cssVersion);
-	const selection = useStore((s) => s.selection);
-	const selected = useStore((s) => s.selected);
-	const hover = useStore((s) => s.hover);
-	const view = useStore((s) => s.views[s.page]);
-	const layoutVersion = useStore((s) => s.layoutVersion);
-	const pageName = useStore((s) => s.page);
-	const tool = useStore((s) => s.tool);
-	const prefs = useStore((s) => s.prefs);
-	const editingText = useStore((s) => s.editingText);
+	const project = useStore((state) => state.project);
+	const cssVersion = useStore((state) => state.cssVersion);
+	const selection = useStore((state) => state.selection);
+	const selected = useStore((state) => state.selected);
+	const hover = useStore((state) => state.hover);
+	const view = useStore((state) => state.views[state.page]);
+	const layoutVersion = useStore((state) => state.layoutVersion);
+	const pageName = useStore((state) => state.page);
+	const tool = useStore((state) => state.tool);
+	const prefs = useStore((state) => state.prefs);
+	const editingText = useStore((state) => state.editingText);
 
 	const canvasRef = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ w: 0, h: 0 });
@@ -121,11 +121,11 @@ export function Canvas() {
 
 	const { items, sections } = useMemo(() => layoutPage(page, project, sizes), [page, project, sizes]);
 
-	const moved = (root: string) => (offset?.paths.some((p) => root === p || root.startsWith(`${p}.`)) ? offset : null);
+	const moved = (root: string) => (offset?.paths.some((path) => root === path || root.startsWith(`${path}.`)) ? offset : null);
 	setBoxes(
-		items.map((i) => {
-			const o = moved(i.root);
-			return { root: i.root, members: i.members, x: i.x + (o?.dx ?? 0), y: i.y + (o?.dy ?? 0), w: i.w, h: i.h };
+		items.map((item) => {
+			const moveOffset = moved(item.root);
+			return { root: item.root, members: item.members, x: item.x + (moveOffset?.dx ?? 0), y: item.y + (moveOffset?.dy ?? 0), w: item.w, h: item.h };
 		}),
 	);
 
@@ -145,20 +145,20 @@ export function Canvas() {
 		if (autoFit.current.has(pageName)) fitView();
 	}, [items.length > 0, pageName, size.w, size.h]);
 
-	const v = view ?? { x: 0, y: 0, zoom: 0.25 };
+	const currentView = view ?? { x: 0, y: 0, zoom: 0.25 };
 
 	const toWorld = useCallback(
 		(clientX: number, clientY: number) => {
-			const r = canvasRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
-			return { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom };
+			const canvasRect = canvasRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+			return { x: (clientX - canvasRect.left - currentView.x) / currentView.zoom, y: (clientY - canvasRect.top - currentView.y) / currentView.zoom };
 		},
-		[v.x, v.y, v.zoom],
+		[currentView.x, currentView.y, currentView.zoom],
 	);
 
 	const setView = (next: { x: number; y: number; zoom: number }) => {
-		const s = getState();
-		autoFit.current.delete(s.page);
-		setState({ views: { ...s.views, [s.page]: next } });
+		const state = getState();
+		autoFit.current.delete(state.page);
+		setState({ views: { ...state.views, [state.page]: next } });
 	};
 
 	// Wheel: pan; pinch or ⌘/Ctrl + wheel: zoom at the pointer; Shift + wheel: pan sideways.
@@ -167,15 +167,15 @@ export function Canvas() {
 		if (!el) return;
 		const onWheel = (event: WheelEvent) => {
 			event.preventDefault();
-			const s = getState();
-			const cur = s.views[s.page] ?? v;
+			const state = getState();
+			const cur = state.views[state.page] ?? currentView;
 			if (event.ctrlKey || event.metaKey) {
-				const r = el.getBoundingClientRect();
-				const px = event.clientX - r.left;
-				const py = event.clientY - r.top;
+				const rect = el.getBoundingClientRect();
+				const px = event.clientX - rect.left;
+				const py = event.clientY - rect.top;
 				const zoom = Math.min(64, Math.max(0.02, cur.zoom * Math.exp(-event.deltaY * 0.01)));
-				const k = zoom / cur.zoom;
-				setView({ zoom, x: px - (px - cur.x) * k, y: py - (py - cur.y) * k });
+				const scale = zoom / cur.zoom;
+				setView({ zoom, x: px - (px - cur.x) * scale, y: py - (py - cur.y) * scale });
 			} else if (event.shiftKey && event.deltaX === 0) {
 				setView({ ...cur, x: cur.x - event.deltaY });
 			} else {
@@ -187,16 +187,16 @@ export function Canvas() {
 	});
 
 	useEffect(() => {
-		const down = (e: KeyboardEvent) => {
-			if (e.code === "Space" && !isTyping()) {
+		const down = (event: KeyboardEvent) => {
+			if (event.code === "Space" && !isTyping()) {
 				setSpace(true);
-				e.preventDefault();
+				event.preventDefault();
 			}
-			if (e.key === "Alt") setAlt(true);
+			if (event.key === "Alt") setAlt(true);
 		};
-		const up = (e: KeyboardEvent) => {
-			if (e.code === "Space") setSpace(false);
-			if (e.key === "Alt") setAlt(false);
+		const up = (event: KeyboardEvent) => {
+			if (event.code === "Space") setSpace(false);
+			if (event.key === "Alt") setAlt(false);
 		};
 		const blur = () => {
 			setSpace(false);
@@ -212,7 +212,7 @@ export function Canvas() {
 		};
 	}, []);
 
-	const findItem = (path: Path): Item | undefined => items.find((i) => i.root === path);
+	const findItem = (path: Path): Item | undefined => items.find((item) => item.root === path);
 
 	// Start inline text editing for a layer that a tool just made.
 	useEffect(() => {
@@ -227,35 +227,35 @@ export function Canvas() {
 
 	// ── Snapping ────────────────────────────────────────────────
 	const snapTargets = (moving: Path[]): Rect[] => {
-		const related = (root: string) => moving.some((p) => root === p || root.startsWith(`${p}.`) || p.startsWith(`${root}.`));
-		return [...items.filter((i) => !related(i.root)), ...sections.filter((s) => !related(s.path))];
+		const related = (root: string) => moving.some((path) => root === path || root.startsWith(`${path}.`) || path.startsWith(`${root}.`));
+		return [...items.filter((item) => !related(item.root)), ...sections.filter((sectionBox) => !related(sectionBox.path))];
 	};
 
 	/** Snaps the given x and y lines of a rectangle to the edges and centers of the targets. */
 	const snapRect = (rect: Rect, targets: Rect[], lines: { x: number[]; y: number[] }): { dx: number; dy: number; guides: Guide[] } => {
 		if (!prefs.snap) return { dx: 0, dy: 0, guides: [] };
-		const limit = SNAP_PX / v.zoom;
+		const limit = SNAP_PX / currentView.zoom;
 		let bx = limit + 1;
 		let by = limit + 1;
-		for (const t of targets) {
-			for (const a of lines.x) for (const b of [t.x, t.x + t.w / 2, t.x + t.w]) if (Math.abs(b - a) < Math.abs(bx)) bx = b - a;
-			for (const a of lines.y) for (const b of [t.y, t.y + t.h / 2, t.y + t.h]) if (Math.abs(b - a) < Math.abs(by)) by = b - a;
+		for (const target of targets) {
+			for (const line of lines.x) for (const edge of [target.x, target.x + target.w / 2, target.x + target.w]) if (Math.abs(edge - line) < Math.abs(bx)) bx = edge - line;
+			for (const line of lines.y) for (const edge of [target.y, target.y + target.h / 2, target.y + target.h]) if (Math.abs(edge - line) < Math.abs(by)) by = edge - line;
 		}
 		const dx = Math.abs(bx) <= limit ? bx : 0;
 		const dy = Math.abs(by) <= limit ? by : 0;
 		const snapped = { x: rect.x + dx, y: rect.y + dy, w: rect.w, h: rect.h };
-		const xs = lines.x.map((a) => a + dx);
-		const ys = lines.y.map((a) => a + dy);
+		const xs = lines.x.map((line) => line + dx);
+		const ys = lines.y.map((line) => line + dy);
 		const out: Guide[] = [];
-		for (const t of targets) {
-			for (const c of [t.x, t.x + t.w / 2, t.x + t.w]) {
+		for (const target of targets) {
+			for (const edge of [target.x, target.x + target.w / 2, target.x + target.w]) {
 				if (dx !== 0 || Math.abs(bx) <= limit) {
-					if (xs.some((a) => Math.abs(a - c) < 0.5)) out.push({ axis: "x", at: c, from: Math.min(snapped.y, t.y), to: Math.max(snapped.y + snapped.h, t.y + t.h) });
+					if (xs.some((line) => Math.abs(line - edge) < 0.5)) out.push({ axis: "x", at: edge, from: Math.min(snapped.y, target.y), to: Math.max(snapped.y + snapped.h, target.y + target.h) });
 				}
 			}
-			for (const c of [t.y, t.y + t.h / 2, t.y + t.h]) {
+			for (const edge of [target.y, target.y + target.h / 2, target.y + target.h]) {
 				if (dy !== 0 || Math.abs(by) <= limit) {
-					if (ys.some((a) => Math.abs(a - c) < 0.5)) out.push({ axis: "y", at: c, from: Math.min(snapped.x, t.x), to: Math.max(snapped.x + snapped.w, t.x + t.w) });
+					if (ys.some((line) => Math.abs(line - edge) < 0.5)) out.push({ axis: "y", at: edge, from: Math.min(snapped.x, target.x), to: Math.max(snapped.x + snapped.w, target.x + target.w) });
 				}
 			}
 		}
@@ -263,15 +263,15 @@ export function Canvas() {
 	};
 
 	// ── Hit helpers ─────────────────────────────────────────────
-	const sectionAt = (wx: number, wy: number) => [...sections].reverse().find((s) => wx >= s.x && wy >= s.y && wx < s.x + s.w && wy < s.y + s.h);
+	const sectionAt = (wx: number, wy: number) => [...sections].reverse().find((sectionBox) => wx >= sectionBox.x && wy >= sectionBox.y && wx < sectionBox.x + sectionBox.w && wy < sectionBox.y + sectionBox.h);
 
 	/** The container under a point that takes new layers, with the index at its end. */
 	const containerAt = (wx: number, wy: number): { parent: Path; index: number } | null => {
 		const hit = hitNode(wx, wy);
 		if (!hit || findItem(hit.box.root)?.kind !== "frame") return null;
-		for (let p: Path | null = hit.path; p !== null; p = parentPath(p)) {
-			const node = pageNode(p, page);
-			if (node && canHaveChildren(node) && node.tag !== "Section") return { parent: p, index: indexAt(p, wx, wy).index };
+		for (let ancestor: Path | null = hit.path; ancestor !== null; ancestor = parentPath(ancestor)) {
+			const node = pageNode(ancestor, page);
+			if (node && canHaveChildren(node) && node.tag !== "Section") return { parent: ancestor, index: indexAt(ancestor, wx, wy).index };
 		}
 		return null;
 	};
@@ -283,8 +283,8 @@ export function Canvas() {
 		const win = parentEl?.ownerDocument.defaultView;
 		const style = parentEl && win ? win.getComputedStyle(parentEl) : null;
 		const row = style ? style.display.includes("flex") && style.flexDirection.startsWith("row") : false;
-		const rects = parentNode ? elements(parentNode.children).map((_, i) => worldRect(`${parent}.${i}`)) : [];
-		const index = rects.findIndex((r) => r !== null && (row ? wx < r.x + r.w / 2 : wy < r.y + r.h / 2));
+		const rects = parentNode ? elements(parentNode.children).map((_, index) => worldRect(`${parent}.${index}`)) : [];
+		const index = rects.findIndex((rect) => rect !== null && (row ? wx < rect.x + rect.w / 2 : wy < rect.y + rect.h / 2));
 		return { index: index === -1 ? rects.length : index, row, rects };
 	};
 
@@ -296,7 +296,7 @@ export function Canvas() {
 		const ref = rects[Math.min(index, rects.length - 1)];
 		if (!ref) return null;
 		const before = index < rects.length;
-		const thick = 2 / v.zoom;
+		const thick = 2 / currentView.zoom;
 		const line: Rect = row
 			? { x: before ? ref.x - thick / 2 : ref.x + ref.w - thick / 2, y: ref.y, w: thick, h: ref.h }
 			: { x: ref.x, y: before ? ref.y - thick / 2 : ref.y + ref.h - thick / 2, w: ref.w, h: thick };
@@ -308,7 +308,7 @@ export function Canvas() {
 			const node = pageNode(path, page);
 			return node && isPositioned(node) ? [{ path, node }] : [];
 		});
-		const rect = bounds(positioned.map(({ path }) => sections.find((section) => section.path === path) ?? worldRect(path)).filter((r): r is Rect => !!r));
+		const rect = bounds(positioned.map(({ path }) => sections.find((section) => section.path === path) ?? worldRect(path)).filter((rect): rect is Rect => !!rect));
 		if (!rect) return;
 		const starts = positioned.map(({ path, node }) => ({ path, ...nodePosition(path, node) }));
 		setDrag({ kind: "move", starts, rect, sx: event.clientX, sy: event.clientY, moved: false, duplicate: event.altKey });
@@ -335,17 +335,17 @@ export function Canvas() {
 		if (!target || target.closest(".inline-edit")) return;
 		canvasRef.current?.setPointerCapture(event.pointerId);
 		setState({ menu: null });
-		const w = toWorld(event.clientX, event.clientY);
+		const worldPoint = toWorld(event.clientX, event.clientY);
 		if (event.button === 1 || space || tool === "hand") {
-			setDrag({ kind: "pan", sx: event.clientX, sy: event.clientY, vx: v.x, vy: v.y });
+			setDrag({ kind: "pan", sx: event.clientX, sy: event.clientY, vx: currentView.x, vy: currentView.y });
 			return;
 		}
 		if (tool === "comment") {
-			startCommentAt(w, items);
+			startCommentAt(worldPoint, items);
 			return;
 		}
 		if (tool !== "move") {
-			setDrag({ kind: "create", wx: w.x, wy: w.y, sx: event.clientX, sy: event.clientY, moved: false });
+			setDrag({ kind: "create", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, moved: false });
 			return;
 		}
 		const handleName = target.closest("[data-handle]")?.getAttribute("data-handle");
@@ -364,16 +364,16 @@ export function Canvas() {
 			if (!event.shiftKey) startMove(event, paths);
 			return;
 		}
-		const hit = hitNode(w.x, w.y);
+		const hit = hitNode(worldPoint.x, worldPoint.y);
 		if (!hit) {
-			const section = sectionAt(w.x, w.y);
+			const section = sectionAt(worldPoint.x, worldPoint.y);
 			if (section) {
 				const paths = clickSelect(event, section.path);
 				if (!event.shiftKey) startMove(event, paths);
 				return;
 			}
 			if (!event.shiftKey) select(null);
-			setDrag({ kind: "marquee", wx: w.x, wy: w.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getState().selected : [] });
+			setDrag({ kind: "marquee", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getState().selected : [] });
 			return;
 		}
 		if (findItem(hit.box.root)?.kind === "board") {
@@ -388,10 +388,10 @@ export function Canvas() {
 	};
 
 	const onPointerMove = (event: React.PointerEvent) => {
-		const w = toWorld(event.clientX, event.clientY);
+		const worldPoint = toWorld(event.clientX, event.clientY);
 		if (!drag) {
 			if (editing) return;
-			const next = tool === "move" ? hoverPathAt(event, w.x, w.y) : null;
+			const next = tool === "move" ? hoverPathAt(event, worldPoint.x, worldPoint.y) : null;
 			if (next !== getState().hover) setState({ hover: next });
 			return;
 		}
@@ -399,73 +399,73 @@ export function Canvas() {
 		const dy = event.clientY - drag.sy;
 		const far = Math.abs(dx) > MIN_DRAG || Math.abs(dy) > MIN_DRAG;
 		if (drag.kind === "pan") {
-			setView({ zoom: v.zoom, x: drag.vx + dx, y: drag.vy + dy });
+			setView({ zoom: currentView.zoom, x: drag.vx + dx, y: drag.vy + dy });
 		} else if (drag.kind === "marquee") {
-			const rect = { x: Math.min(drag.wx, w.x), y: Math.min(drag.wy, w.y), w: Math.abs(w.x - drag.wx), h: Math.abs(w.y - drag.wy) };
+			const rect = { x: Math.min(drag.wx, worldPoint.x), y: Math.min(drag.wy, worldPoint.y), w: Math.abs(worldPoint.x - drag.wx), h: Math.abs(worldPoint.y - drag.wy) };
 			setMarquee(rect);
-			const hits = items.filter((i) => i.kind !== "board" && i.x < rect.x + rect.w && i.x + i.w > rect.x && i.y < rect.y + rect.h && i.y + i.h > rect.y).map((i) => i.root);
-			const next = [...drag.base, ...hits.filter((h) => !drag.base.includes(h))];
+			const hits = items.filter((item) => item.kind !== "board" && item.x < rect.x + rect.w && item.x + item.w > rect.x && item.y < rect.y + rect.h && item.y + item.h > rect.y).map((item) => item.root);
+			const next = [...drag.base, ...hits.filter((hitPath) => !drag.base.includes(hitPath))];
 			if (next.join() !== getState().selected.join()) selectMany(next);
 		} else if (drag.kind === "move") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
-			let mx = dx / v.zoom;
-			let my = dy / v.zoom;
+			let mx = dx / currentView.zoom;
+			let my = dy / currentView.zoom;
 			if (event.shiftKey) {
 				if (Math.abs(mx) > Math.abs(my)) my = 0;
 				else mx = 0;
 			}
-			const r = { ...drag.rect, x: drag.rect.x + mx, y: drag.rect.y + my };
+			const movedRect = { ...drag.rect, x: drag.rect.x + mx, y: drag.rect.y + my };
 			const snap = event.metaKey
 				? { dx: 0, dy: 0, guides: [] }
-				: snapRect(r, snapTargets(drag.starts.map((s) => s.path)), { x: event.shiftKey && mx === 0 ? [] : [r.x, r.x + r.w / 2, r.x + r.w], y: event.shiftKey && my === 0 ? [] : [r.y, r.y + r.h / 2, r.y + r.h] });
+				: snapRect(movedRect, snapTargets(drag.starts.map((start) => start.path)), { x: event.shiftKey && mx === 0 ? [] : [movedRect.x, movedRect.x + movedRect.w / 2, movedRect.x + movedRect.w], y: event.shiftKey && my === 0 ? [] : [movedRect.y, movedRect.y + movedRect.h / 2, movedRect.y + movedRect.h] });
 			setGuides(snap.guides);
-			setOffset({ paths: drag.starts.map((s) => s.path), dx: Math.round(mx + snap.dx), dy: Math.round(my + snap.dy) });
+			setOffset({ paths: drag.starts.map((start) => start.path), dx: Math.round(mx + snap.dx), dy: Math.round(my + snap.dy) });
 		} else if (drag.kind === "reorder") {
 			if (!far && !drag.active) return;
 			if (!drag.active) setDrag({ ...drag, active: true });
-			setDrop(dropTarget(drag.path, w.x, w.y));
+			setDrop(dropTarget(drag.path, worldPoint.x, worldPoint.y));
 		} else if (drag.kind === "resize") {
-			const r = { ...drag.rect };
-			const ddx = dx / v.zoom;
-			const ddy = dy / v.zoom;
-			if (drag.edge.includes("e")) r.w = drag.rect.w + ddx;
-			if (drag.edge.includes("s")) r.h = drag.rect.h + ddy;
+			const resizedRect = { ...drag.rect };
+			const ddx = dx / currentView.zoom;
+			const ddy = dy / currentView.zoom;
+			if (drag.edge.includes("e")) resizedRect.w = drag.rect.w + ddx;
+			if (drag.edge.includes("s")) resizedRect.h = drag.rect.h + ddy;
 			if (drag.edge.includes("w")) {
-				r.x = drag.rect.x + ddx;
-				r.w = drag.rect.w - ddx;
+				resizedRect.x = drag.rect.x + ddx;
+				resizedRect.w = drag.rect.w - ddx;
 			}
 			if (drag.edge.includes("n")) {
-				r.y = drag.rect.y + ddy;
-				r.h = drag.rect.h - ddy;
+				resizedRect.y = drag.rect.y + ddy;
+				resizedRect.h = drag.rect.h - ddy;
 			}
 			if (event.shiftKey && drag.edge.length === 2) {
 				const ratio = drag.rect.w / drag.rect.h;
-				if (r.w / r.h > ratio) r.w = r.h * ratio;
-				else r.h = r.w / ratio;
-				if (drag.edge.includes("w")) r.x = drag.rect.x + drag.rect.w - r.w;
-				if (drag.edge.includes("n")) r.y = drag.rect.y + drag.rect.h - r.h;
+				if (resizedRect.w / resizedRect.h > ratio) resizedRect.w = resizedRect.h * ratio;
+				else resizedRect.h = resizedRect.w / ratio;
+				if (drag.edge.includes("w")) resizedRect.x = drag.rect.x + drag.rect.w - resizedRect.w;
+				if (drag.edge.includes("n")) resizedRect.y = drag.rect.y + drag.rect.h - resizedRect.h;
 			}
-			const xs = drag.edge.includes("e") ? [r.x + r.w] : drag.edge.includes("w") ? [r.x] : [];
-			const ys = drag.edge.includes("s") ? [r.y + r.h] : drag.edge.includes("n") ? [r.y] : [];
-			const snap = drag.frame && !event.metaKey ? snapRect(r, snapTargets([drag.path]), { x: xs, y: ys }) : { dx: 0, dy: 0, guides: [] };
-			if (drag.edge.includes("e")) r.w += snap.dx;
+			const xs = drag.edge.includes("e") ? [resizedRect.x + resizedRect.w] : drag.edge.includes("w") ? [resizedRect.x] : [];
+			const ys = drag.edge.includes("s") ? [resizedRect.y + resizedRect.h] : drag.edge.includes("n") ? [resizedRect.y] : [];
+			const snap = drag.frame && !event.metaKey ? snapRect(resizedRect, snapTargets([drag.path]), { x: xs, y: ys }) : { dx: 0, dy: 0, guides: [] };
+			if (drag.edge.includes("e")) resizedRect.w += snap.dx;
 			if (drag.edge.includes("w")) {
-				r.x += snap.dx;
-				r.w -= snap.dx;
+				resizedRect.x += snap.dx;
+				resizedRect.w -= snap.dx;
 			}
-			if (drag.edge.includes("s")) r.h += snap.dy;
+			if (drag.edge.includes("s")) resizedRect.h += snap.dy;
 			if (drag.edge.includes("n")) {
-				r.y += snap.dy;
-				r.h -= snap.dy;
+				resizedRect.y += snap.dy;
+				resizedRect.h -= snap.dy;
 			}
 			setGuides(snap.guides);
-			setResize({ path: drag.path, rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) } });
+			setResize({ path: drag.path, rect: { x: Math.round(resizedRect.x), y: Math.round(resizedRect.y), w: Math.max(1, Math.round(resizedRect.w)), h: Math.max(1, Math.round(resizedRect.h)) } });
 		} else if (drag.kind === "create") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
-			let x2 = w.x;
-			let y2 = w.y;
+			let x2 = worldPoint.x;
+			let y2 = worldPoint.y;
 			if (event.shiftKey) {
 				const side = Math.max(Math.abs(x2 - drag.wx), Math.abs(y2 - drag.wy));
 				x2 = drag.wx + Math.sign(x2 - drag.wx || 1) * side;
@@ -484,14 +484,14 @@ export function Canvas() {
 		}
 	};
 
-	const finishCreate = (d: Extract<Drag, { kind: "create" }>) => {
-		const rect = d.moved && createRect && createRect.w > 2 && createRect.h > 2 ? createRect : null;
-		const container = containerAt(d.wx, d.wy);
+	const finishCreate = (createDrag: Extract<Drag, { kind: "create" }>) => {
+		const rect = createDrag.moved && createRect && createRect.w > 2 && createRect.h > 2 ? createRect : null;
+		const container = containerAt(createDrag.wx, createDrag.wy);
 		if (tool === "frame") {
 			if (container) insertMarkup(TEMPLATES.frame(rect?.w, rect?.h), container);
-			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(d.wx), y: Math.round(d.wy) });
+			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(createDrag.wx), y: Math.round(createDrag.wy) });
 		} else if (tool === "section") {
-			addSection({ x: rect?.x ?? d.wx, y: rect?.y ?? d.wy });
+			addSection({ x: rect?.x ?? createDrag.wx, y: rect?.y ?? createDrag.wy });
 		} else if (!container) {
 			toast(`Draw the ${tool === "text" ? "text" : "rectangle"} inside a frame`, "error");
 		} else if (tool === "rect") {
@@ -514,22 +514,22 @@ export function Canvas() {
 			} else {
 				edit((text) => {
 					let next = text;
-					for (const s of drag.starts) next = setAttributes(next, s.path, { x: s.x + dx, y: s.y + dy });
+					for (const start of drag.starts) next = setAttributes(next, start.path, { x: start.x + dx, y: start.y + dy });
 					return next;
 				});
 			}
 		} else if (drag?.kind === "reorder" && drag.active && drop) {
 			edit((text) => moveNode(text, drag.path, drop.parent, drop.index));
 		} else if (drag?.kind === "resize" && resize) {
-			const { w, h } = resize.rect;
+			const { w: resizedWidth, h: resizedHeight } = resize.rect;
 			if (drag.frame) {
-				edit((text) => setAttributes(text, drag.path, { w, h, x: drag.origin.x + resize.rect.x - drag.rect.x, y: drag.origin.y + resize.rect.y - drag.rect.y }));
+				edit((text) => setAttributes(text, drag.path, { w: resizedWidth, h: resizedHeight, x: drag.origin.x + resize.rect.x - drag.rect.x, y: drag.origin.y + resize.rect.y - drag.rect.y }));
 			} else {
 				const node = pageNode(drag.path, page);
 				if (node) {
 					let classes = nodeClasses(node);
-					if (/[ew]/.test(drag.edge)) classes = writeProperty(classes, "width", `w-[${w}px]`);
-					if (/[ns]/.test(drag.edge)) classes = writeProperty(classes, "height", `h-[${h}px]`);
+					if (/[ew]/.test(drag.edge)) classes = writeProperty(classes, "width", `w-[${resizedWidth}px]`);
+					if (/[ns]/.test(drag.edge)) classes = writeProperty(classes, "height", `h-[${resizedHeight}px]`);
 					edit((text) => setClasses(text, drag.path, classes));
 				}
 			}
@@ -553,8 +553,8 @@ export function Canvas() {
 			if (node && node.tag !== "Component") setEditing({ path: label, attribute: "name", value: stringAttribute(node, "name") ?? "" });
 			return;
 		}
-		const w = toWorld(event.clientX, event.clientY);
-		const hit = hitNode(w.x, w.y);
+		const worldPoint = toWorld(event.clientX, event.clientY);
+		const hit = hitNode(worldPoint.x, worldPoint.y);
 		if (!hit || findItem(hit.box.root)?.kind === "board") return;
 		const current = getState().selection;
 		const currentNode = pageNode(current, page);
@@ -567,14 +567,14 @@ export function Canvas() {
 		const deeper = deeperPath(hit.path, hit.box.root);
 		if (!deeper) return;
 		select(deeper);
-		const t = leafText(pageNode(deeper, page));
-		if (t !== undefined) setEditing({ path: deeper, attribute: "text", value: t });
+		const deeperText = leafText(pageNode(deeper, page));
+		if (deeperText !== undefined) setEditing({ path: deeper, attribute: "text", value: deeperText });
 	};
 
 	const onContextMenu = (event: React.MouseEvent) => {
 		event.preventDefault();
-		const w = toWorld(event.clientX, event.clientY);
-		const path = hoverPathAt(event, w.x, w.y);
+		const worldPoint = toWorld(event.clientX, event.clientY);
+		const path = hoverPathAt(event, worldPoint.x, worldPoint.y);
 		if (!path) select(null);
 		else if (!getState().selected.includes(path)) select(path);
 		setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
@@ -584,8 +584,8 @@ export function Canvas() {
 		const data = event.dataTransfer.getData("application/x-jd");
 		if (!data) return;
 		event.preventDefault();
-		const w = toWorld(event.clientX, event.clientY);
-		const container = containerAt(w.x, w.y);
+		const worldPoint = toWorld(event.clientX, event.clientY);
+		const container = containerAt(worldPoint.x, worldPoint.y);
 		if (!container) return toast("Drop it on a frame", "error");
 		const dropped: unknown = JSON.parse(data);
 		const kind = typeof dropped === "object" && dropped !== null ? Reflect.get(dropped, "kind") : undefined;
@@ -607,19 +607,19 @@ export function Canvas() {
 	};
 
 	// ── Overlay geometry, in screen pixels ───────────────────────
-	const toScreen = (r: Rect): Rect => ({ x: r.x * v.zoom + v.x, y: r.y * v.zoom + v.y, w: r.w * v.zoom, h: r.h * v.zoom });
+	const toScreen = (rect: Rect): Rect => ({ x: rect.x * currentView.zoom + currentView.x, y: rect.y * currentView.zoom + currentView.y, w: rect.w * currentView.zoom, h: rect.h * currentView.zoom });
 	const liveWorldRect = (path: Path | null): Rect | null => {
 		if (!path) return null;
 		if (resize && resize.path === path) return resize.rect;
-		const section = sections.find((s) => s.path === path);
+		const section = sections.find((sectionBox) => sectionBox.path === path);
 		if (section) {
-			const o = moved(path);
-			return { ...section, x: section.x + (o?.dx ?? 0), y: section.y + (o?.dy ?? 0) };
+			const moveOffset = moved(path);
+			return { ...section, x: section.x + (moveOffset?.dx ?? 0), y: section.y + (moveOffset?.dy ?? 0) };
 		}
 		return worldRect(path);
 	};
-	const selRects = selected.map((p) => ({ path: p, rect: liveWorldRect(p) })).filter((r): r is { path: Path; rect: Rect } => r.rect !== null);
-	const selBounds = bounds(selRects.map((r) => r.rect));
+	const selRects = selected.map((selectedPath) => ({ path: selectedPath, rect: liveWorldRect(selectedPath) })).filter((entry): entry is { path: Path; rect: Rect } => entry.rect !== null);
+	const selBounds = bounds(selRects.map((entry) => entry.rect));
 	const hoverRect = hover && !selected.includes(hover) ? liveWorldRect(hover) : null;
 	const hoverNode = pageNode(hover, page);
 	const selNode = pageNode(selection, page);
@@ -637,26 +637,26 @@ export function Canvas() {
 	}
 
 	const editRect = editing?.attribute === "text" ? worldRect(editing.path) : null;
-	const editLabel = editing?.attribute === "name" ? (findItem(editing.path) ?? sections.find((s) => s.path === editing.path)) : null;
+	const editLabel = editing?.attribute === "name" ? (findItem(editing.path) ?? sections.find((sectionBox) => sectionBox.path === editing.path)) : null;
 	const editLabelScreen = editLabel ? toScreen(editLabel) : null;
 
 	const dragging = !!drag && (drag.kind === "resize" || drag.kind === "create" || (drag.kind === "move" && drag.moved) || (drag.kind === "reorder" && drag.active));
 	let gridStep = 8;
-	while (gridStep * v.zoom < 10) gridStep *= 2;
-	const dot = gridStep * v.zoom;
+	while (gridStep * currentView.zoom < 10) gridStep *= 2;
+	const dot = gridStep * currentView.zoom;
 	const canvasStyle: React.CSSProperties =
 		prefs.dotGrid || dragging
 			? {
 					backgroundImage: "radial-gradient(circle, rgb(0 0 0 / 0.18) 1px, transparent 1.3px)",
 					backgroundSize: `${dot}px ${dot}px`,
-					backgroundPosition: `${v.x - dot / 2}px ${v.y - dot / 2}px`,
+					backgroundPosition: `${currentView.x - dot / 2}px ${currentView.y - dot / 2}px`,
 				}
 			: {};
 	const cursor = drag?.kind === "pan" ? "grabbing" : space || tool === "hand" ? "grab" : tool !== "move" ? "crosshair" : undefined;
 	const tint = (path: Path | null) => {
-		const n = pageNode(path, page);
-		if (!n) return "";
-		return n.tag === "Component" || (isComponentTag(n.tag) && !isPositioned(n) && n.tag !== "Icon") ? " comp" : "";
+		const node = pageNode(path, page);
+		if (!node) return "";
+		return node.tag === "Component" || (isComponentTag(node.tag) && !isPositioned(node) && node.tag !== "Icon") ? " comp" : "";
 	};
 
 	return (
@@ -670,26 +670,26 @@ export function Canvas() {
 			onPointerLeave={() => !drag && setState({ hover: null })}
 			onDoubleClick={onDoubleClick}
 			onContextMenu={onContextMenu}
-			onDragOver={(e) => {
-				if (e.dataTransfer.types.includes("application/x-jd")) e.preventDefault();
+			onDragOver={(event) => {
+				if (event.dataTransfer.types.includes("application/x-jd")) event.preventDefault();
 			}}
 			onDrop={onDrop}
 		>
-			<div className="world" style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.zoom})` }}>
-				{sections.map((s) => {
-					const o = moved(s.path);
+			<div className="world" style={{ transform: `translate(${currentView.x}px, ${currentView.y}px) scale(${currentView.zoom})` }}>
+				{sections.map((sectionBox) => {
+					const moveOffset = moved(sectionBox.path);
 					return (
 						<div
-							key={`s${s.path}`}
-							className={`section${selected.includes(s.path) ? " selected" : ""}${hover === s.path ? " hover" : ""}`}
-							style={{ left: s.x + (o?.dx ?? 0), top: s.y + (o?.dy ?? 0), width: s.w, height: s.h }}
+							key={`s${sectionBox.path}`}
+							className={`section${selected.includes(sectionBox.path) ? " selected" : ""}${hover === sectionBox.path ? " hover" : ""}`}
+							style={{ left: sectionBox.x + (moveOffset?.dx ?? 0), top: sectionBox.y + (moveOffset?.dy ?? 0), width: sectionBox.w, height: sectionBox.h }}
 						/>
 					);
 				})}
 				{items.map((item) => {
-					const o = moved(item.root);
+					const moveOffset = moved(item.root);
 					return (
-						<div key={`${pageName}:${item.root}`} className={`frame ${item.kind}`} style={{ left: item.x + (o?.dx ?? 0), top: item.y + (o?.dy ?? 0), width: item.w, height: item.h }}>
+						<div key={`${pageName}:${item.root}`} className={`frame ${item.kind}`} style={{ left: item.x + (moveOffset?.dx ?? 0), top: item.y + (moveOffset?.dy ?? 0), width: item.w, height: item.h }}>
 							<FrameView
 								root={item.root}
 								html={item.html}
@@ -698,10 +698,10 @@ export function Canvas() {
 								height={item.h}
 								onMeasure={
 									item.autoSize
-										? (w, h) => {
+										? (width, height) => {
 												const cur = sizes.get(item.root);
-												if (cur && cur.w === w && cur.h === h) return;
-												setSizes((m) => new Map(m).set(item.root, { w, h }));
+												if (cur && cur.w === width && cur.h === height) return;
+												setSizes((sizes) => new Map(sizes).set(item.root, { w: width, h: height }));
 											}
 										: undefined
 								}
@@ -711,63 +711,63 @@ export function Canvas() {
 				})}
 			</div>
 
-			{v.zoom >= 8 && prefs.pixelGrid && <div className="pixel-grid" style={{ backgroundSize: `${v.zoom}px ${v.zoom}px`, backgroundPosition: `${v.x}px ${v.y}px` }} />}
+			{currentView.zoom >= 8 && prefs.pixelGrid && <div className="pixel-grid" style={{ backgroundSize: `${currentView.zoom}px ${currentView.zoom}px`, backgroundPosition: `${currentView.x}px ${currentView.y}px` }} />}
 
 			{prefs.layoutGrids &&
 				items.map((item) => {
 					const node = item.kind === "frame" ? pageNode(item.root, page) : undefined;
 					const grid = parseGrid(node ? stringAttribute(node, "grid") : undefined);
 					if (!grid) return null;
-					const o = moved(item.root);
-					const r = toScreen({ x: item.x + (o?.dx ?? 0), y: item.y + (o?.dy ?? 0), w: item.w, h: item.h });
+					const moveOffset = moved(item.root);
+					const rect = toScreen({ x: item.x + (moveOffset?.dx ?? 0), y: item.y + (moveOffset?.dy ?? 0), w: item.w, h: item.h });
 					return (
-						<div key={`g${item.root}`} className="layout-grid" style={{ ...box(r), paddingLeft: grid.margin * v.zoom, paddingRight: grid.margin * v.zoom, gap: grid.gutter * v.zoom }}>
-							{Array.from({ length: grid.columns }, (_, i) => (
-								<span key={i} />
+						<div key={`g${item.root}`} className="layout-grid" style={{ ...box(rect), paddingLeft: grid.margin * currentView.zoom, paddingRight: grid.margin * currentView.zoom, gap: grid.gutter * currentView.zoom }}>
+							{Array.from({ length: grid.columns }, (_, index) => (
+								<span key={index} />
 							))}
 						</div>
 					);
 				})}
 
-			{sections.map((s) => {
-				const o = moved(s.path);
-				const r = toScreen({ x: s.x + (o?.dx ?? 0), y: s.y + (o?.dy ?? 0), w: s.w, h: s.h });
+			{sections.map((sectionBox) => {
+				const moveOffset = moved(sectionBox.path);
+				const rect = toScreen({ x: sectionBox.x + (moveOffset?.dx ?? 0), y: sectionBox.y + (moveOffset?.dy ?? 0), w: sectionBox.w, h: sectionBox.h });
 				return (
 					<div
-						key={`sl${s.path}`}
-						className={`section-label${selected.includes(s.path) ? " selected" : ""}${hover === s.path ? " hover" : ""}`}
-						data-label={s.path}
-						style={{ left: r.x, top: r.y - 26, maxWidth: Math.max(40, r.w) }}
+						key={`sl${sectionBox.path}`}
+						className={`section-label${selected.includes(sectionBox.path) ? " selected" : ""}${hover === sectionBox.path ? " hover" : ""}`}
+						data-label={sectionBox.path}
+						style={{ left: rect.x, top: rect.y - 26, maxWidth: Math.max(40, rect.w) }}
 					>
-						{s.name}
+						{sectionBox.name}
 					</div>
 				);
 			})}
 			{items.map((item) => {
-				const o = moved(item.root);
-				const r = toScreen({ x: item.x + (o?.dx ?? 0), y: item.y + (o?.dy ?? 0), w: item.w, h: item.h });
-				if (r.w < 24) return null;
+				const moveOffset = moved(item.root);
+				const rect = toScreen({ x: item.x + (moveOffset?.dx ?? 0), y: item.y + (moveOffset?.dy ?? 0), w: item.w, h: item.h });
+				if (rect.w < 24) return null;
 				return (
 					<div
 						key={`fl${item.root}`}
 						className={`frame-label ${item.kind}${selected.includes(item.root) ? " selected" : ""}${hover === item.root ? " hover" : ""}`}
 						data-label={item.kind === "board" ? undefined : item.root}
-						style={{ left: r.x, top: r.y - 20, maxWidth: r.w }}
+						style={{ left: rect.x, top: rect.y - 20, maxWidth: rect.w }}
 					>
 						<span className="frame-name">{item.kind === "component" ? `❖ ${item.label}` : item.label}</span>
-						{r.w > 160 && item.sub && <span className="frame-sub">{item.sub}</span>}
+						{rect.w > 160 && item.sub && <span className="frame-sub">{item.sub}</span>}
 					</div>
 				);
 			})}
 
 			{hoverRect && !drag && <div className={`outline hover${tint(hover)}${hoverNode?.tag === "Section" ? " section" : ""}`} style={box(toScreen(hoverRect))} />}
-			{selected.length > 1 && selRects.map((s) => <div key={`o${s.path}`} className={`outline selected thin${tint(s.path)}`} style={box(toScreen(s.rect))} />)}
+			{selected.length > 1 && selRects.map((entry) => <div key={`o${entry.path}`} className={`outline selected thin${tint(entry.path)}`} style={box(toScreen(entry.rect))} />)}
 			{selBounds && !editing && (
 				<div className={`outline selected${single ? tint(selection) : ""}`} style={box(toScreen(selBounds))}>
 					<div className="size-tag">
 						{Math.round(selBounds.w)} × {Math.round(selBounds.h)}
 					</div>
-					{canResize && EDGES.map((e) => <div key={e} className={`handle ${e}${e.length === 2 ? " corner" : ""}`} data-handle={e} />)}
+					{canResize && EDGES.map((edge) => <div key={edge} className={`handle ${edge}${edge.length === 2 ? " corner" : ""}`} data-handle={edge} />)}
 				</div>
 			)}
 			{marquee && <div className="marquee" style={box(toScreen(marquee))} />}
@@ -778,15 +778,15 @@ export function Canvas() {
 					</div>
 				</div>
 			)}
-			{guides.map((g, i) => {
-				const a = g.axis === "x" ? toScreen({ x: g.at, y: g.from, w: 0, h: g.to - g.from }) : toScreen({ x: g.from, y: g.at, w: g.to - g.from, h: 0 });
-				return <div key={i} className={`guide ${g.axis}`} style={{ left: a.x, top: a.y, width: Math.max(1, a.w), height: Math.max(1, a.h) }} />;
+			{guides.map((snapGuide, index) => {
+				const rect = snapGuide.axis === "x" ? toScreen({ x: snapGuide.at, y: snapGuide.from, w: 0, h: snapGuide.to - snapGuide.from }) : toScreen({ x: snapGuide.from, y: snapGuide.at, w: snapGuide.to - snapGuide.from, h: 0 });
+				return <div key={index} className={`guide ${snapGuide.axis}`} style={{ left: rect.x, top: rect.y, width: Math.max(1, rect.w), height: Math.max(1, rect.h) }} />;
 			})}
-			{measures.map((m, i) => {
-				const a = toScreen({ x: m.x1, y: m.y1, w: m.x2 - m.x1, h: m.y2 - m.y1 });
+			{measures.map((distance, index) => {
+				const rect = toScreen({ x: distance.x1, y: distance.y1, w: distance.x2 - distance.x1, h: distance.y2 - distance.y1 });
 				return (
-					<div key={i} className={`measure ${m.x1 === m.x2 ? "v" : "h"}`} style={{ left: a.x, top: a.y, width: Math.max(1, a.w), height: Math.max(1, a.h) }}>
-						<span>{Math.round(m.label)}</span>
+					<div key={index} className={`measure ${distance.x1 === distance.x2 ? "v" : "h"}`} style={{ left: rect.x, top: rect.y, width: Math.max(1, rect.w), height: Math.max(1, rect.h) }}>
+						<span>{Math.round(distance.label)}</span>
 					</div>
 				);
 			})}
@@ -796,33 +796,33 @@ export function Canvas() {
 				<input
 					className="inline-edit"
 					autoFocus
-					onFocus={(e) => e.currentTarget.select()}
+					onFocus={(event) => event.currentTarget.select()}
 					value={editing.value}
 					style={box(
 						editRect
 							? toScreen(editRect)
 							: {
 									x: editLabelScreen?.x ?? 0,
-									y: (editLabelScreen?.y ?? 0) - (sections.some((s) => s.path === editing.path) ? 26 : 22),
+									y: (editLabelScreen?.y ?? 0) - (sections.some((sectionBox) => sectionBox.path === editing.path) ? 26 : 22),
 									w: Math.max(200, Math.min(editLabelScreen?.w ?? 0, 400)),
 									h: 22,
 								},
 					)}
-					onChange={(e) => setEditing({ ...editing, value: e.target.value })}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") commitEditing();
-						if (e.key === "Escape") {
+					onChange={(event) => setEditing({ ...editing, value: event.target.value })}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") commitEditing();
+						if (event.key === "Escape") {
 							if (editing.fresh && !editing.value.trim()) undo();
 							setEditing(null);
 						}
-						e.stopPropagation();
+						event.stopPropagation();
 					}}
 					onBlur={commitEditing}
-					onPointerDown={(e) => e.stopPropagation()}
+					onPointerDown={(event) => event.stopPropagation()}
 				/>
 			)}
 			<CommentLayer items={items} toScreen={toScreen} size={size} />
-			{prefs.rulers && <Rulers view={v} width={size.w} height={size.h} selection={selBounds} />}
+			{prefs.rulers && <Rulers view={currentView} width={size.w} height={size.h} selection={selBounds} />}
 			{items.length === 0 && page && !page.error && (
 				<div className="canvas-empty">
 					<p>This page is empty.</p>
@@ -833,6 +833,6 @@ export function Canvas() {
 	);
 }
 
-function box(r: Rect): React.CSSProperties {
-	return { left: r.x, top: r.y, width: r.w, height: r.h };
+function box(rect: Rect): React.CSSProperties {
+	return { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
 }

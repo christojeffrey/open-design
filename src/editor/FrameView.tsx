@@ -10,7 +10,7 @@ type Props = {
 	/** The root path of this box, to find its iframe from the overlay. */
 	root?: string;
 	/** Called with the size of the content, for boxes that size to their content. */
-	onMeasure?: (w: number, h: number) => void;
+	onMeasure?: (width: number, height: number) => void;
 	/** Called on a click in the frame, in play mode. */
 	onClick?: (event: MouseEvent, designTree: Document) => void;
 	/** Called after each render of the body. */

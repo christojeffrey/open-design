@@ -48,8 +48,8 @@ export class ParseError extends Error {
 
 function lineAt(source: string, offset: number): number {
 	let line = 1;
-	for (let i = 0; i < offset && i < source.length; i++) {
-		if (source.charCodeAt(i) === 10) line++;
+	for (let index = 0; index < offset && index < source.length; index++) {
+		if (source.charCodeAt(index) === 10) line++;
 	}
 	return line;
 }
@@ -143,7 +143,7 @@ export function parse(source: string): DesignTree {
 				skipSpace();
 				value = readAttributeValue();
 			}
-			if (attributes.some((a) => a.name === name)) fail(`attribute ${name} is set twice`, attributeStart);
+			if (attributes.some((attribute) => attribute.name === name)) fail(`attribute ${name} is set twice`, attributeStart);
 			attributes.push({ name, value, start: attributeStart, end: pos });
 		}
 		const openTagClose = pos;
@@ -208,11 +208,11 @@ export function parse(source: string): DesignTree {
 // ── Helpers on the tree ─────────────────────────────────────────
 
 export function elements(nodes: Node[]): ElementNode[] {
-	return nodes.filter((n): n is ElementNode => n.type === "element");
+	return nodes.filter((child): child is ElementNode => child.type === "element");
 }
 
 export function attributeValue(node: ElementNode, name: string): AttributeValue | undefined {
-	return node.attributes.find((a) => a.name === name)?.value;
+	return node.attributes.find((attribute) => attribute.name === name)?.value;
 }
 
 export function stringAttribute(node: ElementNode, name: string): string | undefined {

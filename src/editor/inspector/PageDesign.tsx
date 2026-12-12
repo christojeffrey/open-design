@@ -8,8 +8,8 @@ import { Icon, IconButton, PanelSection, Swatch, plural } from "../ui";
 
 export function PageDesign() {
 	const page = useStore(currentPage);
-	const prefs = useStore((s) => s.prefs);
-	const system = useStore((s) => s.project.system);
+	const prefs = useStore((state) => state.prefs);
+	const system = useStore((state) => state.project.system);
 	const palette = usePalette();
 	if (!page) return null;
 	if (page.name === SYSTEM_PAGE) {
@@ -28,11 +28,11 @@ export function PageDesign() {
 					</button>
 				</PanelSection>
 				<PanelSection title="Collections" id="collections">
-					{system.collections.map((c) => (
-						<button key={c.path} type="button" className="list-btn" onClick={() => select(c.path)}>
+					{system.collections.map((collection) => (
+						<button key={collection.path} type="button" className="list-btn" onClick={() => select(collection.path)}>
 							<Icon name="Layers" size={12} />
-							{c.name}
-							<span className="muted">{plural(c.variables.length, "variable")}</span>
+							{collection.name}
+							<span className="muted">{plural(collection.variables.length, "variable")}</span>
 						</button>
 					))}
 				</PanelSection>
@@ -41,7 +41,7 @@ export function PageDesign() {
 	}
 	const check = (key: keyof typeof prefs, label: string) => (
 		<label className="check">
-			<input type="checkbox" checked={Boolean(prefs[key])} onChange={(e) => setPrefs({ [key]: e.target.checked })} />
+			<input type="checkbox" checked={Boolean(prefs[key])} onChange={(event) => setPrefs({ [key]: event.target.checked })} />
 			{label}
 		</label>
 	);
@@ -62,12 +62,12 @@ export function PageDesign() {
 			</PanelSection>
 			<PanelSection title="Add frame" id="addframe">
 				<div className="preset-list">
-					{FRAME_PRESETS.map((p) => (
-						<button key={p.id} type="button" className="list-btn" onClick={() => addFrame(p)}>
-							<Icon name={p.w < 600 ? "Smartphone" : p.w < 1000 ? "Tablet" : "Monitor"} size={12} />
-							{p.label}
+					{FRAME_PRESETS.map((preset) => (
+						<button key={preset.id} type="button" className="list-btn" onClick={() => addFrame(preset)}>
+							<Icon name={preset.w < 600 ? "Smartphone" : preset.w < 1000 ? "Tablet" : "Monitor"} size={12} />
+							{preset.label}
 							<span className="muted">
-								{p.w} × {p.h}
+								{preset.w} × {preset.h}
 							</span>
 						</button>
 					))}
@@ -82,9 +82,9 @@ export function PageDesign() {
 			</PanelSection>
 			<PanelSection title="Colors" id="colors" actions={<IconButton icon="Settings2" title="Open the system page" onClick={openSystem} />}>
 				<div className="swatch-grid">
-					{palette.map((t) => (
-						<span key={t.name} title={`${t.name}: ${t.value}`}>
-							<Swatch color={t.value} size={18} />
+					{palette.map((token) => (
+						<span key={token.name} title={`${token.name}: ${token.value}`}>
+							<Swatch color={token.value} size={18} />
 						</span>
 					))}
 				</div>

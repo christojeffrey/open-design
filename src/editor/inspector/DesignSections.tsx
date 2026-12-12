@@ -44,14 +44,14 @@ function SizeField({ axis, classes, paths }: { axis: "width" | "height"; classes
 			<NumberInput
 				label={letter}
 				value={size.mode === "fixed" ? size.px : null}
-				placeholder={SIZE_MODES.find((m) => m.mode === size.mode)?.label}
+				placeholder={SIZE_MODES.find((sizeMode) => sizeMode.mode === size.mode)?.label}
 				min={0}
 				onCommit={(px) => setProperty(paths, axis, sizeClass(axis, "fixed", px))}
 			/>
-			<select className="input select compact" aria-label={`${letter} mode`} value={size.mode} onChange={(e) => setMode(SIZE_MODES.find((m) => m.mode === e.target.value)?.mode ?? "auto")}>
-				{SIZE_MODES.map((m) => (
-					<option key={m.mode} value={m.mode}>
-						{m.label}
+			<select className="input select compact" aria-label={`${letter} mode`} value={size.mode} onChange={(event) => setMode(SIZE_MODES.find((sizeMode) => sizeMode.mode === event.target.value)?.mode ?? "auto")}>
+				{SIZE_MODES.map((sizeMode) => (
+					<option key={sizeMode.mode} value={sizeMode.mode}>
+						{sizeMode.label}
 					</option>
 				))}
 			</select>
@@ -80,11 +80,11 @@ function layoutKind(classes: string[]): LayoutKind {
 }
 
 function setLayoutKind(paths: Path[], kind: LayoutKind): void {
-	editClasses(paths, (c) => {
-		if (kind === "block") return LAYOUT_PROPERTIES.reduce((acc, id) => writeProperty(acc, id, null), c);
-		if (kind === "grid") return writeProperty(writeProperty(writeProperty(writeProperty(c, "display", "grid"), "direction", null), "wrap", null), "gridCols", readProperty(c, "gridCols") ?? "grid-cols-2");
-		const display = readProperty(c, "display") === "inline-flex" ? "inline-flex" : "flex";
-		return writeProperty(writeProperty(writeProperty(c, "display", display), "direction", kind === "col" ? "flex-col" : null), "gridCols", null);
+	editClasses(paths, (layerClasses) => {
+		if (kind === "block") return LAYOUT_PROPERTIES.reduce((acc, id) => writeProperty(acc, id, null), layerClasses);
+		if (kind === "grid") return writeProperty(writeProperty(writeProperty(writeProperty(layerClasses, "display", "grid"), "direction", null), "wrap", null), "gridCols", readProperty(layerClasses, "gridCols") ?? "grid-cols-2");
+		const display = readProperty(layerClasses, "display") === "inline-flex" ? "inline-flex" : "flex";
+		return writeProperty(writeProperty(writeProperty(layerClasses, "display", display), "direction", kind === "col" ? "flex-col" : null), "gridCols", null);
 	});
 }
 
@@ -106,8 +106,8 @@ function AlignGrid({ classes, paths, column }: { classes: string[]; paths: Path[
 	const main = between ? null : (parseAlignment(justify) ?? "start");
 	const cross = parseAlignment(readProperty(classes, "align"));
 	const pick = (mainAt: Alignment, crossAt: Alignment) =>
-		editClasses(paths, (c) => {
-			const aligned = writeProperty(c, "align", `items-${crossAt}`);
+		editClasses(paths, (layerClasses) => {
+			const aligned = writeProperty(layerClasses, "align", `items-${crossAt}`);
 			return between ? aligned : writeProperty(aligned, "justify", mainAt === "start" ? null : `justify-${mainAt}`);
 		});
 	const cells = ALIGNMENTS.flatMap((rowAt) => ALIGNMENTS.map((colAt) => ({ mainAt: column ? rowAt : colAt, crossAt: column ? colAt : rowAt })));
@@ -168,7 +168,7 @@ function LayoutSection({ classes, paths }: { classes: string[]; paths: Path[] })
 			)}
 			{kind === "grid" && (
 				<Row className="two">
-					<NumberInput label={<Icon name="Columns3" size={12} />} title={readProperty(classes, "gridCols") ?? "grid-cols-none"} value={gridCols} min={1} onCommit={(n) => setProperty(paths, "gridCols", `grid-cols-${n}`)} />
+					<NumberInput label={<Icon name="Columns3" size={12} />} title={readProperty(classes, "gridCols") ?? "grid-cols-none"} value={gridCols} min={1} onCommit={(columns) => setProperty(paths, "gridCols", `grid-cols-${columns}`)} />
 					<SpacingField id="gap" prefix="gap" icon="Grid3x3" classes={classes} paths={paths} />
 				</Row>
 			)}
@@ -198,8 +198,8 @@ function PaddingSection({ classes, paths }: { classes: string[]; paths: Path[] }
 	const x = spacingPx(readProperty(classes, "paddingX")) ?? all ?? 0;
 	const y = spacingPx(readProperty(classes, "paddingY")) ?? all ?? 0;
 	const setPadding = (nextX: number, nextY: number) =>
-		editClasses(paths, (c) => {
-			const cleared = writeProperty(writeProperty(writeProperty(c, "padding", null), "paddingX", null), "paddingY", null);
+		editClasses(paths, (layerClasses) => {
+			const cleared = writeProperty(writeProperty(writeProperty(layerClasses, "padding", null), "paddingX", null), "paddingY", null);
 			if (nextX === nextY) return writeProperty(cleared, "padding", nextX ? spacingClass("p", nextX) : null);
 			return writeProperty(writeProperty(cleared, "paddingX", nextX ? spacingClass("px", nextX) : null), "paddingY", nextY ? spacingClass("py", nextY) : null);
 		});
@@ -207,8 +207,8 @@ function PaddingSection({ classes, paths }: { classes: string[]; paths: Path[] }
 	return (
 		<PanelSection title="Padding" id="padding">
 			<Row className="two">
-				<NumberInput label={<Icon name="ChevronsLeftRight" size={12} />} title={`Left and right: ${title("paddingX")}`} value={x} min={0} onCommit={(n) => setPadding(n, y)} />
-				<NumberInput label={<Icon name="ChevronsUpDown" size={12} />} title={`Top and bottom: ${title("paddingY")}`} value={y} min={0} onCommit={(n) => setPadding(x, n)} />
+				<NumberInput label={<Icon name="ChevronsLeftRight" size={12} />} title={`Left and right: ${title("paddingX")}`} value={x} min={0} onCommit={(value) => setPadding(value, y)} />
+				<NumberInput label={<Icon name="ChevronsUpDown" size={12} />} title={`Top and bottom: ${title("paddingY")}`} value={y} min={0} onCommit={(value) => setPadding(x, value)} />
 			</Row>
 		</PanelSection>
 	);
@@ -222,7 +222,7 @@ export function TypographySection({ classes, paths, palette, styles }: { classes
 	return (
 		<PanelSection title="Typography" id="text">
 			{styles.length > 0 && (
-				<ChoiceField id="textStyle" icon="Type" title="Text style" classes={classes} paths={paths} choices={[{ value: "", label: "No text style" }, ...styles.map((s) => ({ value: `type-${s}`, label: s }))]} />
+				<ChoiceField id="textStyle" icon="Type" title="Text style" classes={classes} paths={paths} choices={[{ value: "", label: "No text style" }, ...styles.map((style) => ({ value: `type-${style}`, label: style }))]} />
 			)}
 			<Row className="two">
 				<ChoiceField
@@ -231,9 +231,9 @@ export function TypographySection({ classes, paths, palette, styles }: { classes
 					title="Font size"
 					classes={classes}
 					paths={paths}
-					choices={[{ value: "", label: "Inherit" }, ...FONT_SIZES.map((s) => ({ value: `text-${s}`, label: `${FONT_SIZE_PX[s]} · ${s}` }))]}
+					choices={[{ value: "", label: "Inherit" }, ...FONT_SIZES.map((fontSize) => ({ value: `text-${fontSize}`, label: `${FONT_SIZE_PX[fontSize]} · ${fontSize}` }))]}
 				/>
-				<ChoiceField id="fontWeight" icon="Bold" title="Font weight" classes={classes} paths={paths} choices={[{ value: "", label: "Inherit" }, ...FONT_WEIGHTS.map((w) => ({ value: `font-${w}`, label: capitalized(w) }))]} />
+				<ChoiceField id="fontWeight" icon="Bold" title="Font weight" classes={classes} paths={paths} choices={[{ value: "", label: "Inherit" }, ...FONT_WEIGHTS.map((fontWeight) => ({ value: `font-${fontWeight}`, label: capitalized(fontWeight) }))]} />
 			</Row>
 			<Row className="two">
 				<ChoiceField
@@ -242,9 +242,9 @@ export function TypographySection({ classes, paths, palette, styles }: { classes
 					title="Line height"
 					classes={classes}
 					paths={paths}
-					choices={[{ value: "", label: "Inherit" }, ...LEADINGS.map((l) => ({ value: `leading-${l}`, label: `${LEADING_VALUES[l]} · ${l}` }))]}
+					choices={[{ value: "", label: "Inherit" }, ...LEADINGS.map((leadingName) => ({ value: `leading-${leadingName}`, label: `${LEADING_VALUES[leadingName]} · ${leadingName}` }))]}
 				/>
-				<ChoiceField id="tracking" icon="UnfoldHorizontal" title="Letter spacing" classes={classes} paths={paths} choices={[{ value: "", label: "Inherit" }, ...TRACKINGS.map((t) => ({ value: `tracking-${t}`, label: capitalized(t) }))]} />
+				<ChoiceField id="tracking" icon="UnfoldHorizontal" title="Letter spacing" classes={classes} paths={paths} choices={[{ value: "", label: "Inherit" }, ...TRACKINGS.map((trackingName) => ({ value: `tracking-${trackingName}`, label: capitalized(trackingName) }))]} />
 			</Row>
 			<Row>
 				<Segmented
@@ -292,7 +292,7 @@ const BORDER_SIDES: Choice[] = [
 function BorderSection({ classes, paths, palette }: { classes: string[]; paths: Path[]; palette: ColorToken[] }) {
 	const width = readProperty(classes, "borderWidth");
 	const pickSides = (value: string) =>
-		editClasses(paths, (c) => (value ? writeProperty(readProperty(c, "borderColor") ? c : writeProperty(c, "borderColor", "border-border"), "borderWidth", value) : writeProperty(writeProperty(c, "borderWidth", null), "borderColor", null)));
+		editClasses(paths, (layerClasses) => (value ? writeProperty(readProperty(layerClasses, "borderColor") ? layerClasses : writeProperty(layerClasses, "borderColor", "border-border"), "borderWidth", value) : writeProperty(writeProperty(layerClasses, "borderWidth", null), "borderColor", null)));
 	return (
 		<PanelSection title="Border" id="border">
 			<Row className="two">
@@ -311,7 +311,7 @@ function BorderSection({ classes, paths, palette }: { classes: string[]; paths: 
 					title="Corner radius"
 					classes={classes}
 					paths={paths}
-					choices={[{ value: "", label: "Square" }, { value: "rounded", label: "Rounded" }, ...RADII.filter((r) => r !== "none").map((r) => ({ value: `rounded-${r}`, label: r === "full" ? "Full" : r }))]}
+					choices={[{ value: "", label: "Square" }, { value: "rounded", label: "Rounded" }, ...RADII.filter((radius) => radius !== "none").map((radius) => ({ value: `rounded-${radius}`, label: radius === "full" ? "Full" : radius }))]}
 				/>
 			</Row>
 			{width && <ColorField classes={classes} prefix="border" id="borderColor" paths={paths} palette={palette} />}
@@ -330,9 +330,9 @@ function EffectsSection({ classes, paths }: { classes: string[]; paths: Path[] }
 					value={opacity}
 					min={0}
 					suffix="%"
-					onCommit={(n) => setProperty(paths, "opacity", n >= 100 ? null : `opacity-${Math.round(n)}`)}
+					onCommit={(value) => setProperty(paths, "opacity", value >= 100 ? null : `opacity-${Math.round(value)}`)}
 				/>
-				<ChoiceField id="shadow" icon="Layers" title="Shadow" classes={classes} paths={paths} choices={[{ value: "", label: "No shadow" }, { value: "shadow", label: "Shadow" }, ...SHADOWS.map((s) => ({ value: `shadow-${s}`, label: `Shadow ${s}` }))]} />
+				<ChoiceField id="shadow" icon="Layers" title="Shadow" classes={classes} paths={paths} choices={[{ value: "", label: "No shadow" }, { value: "shadow", label: "Shadow" }, ...SHADOWS.map((shadowName) => ({ value: `shadow-${shadowName}`, label: `Shadow ${shadowName}` }))]} />
 			</Row>
 			<Row className="two">
 				<ChoiceField
@@ -360,10 +360,10 @@ export function ClassList({ path, classes, shown, title, id }: { path: Path; cla
 	return (
 		<PanelSection title={`${title}${shown.length ? ` · ${shown.length}` : ""}`} id={id}>
 			<div className="chips">
-				{shown.map((c, i) => (
-					<span key={`${c}${i}`} className="chip">
-						{c}
-						<button type="button" title={`Remove ${c}`} aria-label={`Remove ${c}`} onClick={() => commit(classes.filter((other) => other !== c))}>
+				{shown.map((chipClass, index) => (
+					<span key={`${chipClass}${index}`} className="chip">
+						{chipClass}
+						<button type="button" title={`Remove ${chipClass}`} aria-label={`Remove ${chipClass}`} onClick={() => commit(classes.filter((other) => other !== chipClass))}>
 							<Icon name="X" size={10} />
 						</button>
 					</span>
@@ -373,10 +373,10 @@ export function ClassList({ path, classes, shown, title, id }: { path: Path; cla
 					placeholder="Add class…"
 					aria-label="Add a class"
 					value={adding}
-					onChange={(e) => setAdding(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && adding.trim()) {
-							commit([...classes, ...adding.trim().split(/\s+/).filter((c) => !classes.includes(c))]);
+					onChange={(event) => setAdding(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.key === "Enter" && adding.trim()) {
+							commit([...classes, ...adding.trim().split(/\s+/).filter((className) => !classes.includes(className))]);
 							setAdding("");
 						}
 					}}
@@ -397,14 +397,14 @@ const ATTRIBUTES_WITH_OWN_CONTROL = new Set([...LAYER_ATTRIBUTES, "id", "x", "y"
 
 export function Attributes({ path, node, skip }: { path: Path; node: ElementNode; skip: Set<string> }) {
 	const [name, setName] = useState("");
-	const attributes = node.attributes.filter((a) => !skip.has(a.name) && !ATTRIBUTES_WITH_OWN_CONTROL.has(a.name));
+	const attributes = node.attributes.filter((attribute) => !skip.has(attribute.name) && !ATTRIBUTES_WITH_OWN_CONTROL.has(attribute.name));
 	return (
 		<PanelSection title="Attributes" id="attrs" defaultOpen={false}>
-			{attributes.map((a) => (
-				<Row key={a.name} className="attribute-row">
-					<span className="attribute-name mono">{a.name}</span>
-					<TextInput label={a.name} value={a.value === true ? "" : String(a.value)} onCommit={(v) => setOrRemove(path, a.name, v === "" ? true : v)} />
-					<IconButton icon="X" title={`Remove ${a.name}`} onClick={() => setOrRemove(path, a.name, null)} />
+			{attributes.map((nodeAttribute) => (
+				<Row key={nodeAttribute.name} className="attribute-row">
+					<span className="attribute-name mono">{nodeAttribute.name}</span>
+					<TextInput label={nodeAttribute.name} value={nodeAttribute.value === true ? "" : String(nodeAttribute.value)} onCommit={(value) => setOrRemove(path, nodeAttribute.name, value === "" ? true : value)} />
+					<IconButton icon="X" title={`Remove ${nodeAttribute.name}`} onClick={() => setOrRemove(path, nodeAttribute.name, null)} />
 				</Row>
 			))}
 			<input
@@ -412,9 +412,9 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 				placeholder="Add attribute name…"
 				aria-label="Add an attribute"
 				value={name}
-				onChange={(e) => setName(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name)) {
+				onChange={(event) => setName(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name)) {
 						edit((text) => setAttribute(text, path, name, ""));
 						setName("");
 					}
@@ -426,8 +426,8 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 
 export function DesignSections({ paths, node, frame }: { paths: Path[]; node: ElementNode; frame?: boolean }) {
 	const palette = usePalette();
-	const textStyles = useStore((s) => s.project.system.textStyles);
-	const styles = useMemo(() => textStyles.map((t) => t.name), [textStyles]);
+	const textStyles = useStore((state) => state.project.system.textStyles);
+	const styles = useMemo(() => textStyles.map((textStyle) => textStyle.name), [textStyles]);
 	const classes = nodeClasses(node);
 	return (
 		<>

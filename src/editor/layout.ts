@@ -37,7 +37,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 		autoSize: false,
 	}));
 
-	const right = items.reduce((max, f) => Math.max(max, f.x + f.w), Number.NEGATIVE_INFINITY);
+	const right = items.reduce((max, item) => Math.max(max, item.x + item.w), Number.NEGATIVE_INFINITY);
 	let cursorY = 0;
 	const startX = Number.isFinite(right) ? right + 240 : 0;
 	elements(page.designTree.children).forEach((node, index) => {
@@ -45,7 +45,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 		const name = stringAttribute(node, "name") ?? "";
 		const root = String(index);
 		const size = sizes.get(root) ?? { w: 320, h: 120 };
-		const hasPosition = node.attributes.some((a) => a.name === "x");
+		const hasPosition = node.attributes.some((attribute) => attribute.name === "x");
 		const x = hasPosition ? numberAttribute(node, "x") : startX;
 		const y = hasPosition ? numberAttribute(node, "y") : cursorY;
 		if (!hasPosition) cursorY += size.h + COMPONENT_GAP;
@@ -81,10 +81,10 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 
 export function bounds(rects: Rect[]): Rect | null {
 	if (rects.length === 0) return null;
-	const x1 = Math.min(...rects.map((r) => r.x));
-	const y1 = Math.min(...rects.map((r) => r.y));
-	const x2 = Math.max(...rects.map((r) => r.x + r.w));
-	const y2 = Math.max(...rects.map((r) => r.y + r.h));
+	const x1 = Math.min(...rects.map((rect) => rect.x));
+	const y1 = Math.min(...rects.map((rect) => rect.y));
+	const x2 = Math.max(...rects.map((rect) => rect.x + rect.w));
+	const y2 = Math.max(...rects.map((rect) => rect.y + rect.h));
 	return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
