@@ -570,9 +570,9 @@ export function Canvas() {
 
 			{currentView.zoom >= 8 && prefs.pixelGrid && <div className="pixel-grid" style={{ backgroundSize: `${currentView.zoom}px ${currentView.zoom}px`, backgroundPosition: `${currentView.x}px ${currentView.y}px` }} />}
 
-			{prefs.layoutGrids && <LayoutGrids items={items} page={page} moved={moved} toScreen={toScreen} zoom={currentView.zoom} />}
+			{prefs.layoutGrids && <LayoutGrids items={items} page={page} moved={moved} toScreen={toScreen} zoom={currentView.zoom} canvasSize={size} />}
 
-			<CanvasLabels sections={sections} items={items} selected={selected} hover={hover} moved={moved} toScreen={toScreen} />
+			<CanvasLabels sections={sections} items={items} selected={selected} hover={hover} moved={moved} toScreen={toScreen} canvasSize={size} />
 
 			{hoverRect && !drag && <div className={`outline hover${tint(hover)}${hoverNode?.tag === "Section" ? " section" : ""}`} style={box(toScreen(hoverRect))} />}
 			{selected.length > 1 && selectedRects.map((entry) => <div key={`o${entry.path}`} className={`outline selected thin${tint(entry.path)}`} style={box(toScreen(entry.rect))} />)}
