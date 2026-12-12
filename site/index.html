@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>open-design</title>
-		<meta name="description" content="A design editor for Mac. The design is a text file: draw on the canvas or edit the file." />
+		<meta name="description" content="A design editor for Mac and Windows. The design is a text file: draw on the canvas or edit the file." />
 		<link rel="icon" href="favicon.png" />
 		<style>
 			:root {
@@ -64,12 +64,13 @@
 	<body>
 		<header class="wrap">
 			<h1><img src="icon.png" alt="" />open-design</h1>
-			<p>A design editor for Mac where the design is a text file. Draw on the canvas or edit the file, and the other side updates.</p>
+			<p>A design editor for Mac and Windows where the design is a text file. Draw on the canvas or edit the file, and the other side updates.</p>
 			<div class="actions">
 				<a class="button primary" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-arm64.dmg">Download for Apple Silicon</a>
 				<a class="button" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-macos-x64.dmg">Download for Intel</a>
+				<a class="button" href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-windows-x64-setup.exe">Download for Windows</a>
 			</div>
-			<p class="hint">Not sure which? Open the Apple menu → About This Mac. “Chip: Apple…” is Apple Silicon.</p>
+			<p class="hint">Not sure which Mac you have? Open the Apple menu → About This Mac. “Chip: Apple…” is Apple Silicon.</p>
 		</header>
 
 		<figure class="wide">
@@ -79,9 +80,9 @@
 		<main class="wrap">
 			<h2>First time</h2>
 			<ol>
-				<li>Open the <code>.dmg</code> and drag open-design to Applications.</li>
+				<li>On a Mac, open the <code>.dmg</code> and drag open-design to Applications. On Windows, run the setup <code>.exe</code>.</li>
 				<li>
-					Open it. macOS blocks it, because Apple has not checked the app. Close the warning, then go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>. Or run this in Terminal:
+					Open it. Windows warns you, because the app is not signed: click <strong>More info → Run anyway</strong>. macOS blocks it, because Apple has not checked the app: close the warning, then go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>. Or run this in the Mac Terminal:
 					<div class="copy"><pre>xattr -dr com.apple.quarantine /Applications/open-design.app</pre><button type="button" data-copy>Copy</button></div>
 				</li>
 				<li>Click <strong>Open folder…</strong> and pick a folder for your designs. An empty folder is fine.</li>
@@ -97,9 +98,10 @@
 			<div class="copy"><pre>npx skills add christojeffrey/open-design</pre><button type="button" data-copy>Copy</button></div>
 
 			<h2>Terminal commands (optional)</h2>
-			<p>The app works without them. Install with Homebrew, using the full name. <code>brew install open-design</code> installs a different app.</p>
+			<p>The app works without them. On a Mac, install with Homebrew, using the full name. <code>brew install open-design</code> installs a different app.</p>
 			<div class="copy"><pre>brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design
 brew install christojeffrey/open-design/open-design-cli</pre><button type="button" data-copy>Copy</button></div>
+			<p>On Windows, download the <a href="https://github.com/christojeffrey/open-design/releases/latest/download/open-design-cli-windows-x64.zip">command line zip</a>. To use <code>render</code> there, set <code>OPEN_DESIGN_BROWSER</code> to the path of <code>chrome.exe</code>.</p>
 			<p>Then, inside your design folder:</p>
 			<div class="copy"><pre>open-design dev .        # editor in the browser
 open-design check .      # list problems
