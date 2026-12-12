@@ -4,9 +4,11 @@
  * jd check <folder>               list problems; exit 1 on an error
  * jd render <folder> [filter]     write PNGs of the frames to <folder>/out/
  * jd comments <folder>            list the open comments of each page
+ * jd --version                    print the version
  */
-import { mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { version } from "../package.json";
 import { COMMENTS_SUFFIX, formatComments, readComments } from "./core/comments";
 import { COMPONENTS_PAGE, checkProject, formatProblem } from "./core/project";
 import { expandHome, readProject, startServer } from "./server/server";
@@ -28,13 +30,32 @@ async function check() {
 	process.exit(errors ? 1 : 0);
 }
 
-async function render() {
+/** Installed Chrome and Chromium executables, tried when Playwright has not downloaded its own. */
+const SYSTEM_BROWSERS = [
+	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	"/Applications/Chromium.app/Contents/MacOS/Chromium",
+	"/usr/bin/google-chrome",
+	"/usr/bin/chromium",
+	"/usr/bin/chromium-browser",
+];
+
+/** Playwright's Chromium, else `JD_BROWSER`, else an installed Chrome or Chromium. */
+async function launchBrowser() {
 	const { chromium } = await import("playwright");
+	const executablePath = process.env.JD_BROWSER ?? (existsSync(chromium.executablePath()) ? undefined : SYSTEM_BROWSERS.find((path) => existsSync(path)));
+	if (!executablePath && !existsSync(chromium.executablePath())) {
+		console.error("jd render needs Chrome or Chromium. Install Google Chrome, or set JD_BROWSER to a Chromium executable.");
+		process.exit(1);
+	}
+	return chromium.launch({ executablePath });
+}
+
+async function render() {
 	const server = await startServer({ root, port: 0, watchFiles: false });
 	await server.framesScanned();
 	const project = server.project();
 	const out = join(root, "out");
-	const browser = await chromium.launch();
+	const browser = await launchBrowser();
 	const page = await browser.newPage({ deviceScaleFactor: 1 });
 	const jobs: { key: string; file: string; w: number; h: number }[] = [];
 	for (const projectPage of project.pages) {
@@ -75,6 +96,10 @@ async function comments() {
 	if (open) console.log(`To reply, add <Reply to="c1" by="claude" at="…">text</Reply> after the thread. To resolve, set status="resolved" on the <Comment>.`);
 }
 
+if (command === "--version" || command === "-v" || command === "version") {
+	console.log(version);
+	process.exit(0);
+}
 const commands: Record<string, () => Promise<void>> = { dev, check, render, comments };
 const run = commands[command ?? ""];
 if (!run) {

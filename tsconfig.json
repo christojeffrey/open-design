@@ -3,6 +3,7 @@
 		"target": "ESNext",
 		"module": "Preserve",
 		"moduleResolution": "bundler",
+		"resolveJsonModule": true,
 		"jsx": "react-jsx",
 		"strict": true,
 		"noUncheckedIndexedAccess": false,
@@ -11,5 +12,5 @@
 		"types": ["bun"],
 		"noEmit": true
 	},
-	"include": ["src", "test"]
+	"include": ["src", "test", "scripts", "bench"]
 }

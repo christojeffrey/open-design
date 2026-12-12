@@ -3,8 +3,20 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
+// Embedded in the `jd` executable, which has no node_modules to resolve "tailwindcss" from.
+import embeddedTailwind from "tailwindcss/index.css" with { type: "file" };
 
 export type CssCompiler = { build: (texts: string[]) => string; assetPath: (url: string) => string | null };
+
+/** Resolves "tailwindcss" to the embedded copy when the folder has no tailwindcss package of its own. */
+async function resolveTailwind(id: string, base: string): Promise<string | undefined> {
+	if (id !== "tailwindcss") return undefined;
+	try {
+		return Bun.resolveSync("tailwindcss/index.css", base);
+	} catch {
+		return embeddedTailwind;
+	}
+}
 
 const ASSET = /url\((['"]?)(?!data:|https?:|\/asset\/)([^'")]+)\1\)/g;
 
@@ -17,6 +29,7 @@ export async function createCssCompiler(cssPath: string | null, extra = ""): Pro
 		from: cssPath ?? undefined,
 		shouldRewriteUrls: true,
 		onDependency: () => {},
+		customCssResolver: resolveTailwind,
 	});
 	const scanner = new Scanner({});
 	const assets = new Set<string>();
