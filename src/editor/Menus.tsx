@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isComponentTag } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, nodeOf } from "./actions";
+import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, pageNode } from "./actions";
 import { COMMANDS, type Command, command, keyLabel } from "./commands";
 import { importSystem } from "./system";
 import { type MenuItem, type Modal, getState, select, setState, useStore } from "./store";
@@ -42,7 +42,7 @@ export function canvasMenu(): MenuItem[] {
 			commandItem("view.snap"),
 		];
 	}
-	const node = nodeOf(selection);
+	const node = pageNode(selection);
 	const instance = node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
 	return [
 		commandItem("edit.copy"),

@@ -1,12 +1,12 @@
 /** The left panel: pages and layers on the File tab, components, icons, text styles and colors on the Assets tab. */
 import { useEffect, useMemo, useState } from "react";
-import { classesOf, moveNode } from "../core/edit";
+import { nodeClasses, moveNode } from "../core/edit";
 import { ICONS, iconFileName } from "../core/icons";
-import { type ElementNode, type Path, attrString, childPath, elements, isComponentTag, nodeAt, parentPath, textOf } from "../core/parse";
+import { type ElementNode, type Path, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, elementText } from "../core/parse";
 import { COMPONENTS_PAGE, PAGE_SUFFIX, instanceCounts, isLibraryPage } from "../core/project";
 import { LAYER_ATTRIBUTES } from "../core/render";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { TEMPLATES, canHaveChildren, insertComponent, insertMarkup, insertTarget, newComponent, toggleAttr } from "./actions";
+import { TEMPLATES, canHaveChildren, insertComponent, insertMarkup, insertTarget, newComponent, toggleAttribute } from "./actions";
 import { CommentsPanel, useOpenCommentCount } from "./Comments";
 import { canvasMenu } from "./Menus";
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
@@ -29,28 +29,28 @@ function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame"
 	if (isComponentTag(node.tag)) return { icon: "Diamond", tone: "comp" };
 	if (node.tag === "img") return { icon: "Image" };
 	if (node.tag === "input" || node.tag === "textarea") return { icon: "TextCursorInput" };
-	const classes = classesOf(node);
+	const classes = nodeClasses(node);
 	if (classes.includes("flex") || classes.includes("inline-flex")) return { icon: classes.includes("flex-col") ? "Rows3" : "Columns3" };
 	if (classes.includes("grid")) return { icon: "Grid2x2" };
-	if (elements(node.children).length === 0 && textOf(node) !== undefined) return { icon: "Type" };
+	if (elements(node.children).length === 0 && elementText(node) !== undefined) return { icon: "Type" };
 	return { icon: "Square" };
 }
 
 function layerLabel(node: ElementNode): { text: string; sub?: string } {
-	const name = attrString(node, "name");
-	if (node.tag === "Frame") return { text: name ?? "Frame", sub: attrString(node, "id") };
+	const name = stringAttribute(node, "name");
+	if (node.tag === "Frame") return { text: name ?? "Frame", sub: stringAttribute(node, "id") };
 	if (node.tag === "Section" || node.tag === "Component" || node.tag === "Collection" || node.tag === "Variable" || node.tag === "TextStyle") return { text: name ?? node.tag };
-	if (node.tag === "Prop") return { text: name ?? "prop", sub: attrString(node, "values") ?? "text" };
-	if (node.tag === "Variant") return { text: node.attrs.filter((a) => a.name !== "class").map((a) => `${a.name}=${a.value}`).join(" ") || "variant" };
+	if (node.tag === "Prop") return { text: name ?? "prop", sub: stringAttribute(node, "values") ?? "text" };
+	if (node.tag === "Variant") return { text: node.attributes.filter((a) => a.name !== "class").map((a) => `${a.name}=${a.value}`).join(" ") || "variant" };
 	if (node.tag === "Icon") return { text: name ?? "icon" };
-	const text = textOf(node);
+	const text = elementText(node);
 	if (isComponentTag(node.tag)) {
-		const props = node.attrs.filter((attribute) => !LAYER_ATTRIBUTES.includes(attribute.name)).map((attribute) => `${attribute.value}`).join(" ");
+		const props = node.attributes.filter((attribute) => !LAYER_ATTRIBUTES.includes(attribute.name)).map((attribute) => `${attribute.value}`).join(" ");
 		return { text: name ?? node.tag, sub: [props, text].filter(Boolean).join(" · ") };
 	}
 	if (name) return { text: name, sub: node.tag };
 	if (text && elements(node.children).length === 0) return { text };
-	return { text: node.tag, sub: classesOf(node).slice(0, 3).join(" ") };
+	return { text: node.tag, sub: nodeClasses(node).slice(0, 3).join(" ") };
 }
 
 function PageRow({ name, label, icon, frames, error, active }: { name: string; label: string; icon: IconName; frames: number | null; error: { line: number; message: string } | null; active: boolean }) {
@@ -155,9 +155,9 @@ function LayerTree() {
 	}, [selection]);
 
 	const onDrop = () => {
-		if (!dragging || !target || !page?.doc) return;
+		if (!dragging || !target || !page?.designTree) return;
 		const { path, where } = target;
-		const node = nodeAt(page.doc, path);
+		const node = nodeAt(page.designTree, path);
 		if (!node) return;
 		const parent = parentPath(path);
 		const index = Number(path.split(".").pop());
@@ -171,7 +171,7 @@ function LayerTree() {
 		setCollapsed((c) => {
 			const next = new Set(c);
 			const close = !next.has(path);
-			const node = page?.doc ? nodeAt(page.doc, path) : undefined;
+			const node = page?.designTree ? nodeAt(page.designTree, path) : undefined;
 			const apply = (p: Path, n: ElementNode | undefined) => {
 				if (close) next.add(p);
 				else next.delete(p);
@@ -192,8 +192,8 @@ function LayerTree() {
 			if (q && !subtreeMatches(node)) return;
 			const { icon, tone } = layerIcon(node);
 			const { text, sub } = layerLabel(node);
-			const hidden = node.attrs.some((a) => a.name === "hidden");
-			const locked = node.attrs.some((a) => a.name === "locked");
+			const hidden = node.attributes.some((a) => a.name === "hidden");
+			const locked = node.attributes.some((a) => a.name === "locked");
 			const mark = target?.path === path ? ` drop-${target.where}` : "";
 			const isSelected = selected.includes(path);
 			const inSelected = !isSelected && selected.some((s) => path.startsWith(`${s}.`));
@@ -260,7 +260,7 @@ function LayerTree() {
 							aria-label={locked ? "Unlock" : "Lock"}
 							onClick={(e) => {
 								e.stopPropagation();
-								toggleAttr("locked", [path]);
+								toggleAttribute("locked", [path]);
 							}}
 						>
 							<Icon name={locked ? "Lock" : "LockOpen"} size={12} />
@@ -272,7 +272,7 @@ function LayerTree() {
 							aria-label={hidden ? "Show" : "Hide"}
 							onClick={(e) => {
 								e.stopPropagation();
-								toggleAttr("hidden", [path]);
+								toggleAttribute("hidden", [path]);
 							}}
 						>
 							<Icon name={hidden ? "EyeOff" : "Eye"} size={12} />
@@ -283,14 +283,14 @@ function LayerTree() {
 			if (open && kids.length) visit(kids, path, depth + 1, hidden || hiddenParent);
 		});
 	};
-	if (page?.doc) visit(elements(page.doc.children), null, 0, false);
+	if (page?.designTree) visit(elements(page.designTree.children), null, 0, false);
 
 	return (
 		<section className="layers-section">
 			<div className="psec-head">
 				<span className="psec-title static">Layers</span>
 				<div className="psec-actions">
-					<IconButton icon="ListCollapse" title="Collapse all (⌥ + click a twisty folds a subtree)" onClick={() => setCollapsed(new Set(page?.doc ? elements(page.doc.children).map((_, i) => String(i)) : []))} />
+					<IconButton icon="ListCollapse" title="Collapse all (⌥ + click a twisty folds a subtree)" onClick={() => setCollapsed(new Set(page?.designTree ? elements(page.designTree.children).map((_, i) => String(i)) : []))} />
 				</div>
 			</div>
 			<div className="search">
@@ -458,7 +458,7 @@ export function LeftPanel() {
 export function goToLine(pageName: string, line: number): void {
 	const page = getState().pages.find((p) => p.name === pageName);
 	let best: Path | null = null;
-	if (page?.doc) {
+	if (page?.designTree) {
 		const visit = (nodes: ElementNode[], base: Path | null) =>
 			nodes.forEach((node, i) => {
 				const path = childPath(base, i);
@@ -467,7 +467,7 @@ export function goToLine(pageName: string, line: number): void {
 					visit(elements(node.children), path);
 				}
 			});
-		visit(elements(page.doc.children), null);
+		visit(elements(page.designTree.children), null);
 	}
 	select(best, pageName);
 }

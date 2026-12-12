@@ -1,5 +1,5 @@
 import type { ElementNode } from "../../core/parse";
-import { type AlignEdge, alignSelection, distributeSelection, groupSelection, isPositioned, nodeOf, topSelection, wrapSelectionInFlex } from "../actions";
+import { type AlignEdge, alignSelection, distributeSelection, groupSelection, isPositioned, pageNode, topSelection, wrapSelectionInFlex } from "../actions";
 import { currentPage, useStore } from "../store";
 import { Icon, IconButton, type IconName, PanelSection, plural } from "../ui";
 import { DesignSections } from "./DesignSections";
@@ -9,7 +9,7 @@ export function MultiDesign() {
 	const selected = useStore((s) => s.selected);
 	const page = useStore(currentPage);
 	const paths = topSelection();
-	const nodes = paths.map((path) => nodeOf(path, page)).filter((node): node is ElementNode => !!node);
+	const nodes = paths.map((path) => pageNode(path, page)).filter((node): node is ElementNode => !!node);
 	const positioned = nodes.every((n) => isPositioned(n));
 	const align = (edge: AlignEdge, icon: IconName, title: string) => <IconButton icon={icon} title={title} onClick={() => alignSelection(edge)} />;
 	return (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttr, removeNode, replaceNode, setAttr, setText, uniqueIds, unwrapNode, wrapNodes } from "../src/core/edit";
-import { ParseError, nodeAt, parse, textOf } from "../src/core/parse";
+import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setText, uniqueIds, unwrapNode, wrapNodes } from "../src/core/edit";
+import { ParseError, nodeAt, parse, elementText } from "../src/core/parse";
 import { buildProject, checkProject, loadPage, renderFrameHtml } from "../src/core/project";
 
 const COMPONENTS = `<Component name="Button">
@@ -42,10 +42,10 @@ const PAGE = `<Section name="Receive" x={0} y={0}>
 
 describe("parse", () => {
 	test("keeps tags, attributes, text and comments with offsets", () => {
-		const doc = parse(PAGE);
-		const frame = nodeAt(doc, "0.0");
+		const designTree = parse(PAGE);
+		const frame = nodeAt(designTree, "0.0");
 		expect(frame?.tag).toBe("Frame");
-		expect(frame?.attrs.map((a) => [a.name, a.value])).toEqual([
+		expect(frame?.attributes.map((a) => [a.name, a.value])).toEqual([
 			["id", "receive"],
 			["name", "Receive — Default"],
 			["x", 0],
@@ -54,10 +54,10 @@ describe("parse", () => {
 			["h", 900],
 			["class", "flex"],
 		]);
-		const h1 = nodeAt(doc, "0.0.0.0");
-		expect(h1 && textOf(h1)).toBe("Receive Transfer Order");
+		const h1 = nodeAt(designTree, "0.0.0.0");
+		expect(h1 && elementText(h1)).toBe("Receive Transfer Order");
 		expect(h1 && PAGE.slice(h1.start, h1.end)).toBe('<h1 class="text-2xl">Receive Transfer Order</h1>');
-		expect(nodeAt(doc, "0.0.0.1")?.tag).toBe("Field");
+		expect(nodeAt(designTree, "0.0.0.1")?.tag).toBe("Field");
 		expect(h1?.line).toBe(4);
 	});
 
@@ -80,25 +80,25 @@ describe("parse", () => {
 });
 
 describe("edit", () => {
-	test("setAttr changes one value and no other character", () => {
-		const next = setAttr(PAGE, "0.0.0.2.1", "intent", "secondary");
+	test("setAttribute changes one value and no other character", () => {
+		const next = setAttribute(PAGE, "0.0.0.2.1", "intent", "secondary");
 		expect(next).toBe(PAGE.replace('<Button intent="primary" goto="#done">', '<Button intent="secondary" goto="#done">'));
 	});
 
-	test("setAttr adds a new attribute in canonical order", () => {
-		const next = setAttr(PAGE, "0.0.0.2.0", "intent", "primary");
+	test("setAttribute adds a new attribute in canonical order", () => {
+		const next = setAttribute(PAGE, "0.0.0.2.0", "intent", "primary");
 		expect(next).toContain('<Button intent="primary" goto="#done">Cancel</Button>');
-		const withClass = setAttr(PAGE, "0.0.0.2.0", "class", "w-full");
+		const withClass = setAttribute(PAGE, "0.0.0.2.0", "class", "w-full");
 		expect(withClass).toContain('<Button goto="#done" class="w-full">Cancel</Button>');
 	});
 
-	test("setAttr writes numbers in braces", () => {
-		const next = setAttr(PAGE, "0.0", "x", 120);
+	test("setAttribute writes numbers in braces", () => {
+		const next = setAttribute(PAGE, "0.0", "x", 120);
 		expect(next).toContain('<Frame id="receive" name="Receive — Default" x={120} y={0}');
 	});
 
-	test("removeAttr removes the attribute and its space", () => {
-		const next = removeAttr(PAGE, "0.0.0.2.1", "intent");
+	test("removeAttribute removes the attribute and its space", () => {
+		const next = removeAttribute(PAGE, "0.0.0.2.1", "intent");
 		expect(next).toContain('<Button goto="#done">Receive</Button>');
 	});
 
@@ -124,16 +124,16 @@ describe("edit", () => {
 
 	test("moveNode into another parent reindents", () => {
 		const { source, path } = moveNode(PAGE, "0.0.0.0", "0.0.0.2", 2);
-		const doc = parse(source);
+		const designTree = parse(source);
 		expect(path).toBe("0.0.0.1.2");
-		expect(nodeAt(doc, path)?.tag).toBe("h1");
+		expect(nodeAt(designTree, path)?.tag).toBe("h1");
 		expect(source).toContain('\t\t\t\t<h1 class="text-2xl">Receive Transfer Order</h1>\n\t\t\t</footer>');
 	});
 
 	test("moveNode to a later sibling counts the index before the move", () => {
 		const { source, path } = moveNode(PAGE, "0.0.0.0", "0.0.0", 3);
-		const doc = parse(source);
-		expect(nodeAt(doc, path)?.tag).toBe("h1");
+		const designTree = parse(source);
+		expect(nodeAt(designTree, path)?.tag).toBe("h1");
 		expect(path).toBe("0.0.0.2");
 	});
 

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { writeProperty } from "../core/classes";
-import { classesOf, duplicateNode, moveNode, setAttr, setAttrs, setClasses, setText } from "../core/edit";
-import { type ElementNode, type Path, attrString, elements, isComponentTag, parentPath, textOf } from "../core/parse";
+import { nodeClasses, duplicateNode, moveNode, setAttribute, setAttributes, setClasses, setText } from "../core/edit";
+import { type ElementNode, type Path, stringAttribute, elements, isComponentTag, parentPath, elementText } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, nodeOf, positionOf, setTool } from "./actions";
+import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
 import { CommentLayer, startCommentAt } from "./Comments";
 import { FrameView } from "./FrameView";
@@ -33,7 +33,7 @@ const SNAP_PX = 6;
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
 /** The ancestors of `path` inside `root`, from the child of `root` down to `path`. */
-function chainOf(path: Path, root: Path): Path[] {
+function ancestorsInside(path: Path, root: Path): Path[] {
 	if (path === root) return [root];
 	const parts = path.split(".");
 	const depth = root.split(".").length;
@@ -45,7 +45,7 @@ function chainOf(path: Path, root: Path): Path[] {
 /** Figma's click rule: a click picks the child of the frame, or a sibling of the selection; ⌘ picks the deepest layer. */
 function pickPath(hit: Path, root: Path, deep: boolean): Path {
 	if (deep || hit === root) return hit;
-	const chain = chainOf(hit, root);
+	const chain = ancestorsInside(hit, root);
 	const { selection } = getState();
 	if (selection && selection !== root) {
 		const sameLevel = chain.find((p) => parentPath(p) === parentPath(selection));
@@ -58,7 +58,7 @@ function pickPath(hit: Path, root: Path, deep: boolean): Path {
 function deeperPath(hit: Path, root: Path): Path | null {
 	const { selection } = getState();
 	if (!selection) return null;
-	const chain = chainOf(hit, root);
+	const chain = ancestorsInside(hit, root);
 	if (selection === root) return chain[0] ?? null;
 	return chain.find((p) => parentPath(p) === selection) ?? null;
 }
@@ -115,7 +115,7 @@ export function Canvas() {
 	const [guides, setGuides] = useState<Guide[]>([]);
 	const [drop, setDrop] = useState<Drop>(null);
 	/** The inline editor. `fresh` marks text that a tool just placed: its edit joins the insert in one undo step. */
-	const [editing, setEditing] = useState<{ path: Path; value: string; attr: "text" | "name"; fresh?: boolean } | null>(null);
+	const [editing, setEditing] = useState<{ path: Path; value: string; attribute: "text" | "name"; fresh?: boolean } | null>(null);
 	const [space, setSpace] = useState(false);
 	const [alt, setAlt] = useState(false);
 
@@ -212,15 +212,15 @@ export function Canvas() {
 		};
 	}, []);
 
-	const itemOf = (path: Path): Item | undefined => items.find((i) => i.root === path);
+	const findItem = (path: Path): Item | undefined => items.find((i) => i.root === path);
 
 	// Start inline text editing for a layer that a tool just made.
 	useEffect(() => {
 		if (!editingText) return;
-		const node = nodeOf(editingText, page);
-		const text = node ? textOf(node) : undefined;
+		const node = pageNode(editingText, page);
+		const text = node ? elementText(node) : undefined;
 		if (text !== undefined && worldRect(editingText)) {
-			setEditing({ path: editingText, value: text, attr: "text", fresh: true });
+			setEditing({ path: editingText, value: text, attribute: "text", fresh: true });
 			setState({ editingText: null });
 		}
 	}, [editingText, layoutVersion]);
@@ -268,9 +268,9 @@ export function Canvas() {
 	/** The container under a point that takes new layers, with the index at its end. */
 	const containerAt = (wx: number, wy: number): { parent: Path; index: number } | null => {
 		const hit = hitNode(wx, wy);
-		if (!hit || itemOf(hit.box.root)?.kind !== "frame") return null;
+		if (!hit || findItem(hit.box.root)?.kind !== "frame") return null;
 		for (let p: Path | null = hit.path; p !== null; p = parentPath(p)) {
-			const node = nodeOf(p, page);
+			const node = pageNode(p, page);
 			if (node && canHaveChildren(node) && node.tag !== "Section") return { parent: p, index: indexAt(p, wx, wy).index };
 		}
 		return null;
@@ -278,7 +278,7 @@ export function Canvas() {
 
 	/** The child index of `parent` that a point falls before, along the parent's flow direction. */
 	const indexAt = (parent: Path, wx: number, wy: number): { index: number; row: boolean; rects: (Rect | null)[] } => {
-		const parentNode = nodeOf(parent, page);
+		const parentNode = pageNode(parent, page);
 		const parentEl = elementFor(parent);
 		const win = parentEl?.ownerDocument.defaultView;
 		const style = parentEl && win ? win.getComputedStyle(parentEl) : null;
@@ -305,12 +305,12 @@ export function Canvas() {
 
 	const startMove = (event: React.PointerEvent, paths: Path[]) => {
 		const positioned = paths.flatMap((path) => {
-			const node = nodeOf(path, page);
+			const node = pageNode(path, page);
 			return node && isPositioned(node) ? [{ path, node }] : [];
 		});
 		const rect = bounds(positioned.map(({ path }) => sections.find((section) => section.path === path) ?? worldRect(path)).filter((r): r is Rect => !!r));
 		if (!rect) return;
-		const starts = positioned.map(({ path, node }) => ({ path, ...positionOf(path, node) }));
+		const starts = positioned.map(({ path, node }) => ({ path, ...nodePosition(path, node) }));
 		setDrag({ kind: "move", starts, rect, sx: event.clientX, sy: event.clientY, moved: false, duplicate: event.altKey });
 	};
 
@@ -325,7 +325,7 @@ export function Canvas() {
 		const label = eventElement(event.target)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) return label;
 		const hit = hitNode(wx, wy);
-		if (hit) return itemOf(hit.box.root)?.kind === "board" ? hit.path : pickPath(hit.path, hit.box.root, event.metaKey || event.ctrlKey);
+		if (hit) return findItem(hit.box.root)?.kind === "board" ? hit.path : pickPath(hit.path, hit.box.root, event.metaKey || event.ctrlKey);
 		return sectionAt(wx, wy)?.path ?? null;
 	};
 
@@ -350,11 +350,11 @@ export function Canvas() {
 		}
 		const handleName = target.closest("[data-handle]")?.getAttribute("data-handle");
 		const handle = EDGES.find((edge) => edge === handleName);
-		const node = nodeOf(selection, page);
+		const node = pageNode(selection, page);
 		if (handle && selection && node) {
 			const rect = worldRect(selection);
 			if (rect) {
-				setDrag({ kind: "resize", path: selection, edge: handle, sx: event.clientX, sy: event.clientY, rect, frame: node.tag === "Frame", origin: positionOf(selection, node) });
+				setDrag({ kind: "resize", path: selection, edge: handle, sx: event.clientX, sy: event.clientY, rect, frame: node.tag === "Frame", origin: nodePosition(selection, node) });
 				return;
 			}
 		}
@@ -376,14 +376,14 @@ export function Canvas() {
 			setDrag({ kind: "marquee", wx: w.x, wy: w.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getState().selected : [] });
 			return;
 		}
-		if (itemOf(hit.box.root)?.kind === "board") {
+		if (findItem(hit.box.root)?.kind === "board") {
 			clickSelect(event, hit.path);
 			return;
 		}
 		const path = pickPath(hit.path, hit.box.root, event.metaKey || event.ctrlKey);
 		const paths = clickSelect(event, path);
 		if (event.shiftKey) return;
-		if (isPositioned(nodeOf(path, page))) startMove(event, paths);
+		if (isPositioned(pageNode(path, page))) startMove(event, paths);
 		else setDrag({ kind: "reorder", path, sx: event.clientX, sy: event.clientY, active: false });
 	};
 
@@ -509,12 +509,12 @@ export function Canvas() {
 				const start = drag.starts[0];
 				edit((text) => {
 					const copy = duplicateNode(text, start.path);
-					return { source: setAttrs(copy.source, copy.path, { x: start.x + dx, y: start.y + dy }), path: copy.path };
+					return { source: setAttributes(copy.source, copy.path, { x: start.x + dx, y: start.y + dy }), path: copy.path };
 				});
 			} else {
 				edit((text) => {
 					let next = text;
-					for (const s of drag.starts) next = setAttrs(next, s.path, { x: s.x + dx, y: s.y + dy });
+					for (const s of drag.starts) next = setAttributes(next, s.path, { x: s.x + dx, y: s.y + dy });
 					return next;
 				});
 			}
@@ -523,11 +523,11 @@ export function Canvas() {
 		} else if (drag?.kind === "resize" && resize) {
 			const { w, h } = resize.rect;
 			if (drag.frame) {
-				edit((text) => setAttrs(text, drag.path, { w, h, x: drag.origin.x + resize.rect.x - drag.rect.x, y: drag.origin.y + resize.rect.y - drag.rect.y }));
+				edit((text) => setAttributes(text, drag.path, { w, h, x: drag.origin.x + resize.rect.x - drag.rect.x, y: drag.origin.y + resize.rect.y - drag.rect.y }));
 			} else {
-				const node = nodeOf(drag.path, page);
+				const node = pageNode(drag.path, page);
 				if (node) {
-					let classes = classesOf(node);
+					let classes = nodeClasses(node);
 					if (/[ew]/.test(drag.edge)) classes = writeProperty(classes, "width", `w-[${w}px]`);
 					if (/[ns]/.test(drag.edge)) classes = writeProperty(classes, "height", `h-[${h}px]`);
 					edit((text) => setClasses(text, drag.path, classes));
@@ -549,26 +549,26 @@ export function Canvas() {
 		if (tool !== "move") return;
 		const label = eventElement(event.target)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) {
-			const node = nodeOf(label, page);
-			if (node && node.tag !== "Component") setEditing({ path: label, attr: "name", value: attrString(node, "name") ?? "" });
+			const node = pageNode(label, page);
+			if (node && node.tag !== "Component") setEditing({ path: label, attribute: "name", value: stringAttribute(node, "name") ?? "" });
 			return;
 		}
 		const w = toWorld(event.clientX, event.clientY);
 		const hit = hitNode(w.x, w.y);
-		if (!hit || itemOf(hit.box.root)?.kind === "board") return;
+		if (!hit || findItem(hit.box.root)?.kind === "board") return;
 		const current = getState().selection;
-		const currentNode = nodeOf(current, page);
-		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? textOf(node) : undefined);
+		const currentNode = pageNode(current, page);
+		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);
 		if (current && text !== undefined && (hit.path === current || hit.path.startsWith(`${current}.`))) {
-			setEditing({ path: current, attr: "text", value: text });
+			setEditing({ path: current, attribute: "text", value: text });
 			return;
 		}
 		const deeper = deeperPath(hit.path, hit.box.root);
 		if (!deeper) return;
 		select(deeper);
-		const t = leafText(nodeOf(deeper, page));
-		if (t !== undefined) setEditing({ path: deeper, attr: "text", value: t });
+		const t = leafText(pageNode(deeper, page));
+		if (t !== undefined) setEditing({ path: deeper, attribute: "text", value: t });
 	};
 
 	const onContextMenu = (event: React.MouseEvent) => {
@@ -597,18 +597,18 @@ export function Canvas() {
 
 	const commitEditing = () => {
 		if (!editing) return;
-		const { path, value, attr, fresh } = editing;
+		const { path, value, attribute: attribute, fresh } = editing;
 		setEditing(null);
 		if (fresh && !value.trim()) {
 			undo();
 			return;
 		}
-		edit((text) => (attr === "text" ? setText(text, path, value) : value ? setAttr(text, path, "name", value) : text), undefined, { joinLastUndoStep: fresh });
+		edit((text) => (attribute === "text" ? setText(text, path, value) : value ? setAttribute(text, path, "name", value) : text), undefined, { joinLastUndoStep: fresh });
 	};
 
 	// ── Overlay geometry, in screen pixels ───────────────────────
 	const toScreen = (r: Rect): Rect => ({ x: r.x * v.zoom + v.x, y: r.y * v.zoom + v.y, w: r.w * v.zoom, h: r.h * v.zoom });
-	const rectOf = (path: Path | null): Rect | null => {
+	const liveWorldRect = (path: Path | null): Rect | null => {
 		if (!path) return null;
 		if (resize && resize.path === path) return resize.rect;
 		const section = sections.find((s) => s.path === path);
@@ -618,11 +618,11 @@ export function Canvas() {
 		}
 		return worldRect(path);
 	};
-	const selRects = selected.map((p) => ({ path: p, rect: rectOf(p) })).filter((r): r is { path: Path; rect: Rect } => r.rect !== null);
+	const selRects = selected.map((p) => ({ path: p, rect: liveWorldRect(p) })).filter((r): r is { path: Path; rect: Rect } => r.rect !== null);
 	const selBounds = bounds(selRects.map((r) => r.rect));
-	const hoverRect = hover && !selected.includes(hover) ? rectOf(hover) : null;
-	const hoverNode = nodeOf(hover, page);
-	const selNode = nodeOf(selection, page);
+	const hoverRect = hover && !selected.includes(hover) ? liveWorldRect(hover) : null;
+	const hoverNode = pageNode(hover, page);
+	const selNode = pageNode(selection, page);
 	const single = selected.length === 1 && !!selNode;
 	const onBoard = page?.name === SYSTEM_PAGE;
 	const canResize = single && !onBoard && selNode.tag !== "Section" && selNode.tag !== "Component" && selNode.tag !== "Icon";
@@ -631,13 +631,13 @@ export function Canvas() {
 	if (alt && selBounds && !drag) {
 		if (hoverRect) measures = measureLines(selBounds, hoverRect);
 		else if (selection && parentPath(selection)) {
-			const parentRect = rectOf(parentPath(selection));
+			const parentRect = liveWorldRect(parentPath(selection));
 			if (parentRect) measures = measureLines(selBounds, parentRect);
 		}
 	}
 
-	const editRect = editing?.attr === "text" ? worldRect(editing.path) : null;
-	const editLabel = editing?.attr === "name" ? (itemOf(editing.path) ?? sections.find((s) => s.path === editing.path)) : null;
+	const editRect = editing?.attribute === "text" ? worldRect(editing.path) : null;
+	const editLabel = editing?.attribute === "name" ? (findItem(editing.path) ?? sections.find((s) => s.path === editing.path)) : null;
 	const editLabelScreen = editLabel ? toScreen(editLabel) : null;
 
 	const dragging = !!drag && (drag.kind === "resize" || drag.kind === "create" || (drag.kind === "move" && drag.moved) || (drag.kind === "reorder" && drag.active));
@@ -654,7 +654,7 @@ export function Canvas() {
 			: {};
 	const cursor = drag?.kind === "pan" ? "grabbing" : space || tool === "hand" ? "grab" : tool !== "move" ? "crosshair" : undefined;
 	const tint = (path: Path | null) => {
-		const n = nodeOf(path, page);
+		const n = pageNode(path, page);
 		if (!n) return "";
 		return n.tag === "Component" || (isComponentTag(n.tag) && !isPositioned(n) && n.tag !== "Icon") ? " comp" : "";
 	};
@@ -715,8 +715,8 @@ export function Canvas() {
 
 			{prefs.layoutGrids &&
 				items.map((item) => {
-					const node = item.kind === "frame" ? nodeOf(item.root, page) : undefined;
-					const grid = parseGrid(node ? attrString(node, "grid") : undefined);
+					const node = item.kind === "frame" ? pageNode(item.root, page) : undefined;
+					const grid = parseGrid(node ? stringAttribute(node, "grid") : undefined);
 					if (!grid) return null;
 					const o = moved(item.root);
 					const r = toScreen({ x: item.x + (o?.dx ?? 0), y: item.y + (o?.dy ?? 0), w: item.w, h: item.h });

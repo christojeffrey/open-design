@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { spacingClass } from "../../core/classes";
-import { classesOf, insertNode, nodeSource, removeNode, replaceNode, setAttrs, setClasses, setText } from "../../core/edit";
+import { nodeClasses, insertNode, nodeSource, removeNode, replaceNode, setAttributes, setClasses, setText } from "../../core/edit";
 import { ICONS, iconFileName } from "../../core/icons";
-import { type ElementNode, type Path, attrNumber, attrString, childPath, elements, textOf } from "../../core/parse";
+import { type ElementNode, type Path, numberAttribute, stringAttribute, childPath, elements, elementText } from "../../core/parse";
 import { PAGE_SUFFIX } from "../../core/project";
 import { LAYER_ATTRIBUTES } from "../../core/render";
-import { modesOf } from "../../core/tokens";
+import { frameModes } from "../../core/tokens";
 import { COMPONENT_NAME, FRAME_PRESETS, addFrame, goToMainComponent } from "../actions";
 import { goToLine } from "../Layers";
 import { type LayoutGrid, parseGrid } from "../layout";
@@ -35,11 +35,11 @@ export function Header({ icon, iconClassName, title, kind, node, children }: { i
 
 export function FrameDesign({ path, node }: { path: Path; node: ElementNode }) {
 	const system = useStore((s) => s.project.system);
-	const w = attrNumber(node, "w", 1440);
-	const h = attrNumber(node, "h", 900);
+	const w = numberAttribute(node, "w", 1440);
+	const h = numberAttribute(node, "h", 900);
 	const preset = FRAME_PRESETS.find((p) => p.w === w && p.h === h)?.id ?? "";
-	const grid = parseGrid(attrString(node, "grid"));
-	const modes = modesOf(system);
+	const grid = parseGrid(stringAttribute(node, "grid"));
+	const modes = frameModes(system);
 	const setGrid = (patch: Partial<LayoutGrid>) => {
 		const next = { ...(grid ?? { columns: 12, gutter: 24, margin: 80 }), ...patch };
 		setOrRemove(path, "grid", `columns:${next.columns} gutter:${next.gutter} margin:${next.margin}`);
@@ -53,12 +53,12 @@ export function FrameDesign({ path, node }: { path: Path; node: ElementNode }) {
 					options={[{ value: "", label: "Custom size" }, ...FRAME_PRESETS.map((p) => ({ value: p.id, label: `${p.label} · ${p.w} × ${p.h}` }))]}
 					onChange={(id) => {
 						const p = FRAME_PRESETS.find((f) => f.id === id);
-						if (p) edit((text) => setAttrs(text, path, { w: p.w, h: p.h }));
+						if (p) edit((text) => setAttributes(text, path, { w: p.w, h: p.h }));
 					}}
 				/>
 				<Row className="two">
-					<NumberInput label="X" value={attrNumber(node, "x")} onCommit={(n) => setOrRemove(path, "x", n)} />
-					<NumberInput label="Y" value={attrNumber(node, "y")} onCommit={(n) => setOrRemove(path, "y", n)} />
+					<NumberInput label="X" value={numberAttribute(node, "x")} onCommit={(n) => setOrRemove(path, "x", n)} />
+					<NumberInput label="Y" value={numberAttribute(node, "y")} onCommit={(n) => setOrRemove(path, "y", n)} />
 				</Row>
 				<Row className="two">
 					<NumberInput label="W" value={w} min={1} onCommit={(n) => setOrRemove(path, "w", n)} />
@@ -66,11 +66,11 @@ export function FrameDesign({ path, node }: { path: Path; node: ElementNode }) {
 				</Row>
 				<Row className="two">
 					<Labeled label="ID">
-						<TextInput mono label="Frame id" value={attrString(node, "id") ?? ""} onCommit={(v) => setOrRemove(path, "id", v)} />
+						<TextInput mono label="Frame id" value={stringAttribute(node, "id") ?? ""} onCommit={(v) => setOrRemove(path, "id", v)} />
 					</Labeled>
 					{modes.length > 1 && (
 						<Labeled label="Mode">
-							<Select label="Variable mode" value={attrString(node, "theme") ?? ""} options={[{ value: "", label: modes[0] }, ...modes.slice(1).map((m) => ({ value: m, label: m }))]} onChange={(v) => setOrRemove(path, "theme", v || null)} />
+							<Select label="Variable mode" value={stringAttribute(node, "theme") ?? ""} options={[{ value: "", label: modes[0] }, ...modes.slice(1).map((m) => ({ value: m, label: m }))]} onChange={(v) => setOrRemove(path, "theme", v || null)} />
 						</Labeled>
 					)}
 				</Row>
@@ -94,7 +94,7 @@ export function FrameDesign({ path, node }: { path: Path; node: ElementNode }) {
 }
 
 export function ComponentDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const name = attrString(node, "name") ?? "";
+	const name = stringAttribute(node, "name") ?? "";
 	const componentDefinition = useStore((s) => s.project.components.get(name));
 	const children = elements(node.children);
 	const [propName, setPropName] = useState("");
@@ -102,7 +102,7 @@ export function ComponentDesign({ path, node }: { path: Path; node: ElementNode 
 		const prop = componentDefinition?.props.find((p) => p.values);
 		const values = prop?.values;
 		if (!prop || !values) return toast("Add a prop with values first, like size = sm md lg", "error");
-		const used = new Set(children.filter((c) => c.tag === "Variant").map((c) => attrString(c, prop.name)));
+		const used = new Set(children.filter((c) => c.tag === "Variant").map((c) => stringAttribute(c, prop.name)));
 		const value = values.find((v) => !used.has(v) && v !== prop.default) ?? values[0];
 		const index = children.filter((c) => c.tag === "Prop" || c.tag === "Variant").length;
 		edit((text) => insertNode(text, path, index, `<Variant ${prop.name}="${value}" class="" />`));
@@ -120,10 +120,10 @@ export function ComponentDesign({ path, node }: { path: Path; node: ElementNode 
 					c.tag === "Prop" ? (
 						<div key={i} className="prop-row">
 							<button type="button" className="prop-name" onClick={() => select(childPath(path, i))}>
-								<Icon name={attrString(c, "values") ? "List" : "Type"} size={12} />
-								{attrString(c, "name")}
+								<Icon name={stringAttribute(c, "values") ? "List" : "Type"} size={12} />
+								{stringAttribute(c, "name")}
 							</button>
-							<span className="muted ellipsis">{attrString(c, "values") ?? "text"}</span>
+							<span className="muted ellipsis">{stringAttribute(c, "values") ?? "text"}</span>
 							<IconButton icon="X" title="Remove the prop" onClick={() => edit((text) => removeNode(text, childPath(path, i)))} />
 						</div>
 					) : null,
@@ -149,13 +149,13 @@ export function ComponentDesign({ path, node }: { path: Path; node: ElementNode 
 			<PanelSection title="Variants" id="variants" actions={<IconButton icon="Plus" title="Add variant" onClick={addVariant} />}>
 				{children.map((c, i) => {
 					if (c.tag !== "Variant") return null;
-					const when = c.attrs.filter((a) => a.name !== "class");
+					const when = c.attributes.filter((a) => a.name !== "class");
 					return (
 						<div key={i} className="variant-row">
 							<button type="button" className="variant-when" onClick={() => select(childPath(path, i))}>
 								{when.map((a) => `${a.name}=${a.value}`).join(" · ")}
 							</button>
-							<TextInput mono label="Variant classes" value={attrString(c, "class") ?? ""} onCommit={(v) => setOrRemove(childPath(path, i), "class", v)} placeholder="classes…" />
+							<TextInput mono label="Variant classes" value={stringAttribute(c, "class") ?? ""} onCommit={(v) => setOrRemove(childPath(path, i), "class", v)} placeholder="classes…" />
 						</div>
 					);
 				})}
@@ -178,20 +178,20 @@ export function PropDesign({ path, node }: { path: Path; node: ElementNode }) {
 	return (
 		<PanelSection title="Prop" id="prop">
 			<Labeled label="Name">
-				<TextInput label="Prop name" value={attrString(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
+				<TextInput label="Prop name" value={stringAttribute(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
 			</Labeled>
 			<Labeled label="Values">
-				<TextInput label="Values, separated by spaces" placeholder="text prop…" value={attrString(node, "values") ?? ""} onCommit={(v) => setOrRemove(path, "values", v || null)} />
+				<TextInput label="Values, separated by spaces" placeholder="text prop…" value={stringAttribute(node, "values") ?? ""} onCommit={(v) => setOrRemove(path, "values", v || null)} />
 			</Labeled>
 			<Labeled label="Default">
-				<TextInput label="Default value" value={attrString(node, "default") ?? ""} onCommit={(v) => setOrRemove(path, "default", v || null)} />
+				<TextInput label="Default value" value={stringAttribute(node, "default") ?? ""} onCommit={(v) => setOrRemove(path, "default", v || null)} />
 			</Labeled>
 		</PanelSection>
 	);
 }
 
 export function VariantDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const when = node.attrs.filter((a) => a.name !== "class");
+	const when = node.attributes.filter((a) => a.name !== "class");
 	return (
 		<>
 			<PanelSection title="When" id="when">
@@ -201,7 +201,7 @@ export function VariantDesign({ path, node }: { path: Path; node: ElementNode })
 					</Labeled>
 				))}
 			</PanelSection>
-			<ClassList path={path} classes={classesOf(node)} shown={classesOf(node)} title="Classes when it matches" id="variant-classes" />
+			<ClassList path={path} classes={nodeClasses(node)} shown={nodeClasses(node)} title="Classes when it matches" id="variant-classes" />
 		</>
 	);
 }
@@ -211,10 +211,10 @@ export function InstanceDesign({ path, node }: { path: Path; node: ElementNode }
 	const componentDefinition = project.components.get(node.tag);
 	const swap = (to: string) =>
 		edit((text) => {
-			const keep = node.attrs.filter((a) => LAYER_ATTRIBUTES.includes(a.name));
-			const attrs = keep.map((a) => (a.value === true ? ` ${a.name}` : ` ${a.name}="${a.value}"`)).join("");
-			const inner = textOf(node);
-			return { source: replaceNode(text, path, inner !== undefined ? `<${to}${attrs}>${inner}</${to}>` : `<${to}${attrs} />`), path };
+			const keep = node.attributes.filter((a) => LAYER_ATTRIBUTES.includes(a.name));
+			const attributesMarkup = keep.map((a) => (a.value === true ? ` ${a.name}` : ` ${a.name}="${a.value}"`)).join("");
+			const inner = elementText(node);
+			return { source: replaceNode(text, path, inner !== undefined ? `<${to}${attributesMarkup}>${inner}</${to}>` : `<${to}${attributesMarkup} />`), path };
 		});
 	return (
 		<>
@@ -229,20 +229,20 @@ export function InstanceDesign({ path, node }: { path: Path; node: ElementNode }
 						<Labeled key={p.name} label={p.name}>
 							<Select
 								label={p.name}
-								value={attrString(node, p.name) ?? p.default}
+								value={stringAttribute(node, p.name) ?? p.default}
 								options={p.values.map((v) => ({ value: v, label: v === p.default ? `${v} (default)` : v }))}
 								onChange={(v) => setOrRemove(path, p.name, v === p.default ? null : v)}
 							/>
 						</Labeled>
 					) : (
 						<Labeled key={p.name} label={p.name}>
-							<TextInput label={p.name} value={attrString(node, p.name) ?? ""} placeholder={p.default} onCommit={(v) => setOrRemove(path, p.name, v || null)} />
+							<TextInput label={p.name} value={stringAttribute(node, p.name) ?? ""} placeholder={p.default} onCommit={(v) => setOrRemove(path, p.name, v || null)} />
 						</Labeled>
 					),
 				)}
-				{hasText(node) && textOf(node) !== undefined && (
+				{hasText(node) && elementText(node) !== undefined && (
 					<Labeled label="Text">
-						<TextInput label="Text" value={textOf(node) ?? ""} onCommit={(v) => edit((source) => setText(source, path, v))} />
+						<TextInput label="Text" value={elementText(node) ?? ""} onCommit={(v) => edit((source) => setText(source, path, v))} />
 					</Labeled>
 				)}
 			</PanelSection>
@@ -254,7 +254,7 @@ export function InstanceDesign({ path, node }: { path: Path; node: ElementNode }
 export function IconDesign({ path, node }: { path: Path; node: ElementNode }) {
 	const palette = usePalette();
 	const [query, setQuery] = useState("");
-	const classes = classesOf(node);
+	const classes = nodeClasses(node);
 	const size = /^size-(\d+(\.\d+)?)$/.exec(classes.find((c) => /^size-/.test(c)) ?? "")?.[1];
 	const names = useMemo(() => {
 		const q = query.toLowerCase().replace(/[\s-]/g, "");
@@ -265,7 +265,7 @@ export function IconDesign({ path, node }: { path: Path; node: ElementNode }) {
 			<PanelSection title="Icon" id="icon">
 				<Row className="two">
 					<Labeled label="Name">
-						<TextInput mono label="Icon name" value={attrString(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
+						<TextInput mono label="Icon name" value={stringAttribute(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
 					</Labeled>
 					<NumberInput label="Size" value={size ? Number(size) * 4 : 16} min={4} onCommit={(n) => edit((text) => setClasses(text, path, [...classes.filter((c) => !/^size-/.test(c)), spacingClass("size", n)]))} />
 				</Row>
@@ -288,7 +288,7 @@ export function IconDesign({ path, node }: { path: Path; node: ElementNode }) {
 const ELEMENT_TAGS = ["div", "section", "header", "footer", "main", "nav", "aside", "p", "span", "h1", "h2", "h3", "label", "button", "a", "ul", "li", "input", "textarea", "img", "table", "tr", "td", "th"];
 
 export function ElementDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const text = textOf(node);
+	const text = elementText(node);
 	const retag = (tag: string) =>
 		edit((source) => {
 			const markup = nodeSource(source, path).replace(new RegExp(`^<${node.tag}\\b`), `<${tag}`).replace(new RegExp(`</${node.tag}>$`), `</${tag}>`);
@@ -302,7 +302,7 @@ export function ElementDesign({ path, node }: { path: Path; node: ElementNode })
 						<Select label="HTML tag" value={node.tag} options={(ELEMENT_TAGS.includes(node.tag) ? ELEMENT_TAGS : [node.tag, ...ELEMENT_TAGS]).map((t) => ({ value: t, label: t }))} onChange={retag} />
 					</Labeled>
 					<Labeled label="Name">
-						<TextInput label="Layer name" placeholder={node.tag} value={attrString(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v || null)} />
+						<TextInput label="Layer name" placeholder={node.tag} value={stringAttribute(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v || null)} />
 					</Labeled>
 				</Row>
 				{text !== undefined && elements(node.children).length === 0 && (
@@ -312,7 +312,7 @@ export function ElementDesign({ path, node }: { path: Path; node: ElementNode })
 				)}
 				{node.tag === "img" && (
 					<Labeled label="Source">
-						<TextInput mono label="Image source" value={attrString(node, "src") ?? ""} onCommit={(v) => setOrRemove(path, "src", v)} />
+						<TextInput mono label="Image source" value={stringAttribute(node, "src") ?? ""} onCommit={(v) => setOrRemove(path, "src", v)} />
 					</Labeled>
 				)}
 			</PanelSection>
@@ -325,11 +325,11 @@ export function SectionDesign({ path, node }: { path: Path; node: ElementNode })
 	return (
 		<PanelSection title="Section" id="section">
 			<Labeled label="Name">
-				<TextInput label="Section name" value={attrString(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
+				<TextInput label="Section name" value={stringAttribute(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
 			</Labeled>
 			<Row className="two">
-				<NumberInput label="X" value={attrNumber(node, "x")} onCommit={(n) => setOrRemove(path, "x", n)} />
-				<NumberInput label="Y" value={attrNumber(node, "y")} onCommit={(n) => setOrRemove(path, "y", n)} />
+				<NumberInput label="X" value={numberAttribute(node, "x")} onCommit={(n) => setOrRemove(path, "x", n)} />
+				<NumberInput label="Y" value={numberAttribute(node, "y")} onCommit={(n) => setOrRemove(path, "y", n)} />
 			</Row>
 			<Row className="two">
 				<button type="button" className="btn" onClick={() => addFrame(FRAME_PRESETS[0])}>

@@ -1,5 +1,5 @@
-import { classesOf } from "../../core/edit";
-import { type ElementNode, type Path, attrString } from "../../core/parse";
+import { nodeClasses } from "../../core/edit";
+import { type ElementNode, type Path, stringAttribute } from "../../core/parse";
 import { TOKEN_NAME, VARIABLE_TYPES, type VariableType, variableType } from "../../core/tokens";
 import { usePalette } from "../palette";
 import { select, toast, useStore } from "../store";
@@ -103,15 +103,15 @@ export function VariableDesign({ path, node }: { path: Path; node: ElementNode }
 
 export function TextStyleDesign({ path, node }: { path: Path; node: ElementNode }) {
 	const palette = usePalette();
-	const classes = classesOf(node);
+	const classes = nodeClasses(node);
 	return (
 		<>
 			<PanelSection title="Text style" id="textstyle">
 				<Labeled label="Name">
-					<TextInput mono label="Text style name" value={attrString(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
+					<TextInput mono label="Text style name" value={stringAttribute(node, "name") ?? ""} onCommit={(v) => setOrRemove(path, "name", v)} />
 				</Labeled>
 				<p className="hint">
-					Use it as <code>type-{attrString(node, "name")}</code>.
+					Use it as <code>type-{stringAttribute(node, "name")}</code>.
 				</p>
 			</PanelSection>
 			<TypographySection classes={classes} paths={[path]} palette={palette} styles={[]} />

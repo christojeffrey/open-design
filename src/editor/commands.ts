@@ -18,7 +18,7 @@ import {
 	goToMainComponent,
 	groupSelection,
 	newComponent,
-	nodeOf,
+	pageNode,
 	paste,
 	renameSelection,
 	selectAll,
@@ -29,7 +29,7 @@ import {
 	setTool,
 	shiftSelection,
 	startPlay,
-	toggleAttr,
+	toggleAttribute,
 	ungroupSelection,
 	wrapSelectionInFlex,
 	zoomBy,
@@ -107,14 +107,14 @@ export const COMMANDS: Command[] = [
 		group: "Object",
 		run: goToMainComponent,
 		enabled: () => {
-			const node = nodeOf(getState().selection);
+			const node = pageNode(getState().selection);
 			return !!node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
 		},
 	},
 	{ id: "object.forward", label: "Bring forward", group: "Object", keys: ["mod+]"], run: () => shiftSelection(1), enabled: single },
 	{ id: "object.backward", label: "Send backward", group: "Object", keys: ["mod+["], run: () => shiftSelection(-1), enabled: single },
-	{ id: "object.hide", label: "Show / hide", group: "Object", keys: ["shift+mod+h"], run: () => toggleAttr("hidden"), enabled: hasSelection },
-	{ id: "object.lock", label: "Lock / unlock", group: "Object", keys: ["shift+mod+l"], run: () => toggleAttr("locked"), enabled: hasSelection },
+	{ id: "object.hide", label: "Show / hide", group: "Object", keys: ["shift+mod+h"], run: () => toggleAttribute("hidden"), enabled: hasSelection },
+	{ id: "object.lock", label: "Lock / unlock", group: "Object", keys: ["shift+mod+l"], run: () => toggleAttribute("locked"), enabled: hasSelection },
 
 	{ id: "insert.frame", label: "Desktop frame", group: "Insert", run: () => addFrame(FRAME_PRESETS[0]), enabled: notSystem },
 	{ id: "insert.mobile", label: "Mobile frame", group: "Insert", run: () => addFrame(FRAME_PRESETS[3]), enabled: notSystem },
@@ -190,7 +190,7 @@ const CODE_KEYS: Record<string, string> = {
 };
 
 /** The key string of a keyboard event, in the format of `Command.keys`. */
-export function keyOf(event: KeyboardEvent): string {
+export function eventKey(event: KeyboardEvent): string {
 	let key = CODE_KEYS[event.code];
 	if (!key && event.code.startsWith("Key")) key = event.code.slice(3).toLowerCase();
 	if (!key && event.code.startsWith("Digit")) key = event.code.slice(5);

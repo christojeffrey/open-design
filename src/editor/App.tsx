@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { arrowKey, copySelection, cutSelection, paste, selectParent, setTool } from "./actions";
 import { Canvas } from "./Canvas";
-import { commandFor, keyOf } from "./commands";
+import { commandFor, eventKey } from "./commands";
 import { Inspector } from "./Inspector";
 import { LeftPanel } from "./Layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./Menus";
@@ -63,7 +63,7 @@ function onKeyDown(event: KeyboardEvent): void {
 		arrowKey(dx * step, dy * step);
 		return;
 	}
-	const found = commandFor(keyOf(event));
+	const found = commandFor(eventKey(event));
 	if (!found) return;
 	event.preventDefault();
 	if (found.enabled && !found.enabled()) return;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { otherClasses, readProperty, sizeClass, sizeOf, spacingClass, spacingPx, writeProperty } from "../src/core/classes";
+import { otherClasses, readProperty, sizeClass, readSize, spacingClass, spacingPx, writeProperty } from "../src/core/classes";
 
 describe("class properties", () => {
 	const classes = "flex flex-col gap-4 px-6 text-sm text-muted-foreground text-center font-medium bg-primary/80 border border-border rounded-lg hover:bg-muted md:text-lg w-[240px]".split(" ");
@@ -36,10 +36,10 @@ describe("class properties", () => {
 	});
 
 	test("size modes", () => {
-		expect(sizeOf(["w-full"], "width").mode).toBe("fill");
-		expect(sizeOf(["flex-1"], "width").mode).toBe("fill");
-		expect(sizeOf(["w-fit"], "width").mode).toBe("hug");
-		expect(sizeOf(["w-60"], "width")).toMatchObject({ mode: "fixed", px: 240 });
+		expect(readSize(["w-full"], "width").mode).toBe("fill");
+		expect(readSize(["flex-1"], "width").mode).toBe("fill");
+		expect(readSize(["w-fit"], "width").mode).toBe("hug");
+		expect(readSize(["w-60"], "width")).toMatchObject({ mode: "fixed", px: 240 });
 		expect(sizeClass("height", "fixed", 37)).toBe("h-[37px]");
 	});
 });

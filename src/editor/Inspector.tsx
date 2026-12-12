@@ -1,6 +1,6 @@
 /** The right panel: Design, Prototype and Code tabs for the selection. */
-import { classesOf } from "../core/edit";
-import { attrString, isComponentTag } from "../core/parse";
+import { nodeClasses } from "../core/edit";
+import { stringAttribute, isComponentTag } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { createComponentFromSelection, isPositioned } from "./actions";
 import { CodeTab } from "./inspector/CodeTab";
@@ -26,7 +26,7 @@ export function Inspector() {
 	if (count > 1) design = <MultiDesign />;
 	else if (!node || !path) design = <PageDesign />;
 	else {
-		const title = attrString(node, "name") ?? node.tag;
+		const title = stringAttribute(node, "name") ?? node.tag;
 		const kinds: Record<string, [IconName, string, React.ReactNode]> = {
 			Section: ["SquareDashed", "Section", <SectionDesign path={path} node={node} />],
 			Frame: ["Frame", "Frame", <><FrameDesign path={path} node={node} /><DesignSections paths={[path]} node={node} frame /></>],
@@ -44,7 +44,7 @@ export function Inspector() {
 		const showClasses = !["Section", "Component", "Prop", "Variant", "Collection", "Variable", "TextStyle"].includes(node.tag);
 		design = (
 			<>
-				<Header icon={icon} iconClassName={iconClassName} title={node.tag === "Icon" ? (attrString(node, "name") ?? "icon") : title} kind={kind} node={node}>
+				<Header icon={icon} iconClassName={iconClassName} title={node.tag === "Icon" ? (stringAttribute(node, "name") ?? "icon") : title} kind={kind} node={node}>
 					{!isPositioned(node) && !["Prop", "Variant", "Collection", "Variable", "TextStyle", "Icon"].includes(node.tag) && !instance && pageName !== SYSTEM_PAGE && (
 						<button type="button" className="btn small" onClick={createComponentFromSelection} title="Create component (⌥⌘K)">
 							<Icon name="Component" size={12} /> Make component
@@ -52,7 +52,7 @@ export function Inspector() {
 					)}
 				</Header>
 				{body}
-				{showClasses && <OtherClasses path={path} classes={classesOf(node)} />}
+				{showClasses && <OtherClasses path={path} classes={nodeClasses(node)} />}
 				{showClasses && <Attributes path={path} node={node} skip={new Set(instance ? (project.components.get(node.tag)?.props.map((p) => p.name) ?? []) : [])} />}
 			</>
 		);

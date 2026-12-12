@@ -12,7 +12,7 @@
  * It compiles to CSS: the first mode on :root, each other mode on `.<mode>`, color variables
  * as Tailwind colors (`bg-primary`), and each text style as the utility `type-<name>`.
  */
-import { type Doc, type ElementNode, type Path, attrString, childPath, elements } from "./parse";
+import { type DesignTree, type ElementNode, type Path, stringAttribute, childPath, elements } from "./parse";
 import { escapeHtml } from "./render";
 
 export const SYSTEM_PAGE = "system";
@@ -34,13 +34,13 @@ export const TOKEN_NAME = /^[a-z][a-z0-9-]*$/;
 
 /** The modes of a `<Collection>`; a collection with no `modes` has the one mode `value`. */
 export function collectionModes(node: ElementNode): string[] {
-	return (attrString(node, "modes") ?? "value").split(/\s+/).filter(Boolean);
+	return (stringAttribute(node, "modes") ?? "value").split(/\s+/).filter(Boolean);
 }
 
-export function readSystem(doc: Doc | null): System {
+export function readSystem(designTree: DesignTree | null): System {
 	const system: System = { collections: [], textStyles: [], textStylesPath: null };
-	if (!doc) return system;
-	elements(doc.children).forEach((node, index) => {
+	if (!designTree) return system;
+	elements(designTree.children).forEach((node, index) => {
 		const path = String(index);
 		if (node.tag === "Collection") {
 			const modes = collectionModes(node);
@@ -48,15 +48,15 @@ export function readSystem(doc: Doc | null): System {
 			elements(node.children).forEach((child, i) => {
 				if (child.tag !== "Variable") return;
 				const values: Record<string, string> = {};
-				const fallback = attrString(child, "value");
-				for (const mode of modes) values[mode] = attrString(child, mode) ?? fallback ?? "";
-				const type = variableType(attrString(child, "type")) ?? "color";
-				variables.push({ name: attrString(child, "name") ?? "", type, values, path: childPath(path, i), line: child.line });
+				const fallback = stringAttribute(child, "value");
+				for (const mode of modes) values[mode] = stringAttribute(child, mode) ?? fallback ?? "";
+				const type = variableType(stringAttribute(child, "type")) ?? "color";
+				variables.push({ name: stringAttribute(child, "name") ?? "", type, values, path: childPath(path, i), line: child.line });
 			});
-			system.collections.push({ name: attrString(node, "name") ?? "Collection", modes, variables, path, line: node.line });
+			system.collections.push({ name: stringAttribute(node, "name") ?? "Collection", modes, variables, path, line: node.line });
 		} else if (node.tag === "TextStyle") {
 			system.textStylesPath ??= path;
-			system.textStyles.push({ name: attrString(node, "name") ?? "", classes: attrString(node, "class") ?? "", path, line: node.line });
+			system.textStyles.push({ name: stringAttribute(node, "name") ?? "", classes: stringAttribute(node, "class") ?? "", path, line: node.line });
 		}
 	});
 	return system;
@@ -67,7 +67,7 @@ export function colorVariables(system: System): Variable[] {
 }
 
 /** The modes a frame can pick: those of the collections with more than one mode. */
-export function modesOf(system: System): string[] {
+export function frameModes(system: System): string[] {
 	return [...new Set(system.collections.filter((c) => c.modes.length > 1).flatMap((c) => c.modes))];
 }
 

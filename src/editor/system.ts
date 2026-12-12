@@ -1,8 +1,8 @@
 /** Commands of the system page: collections, modes, variables and text styles. */
-import { insertNode, removeAttr, setAttr, setAttrs } from "../core/edit";
-import { type Path, attrString, elements } from "../core/parse";
+import { insertNode, removeAttribute, setAttribute, setAttributes } from "../core/edit";
+import { type Path, stringAttribute, elements } from "../core/parse";
 import { SYSTEM_PAGE, TOKEN_NAME, type VariableType, collectionModes } from "../core/tokens";
-import { nodeOf } from "./actions";
+import { pageNode } from "./actions";
 import { createPage } from "./pages";
 import { confirm, edit, getState, prompt, select, toast } from "./store";
 
@@ -42,7 +42,7 @@ export async function openSystem(): Promise<void> {
 
 export function addCollection(): void {
 	const page = systemPage();
-	if (!page?.doc) return;
+	if (!page?.designTree) return;
 	prompt({
 		title: "New collection",
 		label: "Name",
@@ -61,7 +61,7 @@ export function addCollection(): void {
 
 export function addVariable(collection: Path, type: VariableType): void {
 	const page = systemPage();
-	const node = nodeOf(collection, page);
+	const node = pageNode(collection, page);
 	if (!node) return;
 	const taken = new Set(getState().project.system.collections.flatMap((systemCollection) => systemCollection.variables.map((variable) => variable.name)));
 	let n = 1;
@@ -75,7 +75,7 @@ export function addVariable(collection: Path, type: VariableType): void {
 }
 
 export function addMode(collection: Path): void {
-	const node = nodeOf(collection, systemPage());
+	const node = pageNode(collection, systemPage());
 	if (!node) return;
 	const modes = collectionModes(node);
 	prompt({
@@ -88,10 +88,10 @@ export function addMode(collection: Path): void {
 			if (!TOKEN_NAME.test(mode)) return TOKEN_NAME_RULE;
 			if (modes.includes(mode)) return `The mode ${mode} exists`;
 			edit((source) => {
-				let next = setAttr(source, collection, "modes", [...modes, mode].join(" "));
+				let next = setAttribute(source, collection, "modes", [...modes, mode].join(" "));
 				elements(node.children).forEach((child, i) => {
-					const copy = attrString(child, modes[0]) ?? attrString(child, "value");
-					if (copy !== undefined) next = setAttr(next, `${collection}.${i}`, mode, copy);
+					const copy = stringAttribute(child, modes[0]) ?? stringAttribute(child, "value");
+					if (copy !== undefined) next = setAttribute(next, `${collection}.${i}`, mode, copy);
 				});
 				return next;
 			}, SYSTEM_PAGE);
@@ -101,26 +101,26 @@ export function addMode(collection: Path): void {
 }
 
 export function removeMode(collection: Path, mode: string): void {
-	const node = nodeOf(collection, systemPage());
+	const node = pageNode(collection, systemPage());
 	if (!node) return;
 	const modes = collectionModes(node).filter((kept) => kept !== mode);
 	if (modes.length === 0) return toast("A collection keeps one mode", "error");
 	edit((source) => {
-		let next = setAttr(source, collection, "modes", modes.join(" "));
+		let next = setAttribute(source, collection, "modes", modes.join(" "));
 		elements(node.children).forEach((_, i) => {
-			next = removeAttr(next, `${collection}.${i}`, mode);
+			next = removeAttribute(next, `${collection}.${i}`, mode);
 		});
 		return next;
 	}, SYSTEM_PAGE);
 }
 
 export function setVariable(path: Path, values: Record<string, string | null>): void {
-	edit((source) => setAttrs(source, path, values), SYSTEM_PAGE);
+	edit((source) => setAttributes(source, path, values), SYSTEM_PAGE);
 }
 
 export function addTextStyle(): void {
-	const doc = systemPage()?.doc;
-	if (!doc) return;
+	const designTree = systemPage()?.designTree;
+	if (!designTree) return;
 	prompt({
 		title: "New text style",
 		label: "Name",
@@ -130,7 +130,7 @@ export function addTextStyle(): void {
 		onSubmit: (name) => {
 			if (!TOKEN_NAME.test(name)) return TOKEN_NAME_RULE;
 			if (getState().project.system.textStyles.some((textStyle) => textStyle.name === name)) return `The text style ${name} exists`;
-			const index = elements(doc.children).length;
+			const index = elements(designTree.children).length;
 			edit((source) => insertNode(source, null, index, `<TextStyle name="${name}" class="text-sm" />`), SYSTEM_PAGE);
 			select(String(index), SYSTEM_PAGE);
 			return null;

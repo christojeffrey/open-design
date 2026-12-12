@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { type PropertyId, colorOf, readProperty, spacingClass, spacingPx, writeProperty } from "../../core/classes";
-import { classesOf, removeAttr, setAttr, setClasses } from "../../core/edit";
-import type { AttrValue, Path } from "../../core/parse";
-import { nodeOf } from "../actions";
+import { type PropertyId, parseColor, readProperty, spacingClass, spacingPx, writeProperty } from "../../core/classes";
+import { nodeClasses, removeAttribute, setAttribute, setClasses } from "../../core/edit";
+import type { AttributeValue, Path } from "../../core/parse";
+import { pageNode } from "../actions";
 import { type ColorToken, tokenColor } from "../palette";
 import { currentPage, edit } from "../store";
 import { Icon, type IconName, NumberInput, Popover, Swatch } from "../ui";
@@ -12,8 +12,8 @@ export function editClasses(paths: Path[], change: (classes: string[]) => string
 	edit((text) => {
 		let next = text;
 		for (const path of paths) {
-			const node = nodeOf(path, page);
-			if (node) next = setClasses(next, path, change(classesOf(node)));
+			const node = pageNode(path, page);
+			if (node) next = setClasses(next, path, change(nodeClasses(node)));
 		}
 		return next;
 	});
@@ -23,8 +23,8 @@ export function setProperty(paths: Path[], id: PropertyId, value: string | null)
 	editClasses(paths, (classes) => writeProperty(classes, id, value));
 }
 
-export function setOrRemove(path: Path, name: string, value: AttrValue | null, page?: string) {
-	edit((text) => (value === null || value === "" ? removeAttr(text, path, name) : setAttr(text, path, name, value)), page);
+export function setOrRemove(path: Path, name: string, value: AttributeValue | null, page?: string) {
+	edit((text) => (value === null || value === "" ? removeAttribute(text, path, name) : setAttribute(text, path, name, value)), page);
 }
 
 // ── Small parts ─────────────────────────────────────────────────
@@ -45,7 +45,7 @@ export function Labeled({ label, children }: { label: string; children: React.Re
 export function ColorField({ classes, prefix, id, paths, palette }: { classes: string[]; prefix: string; id: PropertyId; paths: Path[]; palette: ColorToken[] }) {
 	const [anchor, setAnchor] = useState<DOMRect | null>(null);
 	const current = readProperty(classes, id);
-	const color = colorOf(current);
+	const color = parseColor(current);
 	const swatch = tokenColor(palette, color?.token);
 	return (
 		<Row className="color-row">

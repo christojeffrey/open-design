@@ -4,7 +4,7 @@
  */
 import { twMerge } from "tailwind-merge";
 import { iconByFileName } from "./icons";
-import { type Doc, type ElementNode, type Node, type Path, attrNumber, attrString, childPath, elements, isComponentTag } from "./parse";
+import { type DesignTree, type ElementNode, type Node, type Path, numberAttribute, stringAttribute, childPath, elements, isComponentTag } from "./parse";
 
 export type PropDefinition = { name: string; values: string[] | null; default: string };
 export type VariantDefinition = { when: Record<string, string>; classes: string };
@@ -36,7 +36,7 @@ const INSTANCE_ATTRIBUTES_THAT_ARE_NOT_PROPS = new Set([...LAYER_ATTRIBUTES, "id
 const DESIGN_ATTRIBUTES = new Set(["goto", "class", "name", "locked"]);
 
 /** What an instance passes to the root element of its component. */
-type InstanceRoot = { classes: string; attrs: Record<string, string | null> };
+type InstanceRoot = { classes: string; attributes: Record<string, string | null> };
 
 export function escapeHtml(value: string): string {
 	return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -50,26 +50,26 @@ function reportProblem(context: RenderContext, node: ElementNode, message: strin
 	context.problems.push({ page: context.page, line: node.line, message, level });
 }
 
-export function collectComponents(page: string, doc: Doc, into: Map<string, ComponentDefinition>): void {
-	elements(doc.children).forEach((node, index) => {
+export function collectComponents(page: string, designTree: DesignTree, into: Map<string, ComponentDefinition>): void {
+	elements(designTree.children).forEach((node, index) => {
 		if (node.tag !== "Component") return;
-		const name = attrString(node, "name");
+		const name = stringAttribute(node, "name");
 		if (!name) return;
 		const props: PropDefinition[] = [];
 		const variants: VariantDefinition[] = [];
 		const body: ElementNode[] = [];
 		for (const child of elements(node.children)) {
 			if (child.tag === "Prop") {
-				const values = attrString(child, "values")?.split(/\s+/).filter(Boolean) ?? null;
+				const values = stringAttribute(child, "values")?.split(/\s+/).filter(Boolean) ?? null;
 				props.push({
-					name: attrString(child, "name") ?? "",
+					name: stringAttribute(child, "name") ?? "",
 					values,
-					default: attrString(child, "default") ?? values?.[0] ?? "",
+					default: stringAttribute(child, "default") ?? values?.[0] ?? "",
 				});
 			} else if (child.tag === "Variant") {
 				const when: Record<string, string> = {};
-				for (const attribute of child.attrs) if (attribute.name !== "class") when[attribute.name] = String(attribute.value);
-				variants.push({ when, classes: attrString(child, "class") ?? "" });
+				for (const attribute of child.attributes) if (attribute.name !== "class") when[attribute.name] = String(attribute.value);
+				variants.push({ when, classes: stringAttribute(child, "class") ?? "" });
 			} else {
 				body.push(child);
 			}
@@ -112,9 +112,9 @@ function renderChildren(nodes: Node[], base: Path | null, scope: Scope, context:
 	return html;
 }
 
-function attrsHtml(attrs: Record<string, string | null>): string {
+function attributesHtml(attributes: Record<string, string | null>): string {
 	let html = "";
-	for (const [name, value] of Object.entries(attrs)) {
+	for (const [name, value] of Object.entries(attributes)) {
 		if (value === null) continue;
 		html += value === "" && name !== "class" ? ` ${name}` : ` ${name}="${escapeHtml(value)}"`;
 	}
@@ -130,7 +130,7 @@ function renderNode(node: ElementNode, path: Path | null, scope: Scope, context:
 		return renderChildren(node.children, null, scope, context);
 	}
 	if (node.tag === "Text") {
-		const name = attrString(node, "prop") ?? "";
+		const name = stringAttribute(node, "prop") ?? "";
 		return escapeText(scope.props?.[name] ?? "");
 	}
 	if (node.tag === "Icon") {
@@ -140,40 +140,40 @@ function renderNode(node: ElementNode, path: Path | null, scope: Scope, context:
 		return renderInstance(node, path, scope, context, instanceRoot);
 	}
 
-	const attrs: Record<string, string | null> = {};
-	for (const attribute of node.attrs) {
+	const attributes: Record<string, string | null> = {};
+	for (const attribute of node.attributes) {
 		if (DESIGN_ATTRIBUTES.has(attribute.name)) continue;
-		attrs[attribute.name] = attribute.value === true ? "" : substitute(String(attribute.value), scope);
+		attributes[attribute.name] = attribute.value === true ? "" : substitute(String(attribute.value), scope);
 	}
-	if (path && node.attrs.some((attribute) => attribute.name === "locked")) attrs["data-locked"] = "";
-	const goto = attrString(node, "goto");
-	const classes = twMerge(substitute(attrString(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
-	const all: Record<string, string | null> = { class: classes || null, ...attrs, ...instanceRoot?.attrs };
-	all["data-node"] = path ?? instanceRoot?.attrs["data-node"] ?? null;
-	all["data-goto"] = goto ? resolveGoto(context.page, goto) : (instanceRoot?.attrs["data-goto"] ?? null);
+	if (path && node.attributes.some((attribute) => attribute.name === "locked")) attributes["data-locked"] = "";
+	const goto = stringAttribute(node, "goto");
+	const classes = twMerge(substitute(stringAttribute(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
+	const all: Record<string, string | null> = { class: classes || null, ...attributes, ...instanceRoot?.attributes };
+	all["data-node"] = path ?? instanceRoot?.attributes["data-node"] ?? null;
+	all["data-goto"] = goto ? resolveGoto(context.page, goto) : (instanceRoot?.attributes["data-goto"] ?? null);
 	if (node.tag === "input" || node.tag === "textarea") all.readonly = "";
-	const open = `<${node.tag}${attrsHtml(all)}>`;
+	const open = `<${node.tag}${attributesHtml(all)}>`;
 	if (VOID_TAGS.has(node.tag)) return open;
 	return `${open}${renderChildren(node.children, path, scope, context)}</${node.tag}>`;
 }
 
 function iconSvg(node: ElementNode, path: Path | null, scope: Scope, context: RenderContext, instanceRoot?: InstanceRoot): string {
-	const name = substitute(attrString(node, "name") ?? "", scope);
+	const name = substitute(stringAttribute(node, "name") ?? "", scope);
 	const iconNode = iconByFileName(name);
-	const classes = twMerge("size-4 shrink-0", substitute(attrString(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
-	const attrs = attrsHtml({
+	const classes = twMerge("size-4 shrink-0", substitute(stringAttribute(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
+	const attributes = attributesHtml({
 		class: classes,
-		"data-node": path ?? instanceRoot?.attrs["data-node"] ?? null,
-		"data-goto": instanceRoot?.attrs["data-goto"] ?? null,
+		"data-node": path ?? instanceRoot?.attributes["data-node"] ?? null,
+		"data-goto": instanceRoot?.attributes["data-goto"] ?? null,
 	});
 	if (!iconNode) {
 		reportProblem(context, node, `icon "${name}" is not a lucide icon`);
-		return `<span${attrs}></span>`;
+		return `<span${attributes}></span>`;
 	}
 	const children = iconNode
-		.map(([tag, props]) => `<${tag}${attrsHtml(Object.fromEntries(Object.entries(props).map(([key, value]) => [key, value === undefined ? null : String(value)])))}/>`)
+		.map(([tag, props]) => `<${tag}${attributesHtml(Object.fromEntries(Object.entries(props).map(([key, value]) => [key, value === undefined ? null : String(value)])))}/>`)
 		.join("");
-	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${attrs}>${children}</svg>`;
+	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${attributes}>${children}</svg>`;
 }
 
 /** The value of each prop: the given value, else the default. A value outside the prop's list is a problem. */
@@ -197,22 +197,22 @@ function variantClasses(componentDefinition: ComponentDefinition, values: Record
 
 function renderInstance(node: ElementNode, path: Path | null, scope: Scope, context: RenderContext, instanceRoot?: InstanceRoot): string {
 	const componentDefinition = context.components.get(node.tag);
-	const goto = attrString(node, "goto");
-	const dataGoto = goto ? resolveGoto(context.page, goto) : (instanceRoot?.attrs["data-goto"] ?? null);
+	const goto = stringAttribute(node, "goto");
+	const dataGoto = goto ? resolveGoto(context.page, goto) : (instanceRoot?.attributes["data-goto"] ?? null);
 	if (!componentDefinition) {
 		reportProblem(context, node, `component <${node.tag}> does not exist`);
-		return `<div${attrsHtml({ "data-node": path, class: "border border-dashed border-red-500 text-red-600 p-2 text-xs" })}>Unknown component ${escapeText(node.tag)}</div>`;
+		return `<div${attributesHtml({ "data-node": path, class: "border border-dashed border-red-500 text-red-600 p-2 text-xs" })}>Unknown component ${escapeText(node.tag)}</div>`;
 	}
 	const given: Record<string, string> = {};
-	for (const attribute of node.attrs) given[attribute.name] = attribute.value === true ? "true" : substitute(String(attribute.value), scope);
+	for (const attribute of node.attributes) given[attribute.name] = attribute.value === true ? "true" : substitute(String(attribute.value), scope);
 	const values = propValues(componentDefinition, given, node, context);
 	const propNames = new Set(componentDefinition.props.map((prop) => prop.name));
-	for (const attribute of node.attrs) {
+	for (const attribute of node.attributes) {
 		if (!propNames.has(attribute.name) && !INSTANCE_ATTRIBUTES_THAT_ARE_NOT_PROPS.has(attribute.name)) {
 			reportProblem(context, node, `<${componentDefinition.name}> has no prop "${attribute.name}"`, "warning");
 		}
 	}
-	const classes = twMerge(...variantClasses(componentDefinition, values), substitute(attrString(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
+	const classes = twMerge(...variantClasses(componentDefinition, values), substitute(stringAttribute(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
 	const inner: Scope = {
 		props: values,
 		slot: { nodes: node.children, base: path, scope },
@@ -220,15 +220,15 @@ function renderInstance(node: ElementNode, path: Path | null, scope: Scope, cont
 	};
 	const [root, ...rest] = componentDefinition.body;
 	if (!root) return "";
-	const hasAttribute = (name: string) => node.attrs.some((attribute) => attribute.name === name);
+	const hasAttribute = (name: string) => node.attributes.some((attribute) => attribute.name === name);
 	const rootHtml = renderNode(root, null, inner, context, {
 		classes,
-		attrs: {
-			"data-node": path ?? instanceRoot?.attrs["data-node"] ?? null,
+		attributes: {
+			"data-node": path ?? instanceRoot?.attributes["data-node"] ?? null,
 			"data-goto": dataGoto,
 			"data-instance": componentDefinition.name,
-			hidden: hasAttribute("hidden") ? "" : (instanceRoot?.attrs.hidden ?? null),
-			"data-locked": hasAttribute("locked") ? "" : (instanceRoot?.attrs["data-locked"] ?? null),
+			hidden: hasAttribute("hidden") ? "" : (instanceRoot?.attributes.hidden ?? null),
+			"data-locked": hasAttribute("locked") ? "" : (instanceRoot?.attributes["data-locked"] ?? null),
 		},
 	});
 	return rootHtml + rest.map((restNode) => renderNode(restNode, null, inner, context)).join("");
@@ -252,55 +252,55 @@ export type FrameInfo = {
 
 export type SectionInfo = { name: string; path: Path; x: number; y: number; line: number; frames: FrameInfo[] };
 
-export function framesOf(page: string, doc: Doc): { sections: SectionInfo[]; frames: FrameInfo[] } {
+export function sectionsAndFrames(page: string, designTree: DesignTree): { sections: SectionInfo[]; frames: FrameInfo[] } {
 	const sections: SectionInfo[] = [];
 	const frames: FrameInfo[] = [];
-	const frameOf = (node: ElementNode, path: Path, section: SectionInfo | null): FrameInfo => ({
+	const frameInfo = (node: ElementNode, path: Path, section: SectionInfo | null): FrameInfo => ({
 		page,
-		id: attrString(node, "id") ?? path,
-		name: attrString(node, "name") ?? attrString(node, "id") ?? "Frame",
+		id: stringAttribute(node, "id") ?? path,
+		name: stringAttribute(node, "name") ?? stringAttribute(node, "id") ?? "Frame",
 		path,
 		sectionPath: section?.path ?? null,
-		x: (section?.x ?? 0) + attrNumber(node, "x"),
-		y: (section?.y ?? 0) + attrNumber(node, "y"),
-		w: attrNumber(node, "w", 1440),
-		h: attrNumber(node, "h", 900),
+		x: (section?.x ?? 0) + numberAttribute(node, "x"),
+		y: (section?.y ?? 0) + numberAttribute(node, "y"),
+		w: numberAttribute(node, "w", 1440),
+		h: numberAttribute(node, "h", 900),
 		line: node.line,
 		node,
 	});
-	elements(doc.children).forEach((node, index) => {
+	elements(designTree.children).forEach((node, index) => {
 		const path = String(index);
 		if (node.tag === "Section") {
 			const section: SectionInfo = {
-				name: attrString(node, "name") ?? "Section",
+				name: stringAttribute(node, "name") ?? "Section",
 				path,
-				x: attrNumber(node, "x"),
-				y: attrNumber(node, "y"),
+				x: numberAttribute(node, "x"),
+				y: numberAttribute(node, "y"),
 				line: node.line,
 				frames: [],
 			};
 			elements(node.children).forEach((child, childIndex) => {
-				if (child.tag === "Frame") section.frames.push(frameOf(child, childPath(path, childIndex), section));
+				if (child.tag === "Frame") section.frames.push(frameInfo(child, childPath(path, childIndex), section));
 			});
 			sections.push(section);
 			frames.push(...section.frames);
 		} else if (node.tag === "Frame") {
-			frames.push(frameOf(node, path, null));
+			frames.push(frameInfo(node, path, null));
 		}
 	});
 	return { sections, frames };
 }
 
 export function renderFrame(frame: FrameInfo, context: RenderContext): string {
-	const classes = attrString(frame.node, "class") ?? "";
-	const attrs = attrsHtml({
+	const classes = stringAttribute(frame.node, "class") ?? "";
+	const attributes = attributesHtml({
 		"data-node": frame.path,
 		"data-frame": frame.id,
-		"data-theme": attrString(frame.node, "theme") ?? null,
+		"data-theme": stringAttribute(frame.node, "theme") ?? null,
 		class: twMerge("relative overflow-hidden", classes),
 		style: `width:${frame.w}px;height:${frame.h}px`,
 	});
-	return `<div${attrs}>${renderChildren(frame.node.children, frame.path, ROOT_SCOPE, context)}</div>`;
+	return `<div${attributes}>${renderChildren(frame.node.children, frame.path, ROOT_SCOPE, context)}</div>`;
 }
 
 /** Every combination of the props that have a list of values, at most `limit`. */
@@ -321,11 +321,11 @@ export function renderComponentSet(componentDefinition: ComponentDefinition, con
 		const label = Object.entries(combination)
 			.map(([name, value]) => `${name}=${value}`)
 			.join(", ");
-		const attrs = Object.entries(combination).map(([name, value]) => ({ name, value, start: 0, end: 0 }));
+		const attributes = Object.entries(combination).map(([name, value]) => ({ name, value, start: 0, end: 0 }));
 		for (const prop of componentDefinition.props) {
-			if (!prop.values) attrs.push({ name: prop.name, value: prop.default || prop.name, start: 0, end: 0 });
+			if (!prop.values) attributes.push({ name: prop.name, value: prop.default || prop.name, start: 0, end: 0 });
 		}
-		const instance: ElementNode = { ...componentDefinition.node, tag: componentDefinition.name, attrs, children: [] };
+		const instance: ElementNode = { ...componentDefinition.node, tag: componentDefinition.name, attributes: attributes, children: [] };
 		const html = renderInstance(instance, null, ROOT_SCOPE, { ...context, problems: [] });
 		return `<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><div style="font:11px/1.3 ui-sans-serif,system-ui;color:#8a8f98">${escapeText(label || componentDefinition.name)}</div><div>${html}</div></div>`;
 	});

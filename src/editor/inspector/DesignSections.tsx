@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { FONT_SIZES, FONT_WEIGHTS, LEADINGS, type PropertyId, RADII, SHADOWS, type SizeMode, TRACKINGS, otherClasses, readProperty, sizeClass, sizeOf, spacingClass, spacingPx, writeProperty } from "../../core/classes";
-import { classesOf, setAttr, setClasses } from "../../core/edit";
-import { type ElementNode, type Path, isComponentTag, parentPath, textOf } from "../../core/parse";
+import { FONT_SIZES, FONT_WEIGHTS, LEADINGS, type PropertyId, RADII, SHADOWS, type SizeMode, TRACKINGS, otherClasses, readProperty, sizeClass, readSize, spacingClass, spacingPx, writeProperty } from "../../core/classes";
+import { nodeClasses, setAttribute, setClasses } from "../../core/edit";
+import { type ElementNode, type Path, isComponentTag, parentPath, elementText } from "../../core/parse";
 import { LAYER_ATTRIBUTES } from "../../core/render";
-import { nodeOf } from "../actions";
+import { pageNode } from "../actions";
 import { type ColorToken, usePalette } from "../palette";
 import { edit, useStore } from "../store";
 import { Icon, IconButton, NumberInput, PanelSection, Segmented, TextInput } from "../ui";
@@ -16,8 +16,8 @@ const TEXT_PROPERTIES: PropertyId[] = ["fontSize", "fontWeight", "textAlign", "l
 
 /** A layer shows the Typography section when it holds text or already sets a text property for its children. */
 export function hasText(node: ElementNode): boolean {
-	const classes = classesOf(node);
-	return TEXT_TAGS.has(node.tag) || isComponentTag(node.tag) || !!textOf(node)?.trim() || TEXT_PROPERTIES.some((id) => readProperty(classes, id) !== undefined);
+	const classes = nodeClasses(node);
+	return TEXT_TAGS.has(node.tag) || isComponentTag(node.tag) || !!elementText(node)?.trim() || TEXT_PROPERTIES.some((id) => readProperty(classes, id) !== undefined);
 }
 
 const SIZE_MODES: { mode: SizeMode["mode"]; label: string }[] = [
@@ -29,14 +29,14 @@ const SIZE_MODES: { mode: SizeMode["mode"]; label: string }[] = [
 
 /** Fill in the main axis of a flex parent is `flex-1`; otherwise it is `w-full` or `h-full`. */
 function fillClass(axis: "width" | "height", paths: Path[]): string {
-	const parentNode = paths.length === 1 ? nodeOf(parentPath(paths[0])) : undefined;
-	const parentClasses = parentNode ? classesOf(parentNode) : [];
+	const parentNode = paths.length === 1 ? pageNode(parentPath(paths[0])) : undefined;
+	const parentClasses = parentNode ? nodeClasses(parentNode) : [];
 	const row = readProperty(parentClasses, "display")?.endsWith("flex") && !readProperty(parentClasses, "direction")?.startsWith("flex-col");
 	return axis === "width" && row ? "flex-1" : axis === "width" ? "w-full" : "h-full";
 }
 
 function SizeField({ axis, classes, paths }: { axis: "width" | "height"; classes: string[]; paths: Path[] }) {
-	const size = sizeOf(classes, axis);
+	const size = readSize(classes, axis);
 	const letter = axis === "width" ? "W" : "H";
 	const setMode = (mode: SizeMode["mode"]) => setProperty(paths, axis, mode === "fill" ? fillClass(axis, paths) : sizeClass(axis, mode, size.px));
 	return (
@@ -91,7 +91,7 @@ function setLayoutKind(paths: Path[], kind: LayoutKind): void {
 const ALIGNMENTS = ["start", "center", "end"] as const;
 type Alignment = (typeof ALIGNMENTS)[number];
 
-function alignmentOf(className: string | undefined): Alignment | null {
+function parseAlignment(className: string | undefined): Alignment | null {
 	const value = className?.slice(className.indexOf("-") + 1);
 	return ALIGNMENTS.find((alignment) => alignment === value) ?? null;
 }
@@ -103,8 +103,8 @@ function alignmentOf(className: string | undefined): Alignment | null {
 function AlignGrid({ classes, paths, column }: { classes: string[]; paths: Path[]; column: boolean }) {
 	const justify = readProperty(classes, "justify");
 	const between = justify === "justify-between";
-	const main = between ? null : (alignmentOf(justify) ?? "start");
-	const cross = alignmentOf(readProperty(classes, "align"));
+	const main = between ? null : (parseAlignment(justify) ?? "start");
+	const cross = parseAlignment(readProperty(classes, "align"));
 	const pick = (mainAt: Alignment, crossAt: Alignment) =>
 		editClasses(paths, (c) => {
 			const aligned = writeProperty(c, "align", `items-${crossAt}`);
@@ -397,12 +397,12 @@ const ATTRIBUTES_WITH_OWN_CONTROL = new Set([...LAYER_ATTRIBUTES, "id", "x", "y"
 
 export function Attributes({ path, node, skip }: { path: Path; node: ElementNode; skip: Set<string> }) {
 	const [name, setName] = useState("");
-	const attrs = node.attrs.filter((a) => !skip.has(a.name) && !ATTRIBUTES_WITH_OWN_CONTROL.has(a.name));
+	const attributes = node.attributes.filter((a) => !skip.has(a.name) && !ATTRIBUTES_WITH_OWN_CONTROL.has(a.name));
 	return (
 		<PanelSection title="Attributes" id="attrs" defaultOpen={false}>
-			{attrs.map((a) => (
-				<Row key={a.name} className="attr-row">
-					<span className="attr-name mono">{a.name}</span>
+			{attributes.map((a) => (
+				<Row key={a.name} className="attribute-row">
+					<span className="attribute-name mono">{a.name}</span>
 					<TextInput label={a.name} value={a.value === true ? "" : String(a.value)} onCommit={(v) => setOrRemove(path, a.name, v === "" ? true : v)} />
 					<IconButton icon="X" title={`Remove ${a.name}`} onClick={() => setOrRemove(path, a.name, null)} />
 				</Row>
@@ -415,7 +415,7 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 				onChange={(e) => setName(e.target.value)}
 				onKeyDown={(e) => {
 					if (e.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name)) {
-						edit((text) => setAttr(text, path, name, ""));
+						edit((text) => setAttribute(text, path, name, ""));
 						setName("");
 					}
 				}}
@@ -428,7 +428,7 @@ export function DesignSections({ paths, node, frame }: { paths: Path[]; node: El
 	const palette = usePalette();
 	const textStyles = useStore((s) => s.project.system.textStyles);
 	const styles = useMemo(() => textStyles.map((t) => t.name), [textStyles]);
-	const classes = classesOf(node);
+	const classes = nodeClasses(node);
 	return (
 		<>
 			{!frame && <SizeSection classes={classes} paths={paths} />}

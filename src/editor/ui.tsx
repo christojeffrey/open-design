@@ -25,7 +25,7 @@ export function Icon({ name, size = 14, className }: { name: IconName; size?: nu
 			strokeLinejoin="round"
 			aria-hidden="true"
 		>
-			{data.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
+			{data.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}
 		</svg>
 	);
 }

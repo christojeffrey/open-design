@@ -127,7 +127,7 @@ export function spacingClass(prefix: string, px: number): string {
 
 export type SizeMode = { mode: "fixed" | "hug" | "fill" | "auto"; px: number | null; className: string | undefined };
 
-export function sizeOf(classes: string[], axis: "width" | "height"): SizeMode {
+export function readSize(classes: string[], axis: "width" | "height"): SizeMode {
 	const className = readProperty(classes, axis);
 	if (!className) return { mode: "auto", px: null, className: undefined };
 	if (/-(fit)$/.test(className)) return { mode: "hug", px: null, className };
@@ -151,7 +151,7 @@ export const LEADINGS = ["none", "tight", "snug", "normal", "relaxed", "loose"];
 export const TRACKINGS = ["tighter", "tight", "normal", "wide", "wider", "widest"];
 
 /** Color name of a fill/text/border class: `bg-primary/50` → { token: "primary", alpha: 50 }. */
-export function colorOf(className: string | undefined): { token: string; alpha: number | null } | null {
+export function parseColor(className: string | undefined): { token: string; alpha: number | null } | null {
 	if (!className) return null;
 	const value = className.slice(className.indexOf("-") + 1);
 	const [token, alpha] = value.split("/");

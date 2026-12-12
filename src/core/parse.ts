@@ -3,11 +3,11 @@
  * Every node keeps its source offsets, so an edit splices only the text it changes.
  */
 
-export type AttrValue = string | number | true;
+export type AttributeValue = string | number | true;
 
-export type Attr = {
+export type Attribute = {
 	name: string;
-	value: AttrValue;
+	value: AttributeValue;
 	/** Offset of the first character of the name. */
 	start: number;
 	/** Offset after the value (or after the name for a bare attribute). */
@@ -17,7 +17,7 @@ export type Attr = {
 export type ElementNode = {
 	type: "element";
 	tag: string;
-	attrs: Attr[];
+	attributes: Attribute[];
 	children: Node[];
 	start: number;
 	end: number;
@@ -34,7 +34,7 @@ export type TextNode = { type: "text"; value: string; start: number; end: number
 export type CommentNode = { type: "comment"; value: string; start: number; end: number };
 export type Node = ElementNode | TextNode | CommentNode;
 
-export type Doc = { source: string; children: Node[] };
+export type DesignTree = { source: string; children: Node[] };
 
 export class ParseError extends Error {
 	constructor(
@@ -46,7 +46,7 @@ export class ParseError extends Error {
 	}
 }
 
-function lineOf(source: string, offset: number): number {
+function lineAt(source: string, offset: number): number {
 	let line = 1;
 	for (let i = 0; i < offset && i < source.length; i++) {
 		if (source.charCodeAt(i) === 10) line++;
@@ -54,11 +54,11 @@ function lineOf(source: string, offset: number): number {
 	return line;
 }
 
-export function parse(source: string): Doc {
+export function parse(source: string): DesignTree {
 	let pos = 0;
 
 	const fail = (message: string, at = pos): never => {
-		const line = lineOf(source, at);
+		const line = lineAt(source, at);
 		const column = at - source.lastIndexOf("\n", at - 1);
 		throw new ParseError(message, line, column);
 	};
@@ -82,7 +82,7 @@ export function parse(source: string): Doc {
 		return { type: "comment", value: source.slice(start + 3, close).trim(), start, end: pos };
 	};
 
-	const readAttrValue = (): AttrValue => {
+	const readAttributeValue = (): AttributeValue => {
 		const quote = source[pos];
 		if (quote === '"' || quote === "'") {
 			const close = source.indexOf(quote, pos + 1);
@@ -108,7 +108,7 @@ export function parse(source: string): Doc {
 		const start = pos;
 		pos++; // <
 		const tag = readName();
-		const attrs: Attr[] = [];
+		const attributes: Attribute[] = [];
 		for (;;) {
 			skipSpace();
 			if (pos >= source.length) fail(`<${tag}> has no >`, start);
@@ -118,15 +118,15 @@ export function parse(source: string): Doc {
 				return {
 					type: "element",
 					tag,
-					attrs,
+					attributes: attributes,
 					children: [],
 					start,
 					end: pos,
 					openTagClose,
 					closeStart: pos,
 					selfClosing: true,
-					line: lineOf(source, start),
-					endLine: lineOf(source, pos),
+					line: lineAt(source, start),
+					endLine: lineAt(source, pos),
 				};
 			}
 			if (source[pos] === ">") break;
@@ -134,17 +134,17 @@ export function parse(source: string): Doc {
 				readComment();
 				continue;
 			}
-			const attrStart = pos;
+			const attributeStart = pos;
 			const name = readName();
-			let value: AttrValue = true;
+			let value: AttributeValue = true;
 			skipSpace();
 			if (source[pos] === "=") {
 				pos++;
 				skipSpace();
-				value = readAttrValue();
+				value = readAttributeValue();
 			}
-			if (attrs.some((a) => a.name === name)) fail(`attribute ${name} is set twice`, attrStart);
-			attrs.push({ name, value, start: attrStart, end: pos });
+			if (attributes.some((a) => a.name === name)) fail(`attribute ${name} is set twice`, attributeStart);
+			attributes.push({ name, value, start: attributeStart, end: pos });
 		}
 		const openTagClose = pos;
 		pos++; // >
@@ -152,22 +152,22 @@ export function parse(source: string): Doc {
 		const closeStart = pos;
 		pos += 2; // </
 		const closeName = readName();
-		if (closeName !== tag) fail(`</${closeName}> closes <${tag}> of line ${lineOf(source, start)}`, closeStart);
+		if (closeName !== tag) fail(`</${closeName}> closes <${tag}> of line ${lineAt(source, start)}`, closeStart);
 		skipSpace();
 		if (source[pos] !== ">") fail(`</${tag} has no >`);
 		pos++;
 		return {
 			type: "element",
 			tag,
-			attrs,
+			attributes: attributes,
 			children,
 			start,
 			end: pos,
 			openTagClose,
 			closeStart,
 			selfClosing: false,
-			line: lineOf(source, start),
-			endLine: lineOf(source, pos),
+			line: lineAt(source, start),
+			endLine: lineAt(source, pos),
 		};
 	};
 
@@ -211,25 +211,25 @@ export function elements(nodes: Node[]): ElementNode[] {
 	return nodes.filter((n): n is ElementNode => n.type === "element");
 }
 
-export function attr(node: ElementNode, name: string): AttrValue | undefined {
-	return node.attrs.find((a) => a.name === name)?.value;
+export function attributeValue(node: ElementNode, name: string): AttributeValue | undefined {
+	return node.attributes.find((a) => a.name === name)?.value;
 }
 
-export function attrString(node: ElementNode, name: string): string | undefined {
-	const value = attr(node, name);
+export function stringAttribute(node: ElementNode, name: string): string | undefined {
+	const value = attributeValue(node, name);
 	return value === undefined || value === true ? undefined : String(value);
 }
 
-export function attrNumber(node: ElementNode, name: string, fallback = 0): number {
-	const value = attr(node, name);
+export function numberAttribute(node: ElementNode, name: string, fallback = 0): number {
+	const value = attributeValue(node, name);
 	return typeof value === "number" ? value : Number(value) || fallback;
 }
 
 /** A path is the list of element indices from the document root, written "0.2.1". */
 export type Path = string;
 
-export function nodeAt(doc: Doc, path: Path): ElementNode | undefined {
-	let nodes = doc.children;
+export function nodeAt(designTree: DesignTree, path: Path): ElementNode | undefined {
+	let nodes = designTree.children;
 	let node: ElementNode | undefined;
 	for (const part of path.split(".")) {
 		node = elements(nodes)[Number(part)];
@@ -265,7 +265,7 @@ export function isComponentTag(tag: string): boolean {
 }
 
 /** Plain text of an element whose children are only text. */
-export function textOf(node: ElementNode): string | undefined {
+export function elementText(node: ElementNode): string | undefined {
 	if (node.children.length === 0) return "";
 	if (node.children.every((child) => child.type === "text")) {
 		return node.children.map((child) => (child.type === "text" ? child.value : "")).join(" ");

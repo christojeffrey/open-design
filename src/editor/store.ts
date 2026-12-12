@@ -169,7 +169,7 @@ export function currentPage(s: State = state): Page | undefined {
 
 export function selectedNode(s: State = state) {
 	const page = currentPage(s);
-	return page?.doc && s.selection ? nodeAt(page.doc, s.selection) : undefined;
+	return page?.designTree && s.selection ? nodeAt(page.designTree, s.selection) : undefined;
 }
 
 /** The pages and project with the new text of one page, and that page. */
@@ -221,9 +221,9 @@ export function externalPageChange(name: string, text: string | null): void {
 	}
 	if (state.pages.find((p) => p.name === name)?.text === text) return;
 	const { pages, project, page } = withPage(name, text);
-	const doc = page.doc;
-	if (state.page !== name || !doc) return setState({ pages, project });
-	const selected = state.selected.filter((p) => nodeAt(doc, p));
+	const designTree = page.designTree;
+	if (state.page !== name || !designTree) return setState({ pages, project });
+	const selected = state.selected.filter((p) => nodeAt(designTree, p));
 	const selection = state.selection && selected.includes(state.selection) ? state.selection : (selected[selected.length - 1] ?? null);
 	setState({ pages, project, selection, selected });
 }
@@ -319,8 +319,8 @@ function restoreFrom(from: Map<string, string[]>, to: Map<string, string[]>, not
 	toStack.push(page.text);
 	to.set(state.page, toStack);
 	const { pages, project, page: restored } = withPage(state.page, text);
-	const doc = restored.doc;
-	const selected = doc ? state.selected.filter((p) => nodeAt(doc, p)) : [];
+	const designTree = restored.designTree;
+	const selected = designTree ? state.selected.filter((p) => nodeAt(designTree, p)) : [];
 	setState({ pages, project, selected, selection: state.selection && selected.includes(state.selection) ? state.selection : (selected[0] ?? null) });
 	savePage(state.page, text);
 }

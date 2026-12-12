@@ -1,5 +1,5 @@
 /** The canvas layout of one page: its sections, frames and component sets. */
-import { attrNumber, attrString, elements } from "../core/parse";
+import { numberAttribute, stringAttribute, elements } from "../core/parse";
 import { type Page, type Project, renderComponentHtml, renderFrameHtml } from "../core/project";
 import { SYSTEM_PAGE, renderCollectionBoard, renderTextStylesBoard } from "../core/tokens";
 import type { Rect } from "./boxes";
@@ -22,7 +22,7 @@ const SECTION_PAD = 120;
 const COMPONENT_GAP = 96;
 
 export function layoutPage(page: Page | undefined, project: Project, sizes: Map<string, { w: number; h: number }>): { items: Item[]; sections: SectionBox[] } {
-	if (!page?.doc) return { items: [], sections: [] };
+	if (!page?.designTree) return { items: [], sections: [] };
 	if (page.name === SYSTEM_PAGE) return { items: systemBoards(project, sizes), sections: [] };
 	const items: Item[] = page.frames.map((frame) => ({
 		root: frame.path,
@@ -40,14 +40,14 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 	const right = items.reduce((max, f) => Math.max(max, f.x + f.w), Number.NEGATIVE_INFINITY);
 	let cursorY = 0;
 	const startX = Number.isFinite(right) ? right + 240 : 0;
-	elements(page.doc.children).forEach((node, index) => {
+	elements(page.designTree.children).forEach((node, index) => {
 		if (node.tag !== "Component") return;
-		const name = attrString(node, "name") ?? "";
+		const name = stringAttribute(node, "name") ?? "";
 		const root = String(index);
 		const size = sizes.get(root) ?? { w: 320, h: 120 };
-		const hasPosition = node.attrs.some((a) => a.name === "x");
-		const x = hasPosition ? attrNumber(node, "x") : startX;
-		const y = hasPosition ? attrNumber(node, "y") : cursorY;
+		const hasPosition = node.attributes.some((a) => a.name === "x");
+		const x = hasPosition ? numberAttribute(node, "x") : startX;
+		const y = hasPosition ? numberAttribute(node, "y") : cursorY;
 		if (!hasPosition) cursorY += size.h + COMPONENT_GAP;
 		const componentDefinition = project.components.get(name);
 		items.push({

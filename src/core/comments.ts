@@ -8,8 +8,8 @@
  * A comment with no `frame` is pinned to a point of the canvas.
  * The text is one paragraph; `&`, `<`, `>`, `{` and `}` are written as HTML entities.
  */
-import { insertNode, removalOrder, removeNode, setAttr } from "./edit";
-import { type ElementNode, type Path, attrNumber, attrString, childPath, elements, parse } from "./parse";
+import { insertNode, removalOrder, removeNode, setAttribute } from "./edit";
+import { type ElementNode, type Path, numberAttribute, stringAttribute, childPath, elements, parse } from "./parse";
 
 export const COMMENTS_SUFFIX = ".comments.jsx";
 
@@ -49,7 +49,7 @@ function decodeText(text: string): string {
 	return out;
 }
 
-function textOfNode(node: ElementNode): string {
+function commentText(node: ElementNode): string {
 	return decodeText(node.children.map((child) => (child.type === "text" ? child.value : "")).join(" "));
 }
 
@@ -67,14 +67,14 @@ export function readComments(source: string): { comments: Comment[]; error: stri
 		const path = childPath(null, i);
 		if (node.tag === "Comment") {
 			const comment: Comment = {
-				id: attrString(node, "id") ?? `line-${node.line}`,
-				frame: attrString(node, "frame") ?? null,
-				x: attrNumber(node, "x"),
-				y: attrNumber(node, "y"),
-				by: attrString(node, "by") ?? "",
-				at: attrString(node, "at") ?? "",
-				status: attrString(node, "status") === "resolved" ? "resolved" : "open",
-				text: textOfNode(node),
+				id: stringAttribute(node, "id") ?? `line-${node.line}`,
+				frame: stringAttribute(node, "frame") ?? null,
+				x: numberAttribute(node, "x"),
+				y: numberAttribute(node, "y"),
+				by: stringAttribute(node, "by") ?? "",
+				at: stringAttribute(node, "at") ?? "",
+				status: stringAttribute(node, "status") === "resolved" ? "resolved" : "open",
+				text: commentText(node),
 				replies: [],
 				path,
 				line: node.line,
@@ -82,8 +82,8 @@ export function readComments(source: string): { comments: Comment[]; error: stri
 			comments.push(comment);
 			byId.set(comment.id, comment);
 		} else if (node.tag === "Reply") {
-			const to = byId.get(attrString(node, "to") ?? "");
-			to?.replies.push({ by: attrString(node, "by") ?? "", at: attrString(node, "at") ?? "", text: textOfNode(node), path, line: node.line });
+			const to = byId.get(stringAttribute(node, "to") ?? "");
+			to?.replies.push({ by: stringAttribute(node, "by") ?? "", at: stringAttribute(node, "at") ?? "", text: commentText(node), path, line: node.line });
 		}
 	});
 	return { comments, error: null };
@@ -131,7 +131,7 @@ function mustFind(source: string, id: string): Comment {
 }
 
 export function setCommentStatus(source: string, id: string, status: CommentStatus): string {
-	return setAttr(source, mustFind(source, id).path, "status", status);
+	return setAttribute(source, mustFind(source, id).path, "status", status);
 }
 
 /** Removes a comment and its replies. */

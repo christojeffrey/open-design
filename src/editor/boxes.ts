@@ -28,8 +28,8 @@ function boxFor(path: Path): Box | undefined {
 
 export function elementFor(path: Path): Element | null {
 	const box = boxFor(path);
-	const doc = box && iframes.get(box.root)?.contentDocument;
-	return doc ? doc.querySelector(`[data-node="${path}"]`) : null;
+	const designTree = box && iframes.get(box.root)?.contentDocument;
+	return designTree ? designTree.querySelector(`[data-node="${path}"]`) : null;
 }
 
 /** The rectangle of a node in canvas coordinates. */
@@ -49,8 +49,8 @@ export function hitNode(wx: number, wy: number): { path: Path; box: Box } | null
 	const hits = boxes.filter((b) => wx >= b.x && wy >= b.y && wx < b.x + b.w && wy < b.y + b.h);
 	const box = hits[hits.length - 1];
 	if (!box) return null;
-	const doc = iframes.get(box.root)?.contentDocument;
-	const element = doc?.elementFromPoint(wx - box.x, wy - box.y);
+	const designTree = iframes.get(box.root)?.contentDocument;
+	const element = designTree?.elementFromPoint(wx - box.x, wy - box.y);
 	// A locked layer is not picked on the canvas: its nearest unlocked parent is.
 	let node = element?.closest("[data-node]") ?? null;
 	while (node?.closest("[data-locked]")) node = node.closest("[data-locked]")?.parentElement?.closest("[data-node]") ?? null;

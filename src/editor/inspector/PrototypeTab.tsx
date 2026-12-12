@@ -1,4 +1,4 @@
-import { type ElementNode, type Path, attrString, textOf, walk } from "../../core/parse";
+import { type ElementNode, type Path, stringAttribute, elementText, walk } from "../../core/parse";
 import { findFrame } from "../../core/project";
 import { resolveGoto } from "../../core/render";
 import { startPlay } from "../actions";
@@ -11,13 +11,13 @@ export function PrototypeTab({ path, node }: { path: Path; node: ElementNode }) 
 	const pageName = useStore((s) => s.page);
 	const project = useStore((s) => s.project);
 	if (node.tag === "Frame") {
-		const key = `${pageName}#${attrString(node, "id")}`;
+		const key = `${pageName}#${stringAttribute(node, "id")}`;
 		const incoming: { page: string; path: Path; line: number; label: string }[] = [];
 		for (const p of pages) {
-			if (!p.doc) continue;
-			walk(p.doc.children, (layer, layerPath) => {
-				const goto = attrString(layer, "goto");
-				if (goto && resolveGoto(p.name, goto) === key) incoming.push({ page: p.name, path: layerPath, line: layer.line, label: attrString(layer, "name") ?? textOf(layer) ?? layer.tag });
+			if (!p.designTree) continue;
+			walk(p.designTree.children, (layer, layerPath) => {
+				const goto = stringAttribute(layer, "goto");
+				if (goto && resolveGoto(p.name, goto) === key) incoming.push({ page: p.name, path: layerPath, line: layer.line, label: stringAttribute(layer, "name") ?? elementText(layer) ?? layer.tag });
 			});
 		}
 		return (
@@ -42,7 +42,7 @@ export function PrototypeTab({ path, node }: { path: Path; node: ElementNode }) 
 			</>
 		);
 	}
-	const value = attrString(node, "goto") ?? "";
+	const value = stringAttribute(node, "goto") ?? "";
 	const target = value ? findFrame(project, resolveGoto(pageName, value)) : undefined;
 	const choices = [{ value: "", label: "None" }];
 	for (const p of pages) for (const f of p.frames) choices.push({ value: p.name === pageName ? `#${f.id}` : `${p.name}#${f.id}`, label: `${p.name === pageName ? "" : `${p.name} › `}${f.name}` });
