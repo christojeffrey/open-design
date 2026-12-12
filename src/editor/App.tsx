@@ -8,16 +8,17 @@ import { LeftPanel } from "./Layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./Menus";
 import { Play, ProblemsPanel, Resizer, SourcePanel, Toolbar, TopBar, ZoomControls } from "./Panels";
 import { externalCommentsChange, externalPageChange, followHash, getState, loadProject, setState, useStore } from "./store";
+import type { ServerMessage } from "../server/server";
 import { isTyping } from "./ui";
 
 function connect(): void {
 	const socket = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
 	socket.onmessage = (event) => {
-		const message = JSON.parse(event.data);
+		const message: ServerMessage = JSON.parse(event.data);
 		if (message.type === "page") externalPageChange(message.name, message.text);
 		if (message.type === "remove") externalPageChange(message.name, null);
 		if (message.type === "comments") externalCommentsChange(message.name, message.text);
-		if (message.type === "css") setState({ cssVersion: message.version, cssError: message.error ?? null });
+		if (message.type === "css") setState({ cssVersion: message.version, cssError: message.error });
 	};
 	socket.onclose = () => {
 		setState({ status: "error", statusMessage: "The server stopped. Reconnecting…" });

@@ -14,6 +14,13 @@ export type ServerOptions = { root: string; port?: number; watchFiles?: boolean 
 
 type Config = { css: string | null };
 
+/** A message from the server to each open editor, when a file changes on disk. */
+export type ServerMessage =
+	| { type: "page"; name: string; text: string }
+	| { type: "remove"; name: string }
+	| { type: "comments"; name: string; text: string | null }
+	| { type: "css"; version: number; error: string | null };
+
 /** `~/x` → `/Users/<user>/x`. */
 export function expandHome(path: string): string {
 	return path.replace(/^~(?=\/)/, homedir());
@@ -114,7 +121,7 @@ export async function startServer(options: ServerOptions) {
 	await rebuildCss();
 
 	const sockets = new Set<ServerWebSocket<unknown>>();
-	const broadcast = (message: object) => {
+	const broadcast = (message: ServerMessage) => {
 		const text = JSON.stringify(message);
 		for (const socket of sockets) socket.send(text);
 	};
