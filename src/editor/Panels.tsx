@@ -1,7 +1,7 @@
 /** Top bar, floating toolbar, problems, source panel, play mode and panel resizers. */
 import { useEffect, useRef, useState } from "react";
 import { nodeAt } from "../core/parse";
-import { PAGE_SUFFIX, findFrame, renderFrameHtml } from "../core/project";
+import { PAGE_SUFFIX, type Page, findFrame, renderFrameHtml } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { fitView, insertComponent, insertTarget, selectionBounds, setTool, startPlay, zoomBy, zoomTo } from "./actions";
 import { keyLabel, command } from "./commands";
@@ -228,19 +228,17 @@ export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: "leftWid
 	);
 }
 
+const SOURCE_LINE_HEIGHT = 18;
+const LINE_OVERSCAN = 20;
+
 export function SourcePanel() {
 	const page = useStore(currentPage);
 	const selection = useStore((state) => state.selection);
 	const open = useStore((state) => state.prefs.showSource);
 	const height = useStore((state) => state.prefs.sourceHeight);
-	const ref = useRef<HTMLDivElement>(null);
 	const node = page?.designTree && selection ? nodeAt(page.designTree, selection) : undefined;
 	const from = node?.line ?? 0;
 	const to = node?.endLine ?? 0;
-
-	useEffect(() => {
-		if (open) ref.current?.querySelector(".src-line.on")?.scrollIntoView({ block: "nearest" });
-	}, [from, page?.name, open]);
 
 	if (!page) return null;
 	const { error } = page;
@@ -264,7 +262,10 @@ export function SourcePanel() {
 						className="parse-error"
 						onClick={() => {
 							setPrefs({ showSource: true });
-							requestAnimationFrame(() => document.querySelector(`.src-line[data-line="${error.line}"]`)?.scrollIntoView({ block: "center" }));
+							requestAnimationFrame(() => {
+								const body = document.querySelector(".source-body");
+								if (body) body.scrollTop = (error.line - 1) * SOURCE_LINE_HEIGHT - body.clientHeight / 2;
+							});
 						}}
 					>
 						<Icon name="CircleX" size={12} />
@@ -274,21 +275,41 @@ export function SourcePanel() {
 				<span className="spacer" />
 				{open && <span className="muted">{plural(lines.length, "line")} · edits here come from the file; edit it in any editor</span>}
 			</div>
-			{open && (
-				<div className="source-body" ref={ref}>
-					{lines.map((line, index) => {
-						const lineNumber = index + 1;
-						const on = lineNumber >= from && lineNumber <= to;
-						const bad = error?.line === lineNumber;
-						return (
-							<div key={lineNumber} data-line={lineNumber} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} onClick={() => goToLine(page.name, lineNumber)}>
-								<span className="ln">{lineNumber}</span>
-								<span className="code">{line || " "}</span>
-							</div>
-						);
-					})}
-				</div>
-			)}
+			{open && <SourceLines page={page} lines={lines} from={from} to={to} height={height} />}
+		</div>
+	);
+}
+
+/** A page file has thousands of lines, and rendering them all takes half a second on each edit. */
+function SourceLines({ page, lines, from, to, height }: { page: Page; lines: string[]; from: number; to: number; height: number }) {
+	const ref = useRef<HTMLDivElement>(null);
+	const [scrollTop, setScrollTop] = useState(0);
+	const firstIndex = Math.max(0, Math.floor(scrollTop / SOURCE_LINE_HEIGHT) - LINE_OVERSCAN);
+	const endIndex = Math.min(lines.length, Math.ceil((scrollTop + height) / SOURCE_LINE_HEIGHT) + LINE_OVERSCAN);
+
+	useEffect(() => {
+		const body = ref.current;
+		if (!body || !from) return;
+		const top = (from - 1) * SOURCE_LINE_HEIGHT;
+		if (top < body.scrollTop) body.scrollTop = top;
+		else if (top + SOURCE_LINE_HEIGHT > body.scrollTop + body.clientHeight) body.scrollTop = top + SOURCE_LINE_HEIGHT - body.clientHeight;
+	}, [from, page.name]);
+
+	return (
+		<div className="source-body" ref={ref} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
+			<div style={{ height: firstIndex * SOURCE_LINE_HEIGHT }} />
+			{lines.slice(firstIndex, endIndex).map((line, offset) => {
+				const lineNumber = firstIndex + offset + 1;
+				const on = lineNumber >= from && lineNumber <= to;
+				const bad = page.error?.line === lineNumber;
+				return (
+					<div key={lineNumber} data-line={lineNumber} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} style={{ height: SOURCE_LINE_HEIGHT }} onClick={() => goToLine(page.name, lineNumber)}>
+						<span className="ln">{lineNumber}</span>
+						<span className="code">{line || " "}</span>
+					</div>
+				);
+			})}
+			<div style={{ height: (lines.length - endIndex) * SOURCE_LINE_HEIGHT }} />
 		</div>
 	);
 }
