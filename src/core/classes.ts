@@ -4,10 +4,11 @@
  * Classes with a variant prefix (hover:, md:, dark:) are never matched.
  */
 
-const SIZES = "xs|sm|base|lg|xl|[2-9]xl";
-const ARB = "\\[[^\\]]+\\]";
+const TEXT_SIZES = "xs|sm|base|lg|xl|[2-9]xl";
+const ARBITRARY = "\\[[^\\]]+\\]";
+const SPACING = `(\\d+(\\.\\d+)?|px|${ARBITRARY})`;
 
-export const PROPERTY_IDS = [
+const PROPERTY_IDS = [
 	"display",
 	"direction",
 	"wrap",
@@ -39,31 +40,29 @@ export const PROPERTY_IDS = [
 
 export type PropertyId = (typeof PROPERTY_IDS)[number];
 
-const NOT_COLOR_TEXT = `(?:${SIZES}|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$`;
-
-export const PATTERNS: Record<PropertyId, RegExp> = {
+const PATTERNS: Record<PropertyId, RegExp> = {
 	display: /^(flex|grid|block|inline-flex|inline-block|inline|hidden|contents)$/,
 	direction: /^flex-(row|col)(-reverse)?$/,
 	wrap: /^flex-(wrap|nowrap|wrap-reverse)$/,
 	align: /^items-(start|end|center|baseline|stretch)$/,
 	justify: /^justify-(start|end|center|between|around|evenly|stretch)$/,
-	gap: new RegExp(`^gap-(\\d+(\\.\\d+)?|px|${ARB})$`),
-	padding: new RegExp(`^p-(\\d+(\\.\\d+)?|px|${ARB})$`),
-	paddingX: new RegExp(`^px-(\\d+(\\.\\d+)?|px|${ARB})$`),
-	paddingY: new RegExp(`^py-(\\d+(\\.\\d+)?|px|${ARB})$`),
-	width: new RegExp(`^(w-(\\d+(\\.\\d+)?|px|full|fit|auto|screen|min|max|\\d+/\\d+|${ARB})|flex-1|grow|flex-auto)$`),
-	height: new RegExp(`^h-(\\d+(\\.\\d+)?|px|full|fit|auto|screen|min|max|${ARB})$`),
-	fill: new RegExp(`^bg-(?!clip-|gradient|none$|cover$|contain$|center$|fixed$|repeat|no-repeat|origin-|blend-)([\\w./-]+|${ARB})$`),
+	gap: new RegExp(`^gap-${SPACING}$`),
+	padding: new RegExp(`^p-${SPACING}$`),
+	paddingX: new RegExp(`^px-${SPACING}$`),
+	paddingY: new RegExp(`^py-${SPACING}$`),
+	width: new RegExp(`^(w-(\\d+(\\.\\d+)?|px|full|fit|auto|screen|min|max|\\d+/\\d+|${ARBITRARY})|flex-1|grow|flex-auto)$`),
+	height: new RegExp(`^h-(\\d+(\\.\\d+)?|px|full|fit|auto|screen|min|max|${ARBITRARY})$`),
+	fill: new RegExp(`^bg-(?!clip-|gradient|none$|cover$|contain$|center$|fixed$|repeat|no-repeat|origin-|blend-)([\\w./-]+|${ARBITRARY})$`),
 	textColor: /^text-(.+)$/,
-	fontSize: new RegExp(`^text-(${SIZES}|\\[\\d+(\\.\\d+)?(px|rem)\\])$`),
+	fontSize: new RegExp(`^text-(${TEXT_SIZES}|\\[\\d+(\\.\\d+)?(px|rem)\\])$`),
 	fontWeight: /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/,
 	textAlign: /^text-(left|center|right|justify)$/,
-	leading: new RegExp(`^leading-(none|tight|snug|normal|relaxed|loose|\\d+|${ARB})$`),
-	tracking: new RegExp(`^tracking-(tighter|tight|normal|wide|wider|widest|${ARB})$`),
+	leading: new RegExp(`^leading-(none|tight|snug|normal|relaxed|loose|\\d+|${ARBITRARY})$`),
+	tracking: new RegExp(`^tracking-(tighter|tight|normal|wide|wider|widest|${ARBITRARY})$`),
 	textStyle: /^type-[\w-]+$/,
 	borderWidth: /^border(-(0|2|4|8|x|y|t|b|l|r))?$/,
-	borderColor: new RegExp(`^border-(?!(0|2|4|8|x|y|t|b|l|r|solid|dashed|dotted|double|none|collapse|separate|spacing)(-|$))([\\w./-]+|${ARB})$`),
-	radius: new RegExp(`^rounded(-(none|xs|sm|md|lg|xl|2xl|3xl|4xl|full|${ARB}))?$`),
+	borderColor: new RegExp(`^border-(?!(0|2|4|8|x|y|t|b|l|r|solid|dashed|dotted|double|none|collapse|separate|spacing)(-|$))([\\w./-]+|${ARBITRARY})$`),
+	radius: new RegExp(`^rounded(-(none|xs|sm|md|lg|xl|2xl|3xl|4xl|full|${ARBITRARY}))?$`),
 	shadow: /^shadow(-(2xs|xs|sm|md|lg|xl|2xl|none|inner))?$/,
 	opacity: /^opacity-\d+$/,
 	position: /^(static|relative|absolute|fixed|sticky)$/,
@@ -71,30 +70,29 @@ export const PATTERNS: Record<PropertyId, RegExp> = {
 	gridCols: /^grid-cols-(\d+|none|subgrid)$/,
 };
 
-export function hasPrefix(c: string): boolean {
-	return /^[^[]*:/.test(c.replace(/\[[^\]]*\]/g, "[]"));
+function hasVariantPrefix(className: string): boolean {
+	return /^[^[]*:/.test(className.replace(/\[[^\]]*\]/g, "[]"));
 }
 
-const TEXT_NOT_COLOR = new RegExp(`^text-${NOT_COLOR_TEXT}`);
+const TEXT_NOT_COLOR = new RegExp(`^text-(?:${TEXT_SIZES}|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$`);
 
-export function matcher(id: PropertyId): (c: string) => boolean {
+function propertyMatcher(id: PropertyId): (className: string) => boolean {
 	const pattern = PATTERNS[id];
 	if (id === "textColor") {
-		return (c) => !hasPrefix(c) && pattern.test(c) && !TEXT_NOT_COLOR.test(c) && !PATTERNS.fontSize.test(c);
+		return (className) => !hasVariantPrefix(className) && pattern.test(className) && !TEXT_NOT_COLOR.test(className) && !PATTERNS.fontSize.test(className);
 	}
-	return (c) => !hasPrefix(c) && pattern.test(c);
+	return (className) => !hasVariantPrefix(className) && pattern.test(className);
 }
 
-/** The first class of a property, or undefined. */
-export function read(classes: string[], id: PropertyId): string | undefined {
-	return classes.find(matcher(id));
+export function readProperty(classes: string[], id: PropertyId): string | undefined {
+	return classes.find(propertyMatcher(id));
 }
 
 /** Replaces the property's classes with `value` (null removes them). */
-export function write(classes: string[], id: PropertyId, value: string | null): string[] {
-	const match = matcher(id);
-	const index = classes.findIndex(match);
-	const kept = classes.filter((c) => !match(c));
+export function writeProperty(classes: string[], id: PropertyId, value: string | null): string[] {
+	const matches = propertyMatcher(id);
+	const index = classes.findIndex(matches);
+	const kept = classes.filter((className) => !matches(className));
 	if (!value) return kept;
 	const at = index < 0 ? kept.length : index;
 	kept.splice(at, 0, ...value.split(/\s+/).filter(Boolean));
@@ -103,18 +101,18 @@ export function write(classes: string[], id: PropertyId, value: string | null): 
 
 /** The classes that no property owns, in their order: classes with a variant prefix and classes that no pattern matches. */
 export function otherClasses(classes: string[]): string[] {
-	return classes.filter((c) => !PROPERTY_IDS.some((id) => matcher(id)(c)));
+	return classes.filter((className) => !PROPERTY_IDS.some((id) => propertyMatcher(id)(className)));
 }
 
 // ── Spacing values ──────────────────────────────────────────────
 
 /** `gap-4` → 16, `gap-[12px]` → 12, `gap-px` → 1. */
-export function spacingPx(c: string | undefined): number | null {
-	if (!c) return null;
-	const value = c.slice(c.indexOf("-") + 1);
+export function spacingPx(className: string | undefined): number | null {
+	if (!className) return null;
+	const value = className.slice(className.indexOf("-") + 1);
 	if (value === "px") return 1;
-	const arb = /^\[(\d+(\.\d+)?)px\]$/.exec(value);
-	if (arb) return Number(arb[1]);
+	const arbitrary = /^\[(\d+(\.\d+)?)px\]$/.exec(value);
+	if (arbitrary) return Number(arbitrary[1]);
 	if (/^\d+(\.\d+)?$/.test(value)) return Number(value) * 4;
 	return null;
 }
@@ -129,12 +127,12 @@ export function spacingClass(prefix: string, px: number): string {
 
 export type SizeMode = { mode: "fixed" | "hug" | "fill" | "auto"; px: number | null; className: string | undefined };
 
-export function sizeOf(classes: string[], axis: "width" | "height"): SizeMode {
-	const c = read(classes, axis);
-	if (!c) return { mode: "auto", px: null, className: undefined };
-	if (/-(fit)$/.test(c)) return { mode: "hug", px: null, className: c };
-	if (/-(full)$/.test(c) || c === "flex-1" || c === "grow" || c === "flex-auto") return { mode: "fill", px: null, className: c };
-	return { mode: "fixed", px: spacingPx(c), className: c };
+export function readSize(classes: string[], axis: "width" | "height"): SizeMode {
+	const className = readProperty(classes, axis);
+	if (!className) return { mode: "auto", px: null, className: undefined };
+	if (/-(fit)$/.test(className)) return { mode: "hug", px: null, className };
+	if (/-(full)$/.test(className) || className === "flex-1" || className === "grow" || className === "flex-auto") return { mode: "fill", px: null, className };
+	return { mode: "fixed", px: spacingPx(className), className };
 }
 
 export function sizeClass(axis: "width" | "height", mode: SizeMode["mode"], px: number | null): string | null {
@@ -153,9 +151,9 @@ export const LEADINGS = ["none", "tight", "snug", "normal", "relaxed", "loose"];
 export const TRACKINGS = ["tighter", "tight", "normal", "wide", "wider", "widest"];
 
 /** Color name of a fill/text/border class: `bg-primary/50` → { token: "primary", alpha: 50 }. */
-export function colorOf(c: string | undefined): { token: string; alpha: number | null } | null {
-	if (!c) return null;
-	const value = c.slice(c.indexOf("-") + 1);
+export function parseColor(className: string | undefined): { token: string; alpha: number | null } | null {
+	if (!className) return null;
+	const value = className.slice(className.indexOf("-") + 1);
 	const [token, alpha] = value.split("/");
 	return { token, alpha: alpha ? Number(alpha) : null };
 }

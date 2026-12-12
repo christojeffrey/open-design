@@ -1,10 +1,10 @@
 /** Editor state. The file text is the truth: each canvas edit is a text edit, saved at once. */
 import { useSyncExternalStore } from "react";
 import { type Path, nodeAt } from "../core/parse";
-import { type Page, type Project, buildProject, loadPage, sortPages } from "../core/project";
+import { type Page, type Project, buildProject, isLibraryPage, loadPage, sortPages } from "../core/project";
 
 export type View = { x: number; y: number; zoom: number };
-export type SaveStatus = "saved" | "saving" | "error";
+type SaveStatus = "saved" | "saving" | "error";
 export type Tool = "move" | "hand" | "frame" | "section" | "rect" | "text" | "comment";
 
 export type Prefs = {
@@ -144,7 +144,7 @@ export function setPrefs(patch: Partial<Prefs>): void {
 	setState({ prefs });
 }
 
-export function useStore<T>(select: (s: State) => T): T {
+export function useStore<T>(select: (state: State) => T): T {
 	return useSyncExternalStore(
 		(listener) => {
 			listeners.add(listener);
@@ -163,20 +163,26 @@ export function toast(text: string, tone: "info" | "error" = "info"): void {
 	}, tone === "error" ? 6000 : 2500);
 }
 
-export function currentPage(s: State = state): Page | undefined {
-	return s.pages.find((p) => p.name === s.page);
+export function currentPage(storeState: State = state): Page | undefined {
+	return storeState.pages.find((candidatePage) => candidatePage.name === storeState.page);
 }
 
-export function selectedNode(s: State = state) {
-	const page = currentPage(s);
-	return page?.doc && s.selection ? nodeAt(page.doc, s.selection) : undefined;
+export function selectedNode(storeState: State = state) {
+	const page = currentPage(storeState);
+	return page?.designTree && storeState.selection ? nodeAt(page.designTree, storeState.selection) : undefined;
 }
 
-function withPage(name: string, text: string): Partial<State> {
-	const previous = state.pages.find((p) => p.name === name);
+/** The pages and project with the new text of one page, and that page. */
+function withPage(name: string, text: string): { pages: Page[]; project: Project; page: Page } {
+	const previous = state.pages.find((page) => page.name === name);
 	const page = loadPage(name, text, previous);
-	const pages = sortPages([...state.pages.filter((p) => p.name !== name), page]);
-	return { pages, project: buildProject(pages) };
+	const pages = sortPages([...state.pages.filter((page) => page.name !== name), page]);
+	return { pages, project: buildProject(pages), page };
+}
+
+/** The page to show when no page is asked for: the first feature page, else the first page. */
+function defaultPage(pages: Page[]): string {
+	return pages.find((page) => !isLibraryPage(page.name))?.name ?? pages[0]?.name ?? "";
 }
 
 export function loadProject(data: {
@@ -188,20 +194,16 @@ export function loadProject(data: {
 	pages: { name: string; text: string }[];
 	comments: { name: string; text: string }[];
 }): void {
-	const pages = sortPages(data.pages.map((p) => loadPage(p.name, p.text)));
+	const pages = sortPages(data.pages.map((pageFile) => loadPage(pageFile.name, pageFile.text)));
 	const hash = readHash();
-	const page =
-		pages.find((p) => p.name === hash.page)?.name ??
-		pages.find((p) => p.name !== "components" && p.name !== "system")?.name ??
-		pages[0]?.name ??
-		"";
+	const page = pages.find((candidatePage) => candidatePage.name === hash.page)?.name ?? defaultPage(pages);
 	setState({
 		root: data.root,
 		css: data.css,
 		cssError: data.cssError,
 		cssVersion: data.cssVersion,
 		author: data.author,
-		comments: Object.fromEntries(data.comments.map((c) => [c.name, c.text])),
+		comments: Object.fromEntries(data.comments.map((commentsFile) => [commentsFile.name, commentsFile.text])),
 		pages,
 		project: buildProject(pages),
 		page,
@@ -212,23 +214,24 @@ export function loadProject(data: {
 /** A change made outside the editor: bash, another editor, git. */
 export function externalPageChange(name: string, text: string | null): void {
 	if (text === null) {
-		const pages = state.pages.filter((p) => p.name !== name);
-		const page = state.page === name ? (pages.find((p) => p.name !== "system" && p.name !== "components")?.name ?? pages[0]?.name ?? "") : state.page;
+		const pages = state.pages.filter((page) => page.name !== name);
+		const page = state.page === name ? defaultPage(pages) : state.page;
 		setState({ pages, project: buildProject(pages), page, selection: state.page === name ? null : state.selection });
 		return;
 	}
-	if (state.pages.find((p) => p.name === name)?.text === text) return;
-	const patch = withPage(name, text);
-	const page = patch.pages!.find((p) => p.name === name);
-	if (state.page !== name || !page?.doc) return setState(patch);
-	const selected = state.selected.filter((p) => nodeAt(page.doc!, p));
+	if (state.pages.find((page) => page.name === name)?.text === text) return;
+	const { pages, project, page } = withPage(name, text);
+	const designTree = page.designTree;
+	if (state.page !== name || !designTree) return setState({ pages, project });
+	const selected = state.selected.filter((path) => nodeAt(designTree, path));
 	const selection = state.selection && selected.includes(state.selection) ? state.selection : (selected[selected.length - 1] ?? null);
-	setState({ ...patch, selection, selected });
+	setState({ pages, project, selection, selected });
 }
 
 let saveChain: Promise<unknown> = Promise.resolve();
 
-function put(url: string, text: string): Promise<unknown> {
+/** Saves one file after the saves before it, and shows the result in the save status. */
+function saveFile(url: string, text: string): Promise<unknown> {
 	setState({ status: "saving" });
 	saveChain = saveChain
 		.then(() => fetch(url, { method: "PUT", body: text }))
@@ -243,8 +246,8 @@ function put(url: string, text: string): Promise<unknown> {
 	return saveChain;
 }
 
-export function save(name: string, text: string): Promise<unknown> {
-	return put(`/api/page/${name}`, text);
+function savePage(name: string, text: string): Promise<unknown> {
+	return saveFile(`/api/page/${name}`, text);
 }
 
 /** A change of a comments file made outside the editor. */
@@ -256,17 +259,14 @@ export function externalCommentsChange(name: string, text: string | null): void 
 /** Comments have no undo: each change is saved at once, like a sent message. */
 export function saveComments(name: string, text: string): Promise<unknown> {
 	externalCommentsChange(name, text.trim() ? text : null);
-	return put(`/api/comments/${name}`, text);
+	return saveFile(`/api/comments/${name}`, text);
 }
 
-export type EditResult = string | { source: string; path?: Path | null; paths?: Path[] };
+type EditResult = string | { source: string; path?: Path | null; paths?: Path[] };
 
-/**
- * Applies a text edit to a page, saves it, and records it for undo.
- * With `merge`, the edit joins the last undo step, so that one undo reverts both.
- */
-export function edit(fn: (text: string) => EditResult, pageName = state.page, merge = false): boolean {
-	const page = state.pages.find((p) => p.name === pageName);
+/** Applies a text edit to a page, saves it, and records it for undo. */
+export function edit(change: (text: string) => EditResult, pageName = state.page, { joinLastUndoStep = false } = {}): boolean {
+	const page = state.pages.find((page) => page.name === pageName);
 	if (!page) return false;
 	if (page.error && pageName === state.page) {
 		toast(`Fix line ${page.error.line} of ${pageName}.design.jsx first: ${page.error.message}`, "error");
@@ -274,19 +274,20 @@ export function edit(fn: (text: string) => EditResult, pageName = state.page, me
 	}
 	let result: EditResult;
 	try {
-		result = fn(page.text);
+		result = change(page.text);
 	} catch (error) {
 		toast(error instanceof Error ? error.message : String(error), "error");
 		return false;
 	}
 	const source = typeof result === "string" ? result : result.source;
 	if (source === page.text) return false;
-	const undo = undoStacks.get(pageName) ?? [];
-	if (!merge || undo.length === 0) undo.push(page.text);
-	if (undo.length > 300) undo.shift();
-	undoStacks.set(pageName, undo);
+	const undoStack = undoStacks.get(pageName) ?? [];
+	if (!joinLastUndoStep || undoStack.length === 0) undoStack.push(page.text);
+	if (undoStack.length > 300) undoStack.shift();
+	undoStacks.set(pageName, undoStack);
 	redoStacks.set(pageName, []);
-	const patch: Partial<State> = { ...withPage(pageName, source), statusMessage: "" };
+	const { pages, project } = withPage(pageName, source);
+	const patch: Partial<State> = { pages, project, statusMessage: "" };
 	if (typeof result !== "string" && pageName === state.page) {
 		if (result.paths) {
 			patch.selected = result.paths;
@@ -296,23 +297,32 @@ export function edit(fn: (text: string) => EditResult, pageName = state.page, me
 		}
 	}
 	setState(patch);
-	save(pageName, source);
+	savePage(pageName, source);
 	return true;
 }
 
-export function undo(redo = false): void {
-	const from = (redo ? redoStacks : undoStacks).get(state.page) ?? [];
-	const to = (redo ? undoStacks : redoStacks).get(state.page) ?? [];
-	const text = from.pop();
+export function undo(): void {
+	restoreFrom(undoStacks, redoStacks, "Nothing to undo");
+}
+
+export function redo(): void {
+	restoreFrom(redoStacks, undoStacks, "Nothing to redo");
+}
+
+/** Restores the last text of `from` on the current page, and pushes the current text on `to`. */
+function restoreFrom(from: Map<string, string[]>, to: Map<string, string[]>, nothingMessage: string): void {
+	const fromStack = from.get(state.page) ?? [];
+	const toStack = to.get(state.page) ?? [];
+	const text = fromStack.pop();
 	const page = currentPage();
-	if (text === undefined || !page) return toast(redo ? "Nothing to redo" : "Nothing to undo");
-	to.push(page.text);
-	(redo ? undoStacks : redoStacks).set(state.page, to);
-	const patch = withPage(state.page, text);
-	const next = patch.pages!.find((p) => p.name === state.page);
-	const selected = next?.doc ? state.selected.filter((p) => nodeAt(next.doc!, p)) : [];
-	setState({ ...patch, selected, selection: state.selection && selected.includes(state.selection) ? state.selection : (selected[0] ?? null) });
-	save(state.page, text);
+	if (text === undefined || !page) return toast(nothingMessage);
+	toStack.push(page.text);
+	to.set(state.page, toStack);
+	const { pages, project, page: restored } = withPage(state.page, text);
+	const designTree = restored.designTree;
+	const selected = designTree ? state.selected.filter((path) => nodeAt(designTree, path)) : [];
+	setState({ pages, project, selected, selection: state.selection && selected.includes(state.selection) ? state.selection : (selected[0] ?? null) });
+	savePage(state.page, text);
 }
 
 export function select(path: Path | null, page = state.page): void {
@@ -322,7 +332,7 @@ export function select(path: Path | null, page = state.page): void {
 /** Shift-click: adds or removes a node from the selection. */
 export function toggleSelect(path: Path): void {
 	const has = state.selected.includes(path);
-	const selected = has ? state.selected.filter((p) => p !== path) : [...state.selected, path];
+	const selected = has ? state.selected.filter((selectedPath) => selectedPath !== path) : [...state.selected, path];
 	setState({ selected, selection: selected[selected.length - 1] ?? null });
 }
 
@@ -336,7 +346,7 @@ export function bumpLayout(): void {
 
 export function followHash(): void {
 	const { page, selection } = readHash();
-	if (!page || !state.pages.some((p) => p.name === page)) return;
+	if (!page || !state.pages.some((candidatePage) => candidatePage.name === page)) return;
 	if (page === state.page && selection === state.selection) return;
 	setState({ page, selection });
 }

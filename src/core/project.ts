@@ -1,25 +1,33 @@
 /** A design project: the `*.design.jsx` pages of one folder, their components and their problems. */
-import { type Doc, ParseError, attrString, elements, parse, walk } from "./parse";
+import { type DesignTree, ParseError, stringAttribute, elements, parse, walk } from "./parse";
 import { SYSTEM_PAGE, type System, readSystem } from "./tokens";
 import {
-	type ComponentDef,
+	type ComponentDefinition,
 	type FrameInfo,
 	type Problem,
 	type RenderContext,
 	type SectionInfo,
 	collectComponents,
-	framesOf,
+	sectionsAndFrames,
 	renderComponentSet,
 	renderFrame,
 	resolveGoto,
 } from "./render";
 
 export const PAGE_SUFFIX = ".design.jsx";
+export const COMPONENTS_PAGE = "components";
+/** The file name of a page, without its suffix. */
+export const PAGE_NAME = /^[\w-]+$/;
+
+/** The pages that hold the design system. They are not renamed, duplicated or deleted from the editor. */
+export function isLibraryPage(name: string): boolean {
+	return name === SYSTEM_PAGE || name === COMPONENTS_PAGE;
+}
 
 export type Page = {
 	name: string;
 	text: string;
-	doc: Doc | null;
+	designTree: DesignTree | null;
 	error: { message: string; line: number; column: number } | null;
 	sections: SectionInfo[];
 	frames: FrameInfo[];
@@ -27,7 +35,7 @@ export type Page = {
 
 export type Project = {
 	pages: Page[];
-	components: Map<string, ComponentDef>;
+	components: Map<string, ComponentDefinition>;
 	system: System;
 };
 
@@ -35,20 +43,20 @@ export function pageName(file: string): string {
 	return file.endsWith(PAGE_SUFFIX) ? file.slice(0, -PAGE_SUFFIX.length) : file;
 }
 
-/** `components` first, then the other pages by name. */
+/** The system page, then the components page, then the other pages by name. */
 export function sortPages<T extends { name: string }>(pages: T[]): T[] {
-	return [...pages].sort((a, b) => {
-		const rank = (n: string) => (n === SYSTEM_PAGE ? 0 : n === "components" ? 1 : 2);
-		if (rank(a.name) !== rank(b.name)) return rank(a.name) - rank(b.name);
-		return a.name.localeCompare(b.name);
+	return [...pages].sort((first, second) => {
+		const rank = (name: string) => (name === SYSTEM_PAGE ? 0 : name === COMPONENTS_PAGE ? 1 : 2);
+		if (rank(first.name) !== rank(second.name)) return rank(first.name) - rank(second.name);
+		return first.name.localeCompare(second.name);
 	});
 }
 
 export function loadPage(name: string, text: string, previous?: Page): Page {
 	try {
-		const doc = parse(text);
-		const { sections, frames } = framesOf(name, doc);
-		return { name, text, doc, error: null, sections, frames };
+		const designTree = parse(text);
+		const { sections, frames } = sectionsAndFrames(name, designTree);
+		return { name, text, designTree: designTree, error: null, sections, frames };
 	} catch (error) {
 		if (!(error instanceof ParseError)) throw error;
 		const message = error.message.replace(/^\d+:\d+ /, "");
@@ -56,7 +64,7 @@ export function loadPage(name: string, text: string, previous?: Page): Page {
 		return {
 			name,
 			text,
-			doc: previous?.doc ?? null,
+			designTree: previous?.designTree ?? null,
 			error: { message, line: error.line, column: error.column },
 			sections: previous?.sections ?? [],
 			frames: previous?.frames ?? [],
@@ -65,13 +73,13 @@ export function loadPage(name: string, text: string, previous?: Page): Page {
 }
 
 export function buildProject(pages: Page[]): Project {
-	const components = new Map<string, ComponentDef>();
-	for (const page of sortPages(pages)) if (page.doc) collectComponents(page.name, page.doc, components);
-	const system = readSystem(pages.find((p) => p.name === SYSTEM_PAGE)?.doc ?? null);
+	const components = new Map<string, ComponentDefinition>();
+	for (const page of sortPages(pages)) if (page.designTree) collectComponents(page.name, page.designTree, components);
+	const system = readSystem(pages.find((page) => page.name === SYSTEM_PAGE)?.designTree ?? null);
 	return { pages: sortPages(pages), components, system };
 }
 
-export function contextFor(project: Project, page: string): RenderContext {
+function contextFor(project: Project, page: string): RenderContext {
 	return { page, components: project.components, problems: [] };
 }
 
@@ -80,20 +88,20 @@ export function renderFrameHtml(project: Project, frame: FrameInfo): string {
 }
 
 export function renderComponentHtml(project: Project, name: string): string {
-	const def = project.components.get(name);
-	return def ? renderComponentSet(def, contextFor(project, def.page)) : "";
+	const componentDefinition = project.components.get(name);
+	return componentDefinition ? renderComponentSet(componentDefinition, contextFor(project, componentDefinition.page)) : "";
 }
 
 export function findFrame(project: Project, key: string): FrameInfo | undefined {
 	const [page, id] = key.split("#");
-	return project.pages.find((p) => p.name === page)?.frames.find((f) => f.id === id);
+	return project.pages.find((candidatePage) => candidatePage.name === page)?.frames.find((frame) => frame.id === id);
 }
 
 export function instanceCounts(project: Project): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const page of project.pages) {
-		if (!page.doc) continue;
-		walk(page.doc.children, (node) => {
+		if (!page.designTree) continue;
+		walk(page.designTree.children, (node) => {
 			if (project.components.has(node.tag)) counts.set(node.tag, (counts.get(node.tag) ?? 0) + 1);
 		});
 	}
@@ -111,7 +119,7 @@ export function checkProject(project: Project): Problem[] {
 		}
 		const seen = new Set<string>();
 		for (const frame of page.frames) {
-			if (!attrString(frame.node, "id")) {
+			if (!stringAttribute(frame.node, "id")) {
 				problems.push({ page: page.name, line: frame.line, message: "<Frame> has no id", level: "error" });
 			}
 			if (seen.has(frame.id)) {
@@ -120,20 +128,20 @@ export function checkProject(project: Project): Problem[] {
 			seen.add(frame.id);
 			keys.add(`${page.name}#${frame.id}`);
 		}
-		const topTags = elements(page.doc?.children ?? []).map((n) => n.tag);
+		const topTags = elements(page.designTree?.children ?? []).map((node) => node.tag);
 		for (const tag of topTags) {
 			const allowed = page.name === SYSTEM_PAGE ? ["Collection", "TextStyle", "Component"] : ["Section", "Frame", "Component"];
 			if (!allowed.includes(tag)) {
-				problems.push({ page: page.name, line: 1, message: `<${tag}> at the top level; use ${allowed.map((t) => `<${t}>`).join(", ")}`, level: "error" });
+				problems.push({ page: page.name, line: 1, message: `<${tag}> at the top level; use ${allowed.map((allowedTag) => `<${allowedTag}>`).join(", ")}`, level: "error" });
 			}
 		}
 	}
 	for (const page of project.pages) {
-		if (!page.doc || page.error) continue;
+		if (!page.designTree || page.error) continue;
 		for (const frame of page.frames) {
-			const ctx = contextFor(project, page.name);
-			renderFrame(frame, ctx);
-			problems.push(...ctx.problems);
+			const context = contextFor(project, page.name);
+			renderFrame(frame, context);
+			problems.push(...context.problems);
 			if (frame.w > 600 && !keys.has(`${page.name}#${frame.id}-mobile`)) {
 				problems.push({
 					page: page.name,
@@ -143,18 +151,18 @@ export function checkProject(project: Project): Problem[] {
 				});
 			}
 		}
-		walk(page.doc.children, (node) => {
-			const goto = attrString(node, "goto");
+		walk(page.designTree.children, (node) => {
+			const goto = stringAttribute(node, "goto");
 			if (goto && !keys.has(resolveGoto(page.name, goto))) {
 				problems.push({ page: page.name, line: node.line, message: `goto "${goto}" has no frame`, level: "error" });
 			}
 		});
 	}
 	const unique = new Map<string, Problem>();
-	for (const p of problems) unique.set(`${p.page}:${p.line}:${p.message}`, p);
-	return [...unique.values()].sort((a, b) => a.page.localeCompare(b.page) || a.line - b.line);
+	for (const problem of problems) unique.set(`${problem.page}:${problem.line}:${problem.message}`, problem);
+	return [...unique.values()].sort((first, second) => first.page.localeCompare(second.page) || first.line - second.line);
 }
 
-export function formatProblem(p: Problem): string {
-	return `${p.page}${PAGE_SUFFIX}:${p.line}  ${p.level}  ${p.message}`;
+export function formatProblem(problem: Problem): string {
+	return `${problem.page}${PAGE_SUFFIX}:${problem.line}  ${problem.level}  ${problem.message}`;
 }

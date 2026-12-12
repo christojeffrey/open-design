@@ -2,22 +2,23 @@ import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { arrowKey, copySelection, cutSelection, paste, selectParent, setTool } from "./actions";
 import { Canvas } from "./Canvas";
-import { commandFor, keyOf } from "./commands";
+import { commandFor, eventKey } from "./commands";
 import { Inspector } from "./Inspector";
 import { LeftPanel } from "./Layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./Menus";
 import { Play, ProblemsPanel, Resizer, SourcePanel, Toolbar, TopBar, ZoomControls } from "./Panels";
 import { externalCommentsChange, externalPageChange, followHash, getState, loadProject, setState, useStore } from "./store";
+import type { ServerMessage } from "../server/server";
 import { isTyping } from "./ui";
 
 function connect(): void {
 	const socket = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
 	socket.onmessage = (event) => {
-		const message = JSON.parse(event.data);
+		const message: ServerMessage = JSON.parse(event.data);
 		if (message.type === "page") externalPageChange(message.name, message.text);
 		if (message.type === "remove") externalPageChange(message.name, null);
 		if (message.type === "comments") externalCommentsChange(message.name, message.text);
-		if (message.type === "css") setState({ cssVersion: message.version, cssError: message.error ?? null });
+		if (message.type === "css") setState({ cssVersion: message.version, cssError: message.error });
 	};
 	socket.onclose = () => {
 		setState({ status: "error", statusMessage: "The server stopped. Reconnecting…" });
@@ -34,25 +35,25 @@ function connect(): void {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-	const s = getState();
-	if (s.play) {
+	const state = getState();
+	if (state.play) {
 		if (event.key === "Escape") setState({ play: null });
-		if (event.key === "Backspace") setState({ play: s.play.stack.length > 1 ? { stack: s.play.stack.slice(0, -1) } : null });
+		if (event.key === "Backspace") setState({ play: state.play.stack.length > 1 ? { stack: state.play.stack.slice(0, -1) } : null });
 		return;
 	}
-	if (s.modal || s.palette) return;
-	if (s.shortcuts) {
+	if (state.modal || state.palette) return;
+	if (state.shortcuts) {
 		if (event.key === "Escape") setState({ shortcuts: false });
 		return;
 	}
 	if (isTyping() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
 	if (event.key === "Escape") {
 		event.preventDefault();
-		if (s.menu) setState({ menu: null });
-		else if (s.commentThread) setState({ commentThread: null });
-		else if (s.showProblems) setState({ showProblems: false });
-		else if (s.tool !== "move") setTool("move");
-		else if (s.selected.length > 1) setState({ selection: s.selection, selected: s.selection ? [s.selection] : [] });
+		if (state.menu) setState({ menu: null });
+		else if (state.commentThread) setState({ commentThread: null });
+		else if (state.showProblems) setState({ showProblems: false });
+		else if (state.tool !== "move") setTool("move");
+		else if (state.selected.length > 1) setState({ selection: state.selection, selected: state.selection ? [state.selection] : [] });
 		else selectParent();
 		return;
 	}
@@ -63,7 +64,7 @@ function onKeyDown(event: KeyboardEvent): void {
 		arrowKey(dx * step, dy * step);
 		return;
 	}
-	const found = commandFor(keyOf(event));
+	const found = commandFor(eventKey(event));
 	if (!found) return;
 	event.preventDefault();
 	if (found.enabled && !found.enabled()) return;
@@ -94,10 +95,10 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function App() {
-	const loaded = useStore((s) => s.root !== "");
-	const cssError = useStore((s) => s.cssError);
-	const pageName = useStore((s) => s.page);
-	const prefs = useStore((s) => s.prefs);
+	const loaded = useStore((state) => state.root !== "");
+	const cssError = useStore((state) => state.cssError);
+	const pageName = useStore((state) => state.page);
+	const prefs = useStore((state) => state.prefs);
 
 	useEffect(() => {
 		document.title = pageName ? `${pageName} · jeff-design` : "jeff-design";
@@ -163,4 +164,5 @@ function App() {
 
 loadProject(await (await fetch("/api/project")).json());
 connect();
-createRoot(document.getElementById("root")!).render(<App />);
+const rootElement = document.getElementById("root");
+if (rootElement) createRoot(rootElement).render(<App />);

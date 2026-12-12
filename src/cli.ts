@@ -8,11 +8,11 @@
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { COMMENTS_SUFFIX, formatComments, readComments } from "./core/comments";
-import { checkProject, formatProblem } from "./core/project";
-import { startServer } from "./server/server";
+import { COMPONENTS_PAGE, checkProject, formatProblem } from "./core/project";
+import { expandHome, readProject, startServer } from "./server/server";
 
 const [command, folder = ".", filter = ""] = process.argv.slice(2);
-const root = resolve(folder.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
+const root = resolve(expandHome(folder));
 
 async function dev() {
 	const port = Number(process.env.PORT ?? 4400);
@@ -21,11 +21,9 @@ async function dev() {
 }
 
 async function check() {
-	const server = await startServer({ root, port: 0, watchFiles: false });
-	const problems = checkProject(server.project());
-	server.stop();
-	for (const p of problems) console.log(formatProblem(p));
-	const errors = problems.filter((p) => p.level === "error").length;
+	const problems = checkProject(readProject(root));
+	for (const problem of problems) console.log(formatProblem(problem));
+	const errors = problems.filter((problem) => problem.level === "error").length;
 	console.log(`${errors} errors, ${problems.length - errors} warnings`);
 	process.exit(errors ? 1 : 0);
 }
@@ -38,10 +36,10 @@ async function render() {
 	const browser = await chromium.launch();
 	const page = await browser.newPage({ deviceScaleFactor: 1 });
 	const jobs: { key: string; file: string; w: number; h: number }[] = [];
-	for (const p of project.pages) {
-		for (const f of p.frames) jobs.push({ key: `${p.name}#${f.id}`, file: join(out, p.name, `${f.id}.png`), w: f.w, h: f.h });
-		if (p.name === "components") {
-			for (const name of project.components.keys()) jobs.push({ key: `component:${name}`, file: join(out, "components", `${name}.png`), w: 0, h: 0 });
+	for (const projectPage of project.pages) {
+		for (const frame of projectPage.frames) jobs.push({ key: `${projectPage.name}#${frame.id}`, file: join(out, projectPage.name, `${frame.id}.png`), w: frame.w, h: frame.h });
+		if (projectPage.name === COMPONENTS_PAGE) {
+			for (const name of project.components.keys()) jobs.push({ key: `component:${name}`, file: join(out, COMPONENTS_PAGE, `${name}.png`), w: 0, h: 0 });
 		}
 	}
 	let count = 0;
@@ -62,15 +60,13 @@ async function render() {
 }
 
 async function comments() {
-	const server = await startServer({ root, port: 0, watchFiles: false });
-	const frames = new Set(server.project().pages.flatMap((p) => p.frames.map((f) => f.id)));
-	server.stop();
+	const frames = new Set(readProject(root).pages.flatMap((projectPage) => projectPage.frames.map((frame) => frame.id)));
 	let open = 0;
-	for (const file of readdirSync(root).filter((f) => f.endsWith(COMMENTS_SUFFIX)).sort()) {
+	for (const file of readdirSync(root).filter((fileName) => fileName.endsWith(COMMENTS_SUFFIX)).sort()) {
 		const page = file.slice(0, -COMMENTS_SUFFIX.length);
 		const { comments: all, error } = readComments(readFileSync(join(root, file), "utf8"));
 		if (error) console.log(`${file}: ${error}`);
-		const unresolved = all.filter((c) => c.status === "open");
+		const unresolved = all.filter((comment) => comment.status === "open");
 		open += unresolved.length;
 		for (const line of formatComments(page, unresolved, frames)) console.log(line);
 	}

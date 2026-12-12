@@ -10,22 +10,26 @@ type Props = {
 	/** The root path of this box, to find its iframe from the overlay. */
 	root?: string;
 	/** Called with the size of the content, for boxes that size to their content. */
-	onMeasure?: (w: number, h: number) => void;
+	onMeasure?: (width: number, height: number) => void;
 	/** Called on a click in the frame, in play mode. */
-	onClick?: (event: MouseEvent, doc: Document) => void;
+	onClick?: (event: MouseEvent, designTree: Document) => void;
 	/** Called after each render of the body. */
-	onReady?: (doc: Document) => void;
+	onReady?: (designTree: Document) => void;
 	interactive?: boolean;
 };
 
 /** One rendered box. The iframe loads once; later renders replace only its body. */
 export function FrameView({ html, cssVersion, width, height, root, onMeasure, onClick, onReady, interactive }: Props) {
 	const ref = useRef<HTMLIFrameElement>(null);
-	const [doc, setDoc] = useState<Document | null>(null);
+	const [designTree, setDoc] = useState<Document | null>(null);
 	const measure = useRef(onMeasure);
 	measure.current = onMeasure;
 	const click = useRef(onClick);
 	click.current = onClick;
+	const measureContent = (frameDocument: Document) => {
+		const content = frameDocument.body.firstElementChild;
+		if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+	};
 
 	useEffect(() => {
 		if (root) setIframe(root, ref.current);
@@ -35,39 +39,37 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 	}, [root]);
 
 	useEffect(() => {
-		if (!doc) return;
-		if (doc.body.innerHTML !== html) doc.body.innerHTML = html;
-		const content = doc.body.firstElementChild;
-		doc.documentElement.className = content?.getAttribute("data-theme") ?? "";
-		if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
-		onReady?.(doc);
+		if (!designTree) return;
+		if (designTree.body.innerHTML !== html) designTree.body.innerHTML = html;
+		designTree.documentElement.className = designTree.body.firstElementChild?.getAttribute("data-theme") ?? "";
+		measureContent(designTree);
+		onReady?.(designTree);
 		bumpLayout();
-	}, [doc, html]);
+	}, [designTree, html]);
 
 	useEffect(() => {
-		if (!doc) return;
-		const link = doc.querySelector<HTMLLinkElement>("link[rel=stylesheet]");
+		if (!designTree) return;
+		const link = designTree.querySelector<HTMLLinkElement>("link[rel=stylesheet]");
 		const href = `/api/css?v=${cssVersion}`;
 		if (link && !link.href.endsWith(href)) {
-			const next = doc.createElement("link");
+			const next = designTree.createElement("link");
 			next.rel = "stylesheet";
 			next.href = href;
 			next.onload = () => {
 				link.remove();
-				const content = doc.body.firstElementChild;
-				if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+				measureContent(designTree);
 				bumpLayout();
 			};
 			link.after(next);
 		}
-	}, [doc, cssVersion]);
+	}, [designTree, cssVersion]);
 
 	useEffect(() => {
-		if (!doc) return;
-		const handler = (event: MouseEvent) => click.current?.(event, doc);
-		doc.addEventListener("click", handler);
-		return () => doc.removeEventListener("click", handler);
-	}, [doc]);
+		if (!designTree) return;
+		const handler = (event: MouseEvent) => click.current?.(event, designTree);
+		designTree.addEventListener("click", handler);
+		return () => designTree.removeEventListener("click", handler);
+	}, [designTree]);
 
 	return (
 		<iframe

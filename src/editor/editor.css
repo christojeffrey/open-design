@@ -215,8 +215,8 @@ code { font-family: var(--mono); font-size: 10.5px; background: var(--ui-bg-2); 
 .prop-row .muted { flex: 1; }
 .variant-row { margin: 6px 0; }
 .variant-when { color: var(--ui-comp); font-weight: 500; margin-bottom: 2px; }
-.attr-row { gap: 4px; }
-.attr-name { width: 72px; flex: none; overflow: hidden; text-overflow: ellipsis; color: var(--ui-text-2); }
+.attribute-row { gap: 4px; }
+.attribute-name { width: 72px; flex: none; overflow: hidden; text-overflow: ellipsis; color: var(--ui-text-2); }
 .variable-row { padding: 6px 0; border-top: 1px solid var(--ui-bg-2); display: flex; flex-direction: column; gap: 3px; }
 .variable-name { display: flex; align-items: center; gap: 6px; font-weight: 500; font-family: var(--mono); font-size: 10.5px; }
 .value-input { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }

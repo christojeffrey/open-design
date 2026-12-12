@@ -10,10 +10,6 @@ export function eventElement(target: EventTarget | null): Element | null {
 	return target instanceof Element ? target : null;
 }
 
-export function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 export function Icon({ name, size = 14, className }: { name: IconName; size?: number; className?: string }) {
 	const data = ICONS.get(name) ?? [];
 	return (
@@ -29,7 +25,7 @@ export function Icon({ name, size = 14, className }: { name: IconName; size?: nu
 			strokeLinejoin="round"
 			aria-hidden="true"
 		>
-			{data.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
+			{data.map(([tag, attributes], index) => createElement(tag, { key: index, ...attributes }))}
 		</svg>
 	);
 }
@@ -98,16 +94,16 @@ export function TextInput({
 			aria-label={label ?? placeholder}
 			autoFocus={autoFocus}
 			spellCheck={false}
-			onChange={(e) => setDraft(e.target.value)}
+			onChange={(event) => setDraft(event.target.value)}
 			onBlur={commit}
-			onKeyDown={(e) => {
-				if (e.key === "Enter") {
+			onKeyDown={(event) => {
+				if (event.key === "Enter") {
 					commit();
-					e.currentTarget.blur();
+					event.currentTarget.blur();
 				}
-				if (e.key === "Escape") {
+				if (event.key === "Escape") {
 					setDraft(value);
-					e.currentTarget.blur();
+					event.currentTarget.blur();
 				}
 			}}
 		/>
@@ -137,25 +133,25 @@ export function NumberInput({
 	const [scrub, setScrub] = useState<number | null>(null);
 	const start = useRef<{ x: number; value: number } | null>(null);
 	useEffect(() => setDraft(text), [text]);
-	const clamp = (n: number) => (min === undefined ? n : Math.max(min, n));
+	const clamp = (value: number) => (min === undefined ? value : Math.max(min, value));
 	const commit = (raw: string) => {
-		const n = Number(raw);
-		if (raw.trim() !== "" && Number.isFinite(n) && n !== value) onCommit(clamp(n));
+		const parsed = Number(raw);
+		if (raw.trim() !== "" && Number.isFinite(parsed) && parsed !== value) onCommit(clamp(parsed));
 		else setDraft(text);
 	};
 	return (
 		<label className="num" title={title}>
 			<span
 				className="num-label"
-				onPointerDown={(e) => {
-					e.preventDefault();
-					e.currentTarget.setPointerCapture(e.pointerId);
-					start.current = { x: e.clientX, value: value ?? 0 };
+				onPointerDown={(event) => {
+					event.preventDefault();
+					event.currentTarget.setPointerCapture(event.pointerId);
+					start.current = { x: event.clientX, value: value ?? 0 };
 				}}
-				onPointerMove={(e) => {
+				onPointerMove={(event) => {
 					if (!start.current) return;
-					const step = e.shiftKey ? 10 : 1;
-					setScrub(clamp(Math.round(start.current.value + ((e.clientX - start.current.x) / 2) * step)));
+					const step = event.shiftKey ? 10 : 1;
+					setScrub(clamp(Math.round(start.current.value + ((event.clientX - start.current.x) / 2) * step)));
 				}}
 				onPointerUp={() => {
 					if (scrub !== null && scrub !== value) onCommit(scrub);
@@ -170,17 +166,17 @@ export function NumberInput({
 				value={scrub !== null ? String(scrub) : draft}
 				placeholder={placeholder}
 				inputMode="decimal"
-				onChange={(e) => setDraft(e.target.value)}
-				onBlur={(e) => commit(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") e.currentTarget.blur();
-					if (e.key === "Escape") {
+				onChange={(event) => setDraft(event.target.value)}
+				onBlur={(event) => commit(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") event.currentTarget.blur();
+					if (event.key === "Escape") {
 						setDraft(text);
-						e.currentTarget.blur();
+						event.currentTarget.blur();
 					}
-					if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-						e.preventDefault();
-						const next = clamp((value ?? 0) + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+					if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+						event.preventDefault();
+						const next = clamp((value ?? 0) + (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1));
 						onCommit(next);
 					}
 				}}
@@ -204,10 +200,10 @@ export function Select({
 	className?: string;
 }) {
 	return (
-		<select className={`input select${className ? ` ${className}` : ""}`} aria-label={label} title={label} value={value} onChange={(e) => onChange(e.target.value)}>
-			{options.map((o) => (
-				<option key={o.value} value={o.value}>
-					{o.label}
+		<select className={`input select${className ? ` ${className}` : ""}`} aria-label={label} title={label} value={value} onChange={(event) => onChange(event.target.value)}>
+			{options.map((selectOption) => (
+				<option key={selectOption.value} value={selectOption.value}>
+					{selectOption.label}
 				</option>
 			))}
 		</select>
@@ -227,17 +223,17 @@ export function Segmented<T extends string>({
 }) {
 	return (
 		<div className="segmented" role="group" aria-label={label}>
-			{options.map((o) => (
+			{options.map((option) => (
 				<button
-					key={o.value}
+					key={option.value}
 					type="button"
-					className={o.value === value ? "on" : ""}
-					title={o.title}
-					aria-label={o.title}
-					aria-pressed={o.value === value}
-					onClick={() => onChange(o.value)}
+					className={option.value === value ? "on" : ""}
+					title={option.title}
+					aria-label={option.title}
+					aria-pressed={option.value === value}
+					onClick={() => onChange(option.value)}
 				>
-					{o.icon ? <Icon name={o.icon} /> : o.text}
+					{option.icon ? <Icon name={option.icon} /> : option.text}
 				</button>
 			))}
 		</div>
@@ -289,10 +285,10 @@ export function Swatch({ color, size = 14 }: { color: string | null; size?: numb
 export function Popover({ anchor, onClose, children, width = 240 }: { anchor: DOMRect; onClose: () => void; children: ReactNode; width?: number }) {
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {
-		const down = (e: PointerEvent) => {
-			if (ref.current && !(e.target instanceof Node && ref.current.contains(e.target))) onClose();
+		const down = (event: PointerEvent) => {
+			if (ref.current && !(event.target instanceof Node && ref.current.contains(event.target))) onClose();
 		};
-		const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+		const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
 		window.addEventListener("pointerdown", down, true);
 		window.addEventListener("keydown", key);
 		return () => {
@@ -309,8 +305,8 @@ export function Popover({ anchor, onClose, children, width = 240 }: { anchor: DO
 	);
 }
 
-export function plural(n: number, word: string): string {
-	return `${n} ${word}${n === 1 ? "" : "s"}`;
+export function plural(count: number, word: string): string {
+	return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 export function isTyping(): boolean {

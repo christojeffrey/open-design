@@ -7,8 +7,8 @@ import { fitView, insertComponent, insertTarget, selectionBounds, setTool, start
 import { keyLabel, command } from "./commands";
 import { FrameView } from "./FrameView";
 import { goToLine } from "./Layers";
-import { item, mainMenu } from "./Menus";
-import { type Prefs, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
+import { commandItem, mainMenu } from "./Menus";
+import { DEFAULT_PREFS, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
 function folderName(root: string): string {
@@ -16,27 +16,27 @@ function folderName(root: string): string {
 }
 
 export function TopBar() {
-	const root = useStore((s) => s.root);
-	const page = useStore((s) => s.page);
-	const status = useStore((s) => s.status);
-	const message = useStore((s) => s.statusMessage);
-	const zoom = useStore((s) => s.views[s.page]?.zoom ?? 1);
-	const project = useStore((s) => s.project);
+	const root = useStore((state) => state.root);
+	const page = useStore((state) => state.page);
+	const status = useStore((state) => state.status);
+	const message = useStore((state) => state.statusMessage);
+	const zoom = useStore((state) => state.views[state.page]?.zoom ?? 1);
+	const project = useStore((state) => state.project);
 	const problems = useMemo(() => checkProject(project), [project]);
-	const errors = problems.filter((p) => p.level === "error").length;
+	const errors = problems.filter((problem) => problem.level === "error").length;
 	const warnings = problems.length - errors;
-	const showProblems = useStore((s) => s.showProblems);
-	const showLeft = useStore((s) => s.prefs.showLeft);
-	const showRight = useStore((s) => s.prefs.showRight);
+	const showProblems = useStore((state) => state.showProblems);
+	const showLeft = useStore((state) => state.prefs.showLeft);
+	const showRight = useStore((state) => state.prefs.showRight);
 
-	const openMenu = (e: React.MouseEvent, items = mainMenu()) => {
-		const r = e.currentTarget.getBoundingClientRect();
-		setState({ menu: { x: r.left, y: r.bottom + 4, items } });
+	const openMenu = (event: React.MouseEvent, items = mainMenu()) => {
+		const rect = event.currentTarget.getBoundingClientRect();
+		setState({ menu: { x: rect.left, y: rect.bottom + 4, items } });
 	};
 
 	return (
 		<header className="topbar">
-			<IconButton icon="Menu" title="Main menu" onClick={(e) => openMenu(e)} />
+			<IconButton icon="Menu" title="Main menu" onClick={(event) => openMenu(event)} />
 			{!showLeft && <IconButton icon="PanelLeftOpen" title="Show the left panel (⌥⌘1)" onClick={() => setPrefs({ showLeft: true })} />}
 			<div className="title">
 				<span className="muted">{folderName(root)}</span>
@@ -59,24 +59,24 @@ export function TopBar() {
 				type="button"
 				className="bar-btn zoom"
 				title="Zoom"
-				onClick={(e) =>
-					openMenu(e, [
-						item("view.zoomIn"),
-						item("view.zoomOut"),
-						item("view.zoom100"),
+				onClick={(event) =>
+					openMenu(event, [
+						commandItem("view.zoomIn"),
+						commandItem("view.zoomOut"),
+						commandItem("view.zoom100"),
 						{ label: "Zoom to 50%", run: () => zoomTo(0.5) },
 						{ label: "Zoom to 200%", run: () => zoomTo(2) },
 						"separator",
-						item("view.fit"),
-						item("view.fitSelection"),
+						commandItem("view.fit"),
+						commandItem("view.fitSelection"),
 						"separator",
-						item("view.rulers"),
-						item("view.pixelGrid"),
-						item("view.layoutGrids"),
-						item("view.dotGrid"),
-						item("view.snap"),
+						commandItem("view.rulers"),
+						commandItem("view.pixelGrid"),
+						commandItem("view.layoutGrids"),
+						commandItem("view.dotGrid"),
+						commandItem("view.snap"),
 						"separator",
-						item("view.source"),
+						commandItem("view.source"),
 					])
 				}
 			>
@@ -100,32 +100,32 @@ const TOOLS: { tool: Tool; icon: IconName; id: string }[] = [
 
 /** The floating toolbar at the bottom of the canvas. */
 export function Toolbar() {
-	const tool = useStore((s) => s.tool);
-	const page = useStore((s) => s.page);
-	const project = useStore((s) => s.project);
-	const selected = useStore((s) => s.selected);
+	const tool = useStore((state) => state.tool);
+	const page = useStore((state) => state.page);
+	const project = useStore((state) => state.project);
+	const selected = useStore((state) => state.selected);
 	const [anchor, setAnchor] = useState<DOMRect | null>(null);
 	const [query, setQuery] = useState("");
 	const system = page === SYSTEM_PAGE;
 	const canInsert = selected.length === 1 && insertTarget() !== null;
-	const names = [...project.components.keys()].sort().filter((n) => n.toLowerCase().includes(query.toLowerCase()));
+	const names = [...project.components.keys()].sort().filter((name) => name.toLowerCase().includes(query.toLowerCase()));
 	return (
 		<div className="toolbar" role="toolbar" aria-label="Tools">
-			{TOOLS.map((t) => {
-				const c = command(t.id);
-				const disabled = system && t.tool !== "move" && t.tool !== "hand" && t.tool !== "comment";
+			{TOOLS.map((toolButton) => {
+				const toolCommand = command(toolButton.id);
+				const disabled = system && toolButton.tool !== "move" && toolButton.tool !== "hand" && toolButton.tool !== "comment";
 				return (
 					<button
-						key={t.tool}
+						key={toolButton.tool}
 						type="button"
-						className={`tool-btn${tool === t.tool ? " active" : ""}`}
-						title={`${c.label} (${c.keys!.map(keyLabel).join(" or ")})`}
-						aria-label={c.label}
-						aria-pressed={tool === t.tool}
+						className={`tool-btn${tool === toolButton.tool ? " active" : ""}`}
+						title={`${toolCommand.label} (${toolCommand.keys?.map(keyLabel).join(" or ")})`}
+						aria-label={toolCommand.label}
+						aria-pressed={tool === toolButton.tool}
 						disabled={disabled}
-						onClick={() => setTool(t.tool)}
+						onClick={() => setTool(toolButton.tool)}
 					>
-						<Icon name={t.icon} size={16} />
+						<Icon name={toolButton.icon} size={16} />
 					</button>
 				);
 			})}
@@ -136,9 +136,9 @@ export function Toolbar() {
 				title={canInsert ? "Insert a component" : "Select a layer, then insert a component"}
 				aria-label="Insert a component"
 				disabled={system}
-				onClick={(e) => {
+				onClick={(event) => {
 					setQuery("");
-					setAnchor(e.currentTarget.getBoundingClientRect());
+					setAnchor(event.currentTarget.getBoundingClientRect());
 				}}
 			>
 				<Icon name="Component" size={16} />
@@ -148,22 +148,22 @@ export function Toolbar() {
 			</button>
 			{anchor && (
 				<Popover anchor={new DOMRect(anchor.left, anchor.top - 330, anchor.width, 0)} onClose={() => setAnchor(null)} width={240}>
-					<input className="input" autoFocus placeholder="Search components…" aria-label="Search components" value={query} onChange={(e) => setQuery(e.target.value)} />
+					<input className="input" autoFocus placeholder="Search components…" aria-label="Search components" value={query} onChange={(event) => setQuery(event.target.value)} />
 					<div className="color-list">
 						{!canInsert && <p className="hint">Select a frame or a layer first. You can also drag from Assets.</p>}
-						{names.map((n) => (
+						{names.map((componentName) => (
 							<button
-								key={n}
+								key={componentName}
 								type="button"
 								className="color-option"
 								disabled={!canInsert}
 								onClick={() => {
-									insertComponent(n);
+									insertComponent(componentName);
 									setAnchor(null);
 								}}
 							>
 								<Icon name="Component" size={12} className="comp" />
-								{n}
+								{componentName}
 							</button>
 						))}
 						{names.length === 0 && <p className="hint">No component matches “{query}”.</p>}
@@ -175,8 +175,8 @@ export function Toolbar() {
 }
 
 export function ProblemsPanel() {
-	const show = useStore((s) => s.showProblems);
-	const project = useStore((s) => s.project);
+	const show = useStore((state) => state.showProblems);
+	const project = useStore((state) => state.project);
 	const problems = useMemo(() => checkProject(project), [project]);
 	if (!show) return null;
 	return (
@@ -187,14 +187,14 @@ export function ProblemsPanel() {
 				<IconButton icon="X" title="Close" onClick={() => setState({ showProblems: false })} />
 			</div>
 			{problems.length === 0 && <p className="hint pad">No problems. `bun run check` reports the same list.</p>}
-			{problems.map((p, i) => (
-				<button key={i} type="button" className={`problem ${p.level}`} onClick={() => goToLine(p.page, p.line)}>
-					<Icon name={p.level === "error" ? "CircleX" : "TriangleAlert"} size={12} />
+			{problems.map((pageProblem, index) => (
+				<button key={index} type="button" className={`problem ${pageProblem.level}`} onClick={() => goToLine(pageProblem.page, pageProblem.line)}>
+					<Icon name={pageProblem.level === "error" ? "CircleX" : "TriangleAlert"} size={12} />
 					<span className="mono">
-						{p.page}
-						{PAGE_SUFFIX}:{p.line}
+						{pageProblem.page}
+						{PAGE_SUFFIX}:{pageProblem.line}
 					</span>
-					<span>{p.message}</span>
+					<span>{pageProblem.message}</span>
 				</button>
 			))}
 		</div>
@@ -202,36 +202,36 @@ export function ProblemsPanel() {
 }
 
 /** A drag handle that changes one panel size. */
-export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: keyof Prefs; axis: "x" | "y"; invert?: boolean; min: number; max: number }) {
+export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: "leftWidth" | "rightWidth" | "sourceHeight"; axis: "x" | "y"; invert?: boolean; min: number; max: number }) {
 	const start = useRef<{ at: number; value: number } | null>(null);
 	return (
 		<div
 			className={`resizer ${axis}`}
-			onPointerDown={(e) => {
-				e.currentTarget.setPointerCapture(e.pointerId);
-				start.current = { at: axis === "x" ? e.clientX : e.clientY, value: Number(getState().prefs[prefKey]) };
+			onPointerDown={(event) => {
+				event.currentTarget.setPointerCapture(event.pointerId);
+				start.current = { at: axis === "x" ? event.clientX : event.clientY, value: getState().prefs[prefKey] };
 			}}
-			onPointerMove={(e) => {
+			onPointerMove={(event) => {
 				if (!start.current) return;
-				const delta = (axis === "x" ? e.clientX : e.clientY) - start.current.at;
+				const delta = (axis === "x" ? event.clientX : event.clientY) - start.current.at;
 				const value = Math.round(Math.min(max, Math.max(min, start.current.value + (invert ? -delta : delta))));
 				setPrefs({ [prefKey]: value });
 			}}
 			onPointerUp={() => {
 				start.current = null;
 			}}
-			onDoubleClick={() => setPrefs({ [prefKey]: prefKey === "sourceHeight" ? 190 : prefKey === "leftWidth" ? 260 : 280 })}
+			onDoubleClick={() => setPrefs({ [prefKey]: DEFAULT_PREFS[prefKey] })}
 		/>
 	);
 }
 
 export function SourcePanel() {
 	const page = useStore(currentPage);
-	const selection = useStore((s) => s.selection);
-	const open = useStore((s) => s.prefs.showSource);
-	const height = useStore((s) => s.prefs.sourceHeight);
+	const selection = useStore((state) => state.selection);
+	const open = useStore((state) => state.prefs.showSource);
+	const height = useStore((state) => state.prefs.sourceHeight);
 	const ref = useRef<HTMLDivElement>(null);
-	const node = page?.doc && selection ? nodeAt(page.doc, selection) : undefined;
+	const node = page?.designTree && selection ? nodeAt(page.designTree, selection) : undefined;
 	const from = node?.line ?? 0;
 	const to = node?.endLine ?? 0;
 
@@ -240,6 +240,7 @@ export function SourcePanel() {
 	}, [from, page?.name, open]);
 
 	if (!page) return null;
+	const { error } = page;
 	const lines = page.text.split("\n");
 	return (
 		<div className={`source${open ? "" : " closed"}`} style={open ? { height } : undefined}>
@@ -254,17 +255,17 @@ export function SourcePanel() {
 						{node ? `:${from}` : ""}
 					</span>
 				</button>
-				{page.error && (
+				{error && (
 					<button
 						type="button"
 						className="parse-error"
 						onClick={() => {
 							setPrefs({ showSource: true });
-							requestAnimationFrame(() => document.querySelector(`.src-line[data-line="${page.error!.line}"]`)?.scrollIntoView({ block: "center" }));
+							requestAnimationFrame(() => document.querySelector(`.src-line[data-line="${error.line}"]`)?.scrollIntoView({ block: "center" }));
 						}}
 					>
 						<Icon name="CircleX" size={12} />
-						Line {page.error.line}: {page.error.message}. The canvas shows the last good version.
+						Line {error.line}: {error.message}. The canvas shows the last good version.
 					</button>
 				)}
 				<span className="spacer" />
@@ -272,13 +273,13 @@ export function SourcePanel() {
 			</div>
 			{open && (
 				<div className="source-body" ref={ref}>
-					{lines.map((line, i) => {
-						const n = i + 1;
-						const on = n >= from && n <= to;
-						const bad = page.error?.line === n;
+					{lines.map((line, index) => {
+						const lineNumber = index + 1;
+						const on = lineNumber >= from && lineNumber <= to;
+						const bad = error?.line === lineNumber;
 						return (
-							<div key={n} data-line={n} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} onClick={() => goToLine(page.name, n)}>
-								<span className="ln">{n}</span>
+							<div key={lineNumber} data-line={lineNumber} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} onClick={() => goToLine(page.name, lineNumber)}>
+								<span className="ln">{lineNumber}</span>
 								<span className="code">{line || " "}</span>
 							</div>
 						);
@@ -290,9 +291,9 @@ export function SourcePanel() {
 }
 
 export function Play() {
-	const play = useStore((s) => s.play);
-	const project = useStore((s) => s.project);
-	const cssVersion = useStore((s) => s.cssVersion);
+	const play = useStore((state) => state.play);
+	const project = useStore((state) => state.project);
+	const cssVersion = useStore((state) => state.cssVersion);
 	const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
 	const [hints, setHints] = useState(false);
 	useEffect(() => {
@@ -305,7 +306,7 @@ export function Play() {
 	const frame = findFrame(project, key);
 	const back = () => setState({ play: play.stack.length > 1 ? { stack: play.stack.slice(0, -1) } : null });
 	const close = () => setState({ play: null });
-	const allFrames = project.pages.flatMap((p) => p.frames);
+	const allFrames = project.pages.flatMap((page) => page.frames);
 	const scale = frame ? Math.min(1, (size.w - 80) / frame.w, (size.h - 120) / frame.h) : 1;
 	return (
 		<div className="play">
@@ -313,15 +314,15 @@ export function Play() {
 				<button type="button" onClick={back} disabled={play.stack.length < 2}>
 					<Icon name="ArrowLeft" /> Back
 				</button>
-				<select value={key} onChange={(e) => setState({ play: { stack: [...play.stack, e.target.value] } })} aria-label="Frame">
-					{allFrames.map((f) => (
-						<option key={`${f.page}#${f.id}`} value={`${f.page}#${f.id}`}>
-							{f.page} › {f.name}
+				<select value={key} onChange={(event) => setState({ play: { stack: [...play.stack, event.target.value] } })} aria-label="Frame">
+					{allFrames.map((frame) => (
+						<option key={`${frame.page}#${frame.id}`} value={`${frame.page}#${frame.id}`}>
+							{frame.page} › {frame.name}
 						</option>
 					))}
 				</select>
 				<label className="check dark">
-					<input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} />
+					<input type="checkbox" checked={hints} onChange={(event) => setHints(event.target.checked)} />
 					Show links
 				</label>
 				<span className="spacer" />
@@ -340,18 +341,19 @@ export function Play() {
 							width={frame.w}
 							height={frame.h}
 							interactive
-							onReady={(doc) => {
-								if (hints) for (const el of doc.querySelectorAll<HTMLElement>("[data-goto]")) el.style.outline = "2px solid rgb(13 153 255 / 0.6)";
+							onReady={(designTree) => {
+								if (hints) for (const el of designTree.querySelectorAll<HTMLElement>("[data-goto]")) el.style.outline = "2px solid rgb(13 153 255 / 0.6)";
 							}}
-							onClick={(event, doc) => {
-								const view = doc.defaultView;
+							onClick={(event, designTree) => {
+								const view = designTree.defaultView;
 								const link = view && event.target instanceof view.Element ? event.target.closest("[data-goto]") : null;
 								if (link) {
-									const target = link.getAttribute("data-goto")!;
-									if (findFrame(getState().project, target)) setState({ play: { stack: [...getState().play!.stack, target] } });
+									const target = link.getAttribute("data-goto");
+									const stack = getState().play?.stack;
+									if (target && stack && findFrame(getState().project, target)) setState({ play: { stack: [...stack, target] } });
 									return;
 								}
-								for (const el of doc.querySelectorAll<HTMLElement>("[data-goto]")) {
+								for (const el of designTree.querySelectorAll<HTMLElement>("[data-goto]")) {
 									el.style.outline = "2px solid rgb(13 153 255 / 0.8)";
 									el.style.outlineOffset = "2px";
 									setTimeout(() => {
@@ -373,7 +375,7 @@ export function Play() {
 
 /** Zoom buttons at the bottom right of the canvas. */
 export function ZoomControls() {
-	const hasSelection = useStore((s) => s.selected.length > 0);
+	const hasSelection = useStore((state) => state.selected.length > 0);
 	return (
 		<div className="zoom-controls">
 			<IconButton icon="Minus" title="Zoom out (⌘-)" onClick={() => zoomBy(0.5)} />

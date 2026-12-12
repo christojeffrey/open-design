@@ -1,18 +1,19 @@
 /** The left panel: pages and layers on the File tab, components, icons, text styles and colors on the Assets tab. */
-import { ICONS } from "../core/icons";
 import { useEffect, useMemo, useState } from "react";
-import { classesOf, moveNode } from "../core/edit";
-import { type ElementNode, type Path, attrString, childPath, elements, isComponentTag, nodeAt, textOf } from "../core/parse";
-import { PAGE_SUFFIX, instanceCounts } from "../core/project";
+import { nodeClasses, moveNode } from "../core/edit";
+import { ICONS, iconFileName } from "../core/icons";
+import { type ElementNode, type Path, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, elementText } from "../core/parse";
+import { COMPONENTS_PAGE, PAGE_SUFFIX, instanceCounts, isLibraryPage } from "../core/project";
+import { LAYER_ATTRIBUTES } from "../core/render";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { COMPONENTS_PAGE, TEMPLATES, canHaveChildren, deletePage, duplicatePage, insertComponent, isLibraryPage, insertMarkup, insertTarget, newComponent, newPage, renamePage, toggleAttr } from "./actions";
+import { TEMPLATES, canHaveChildren, insertComponent, insertMarkup, insertTarget, newComponent, toggleAttribute } from "./actions";
+import { CommentsPanel, useOpenCommentCount } from "./Comments";
 import { canvasMenu } from "./Menus";
+import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { usePalette } from "./palette";
 import { openSystem } from "./system";
 import { type MenuItem, currentPage, edit, getState, select, setPrefs, setState, toggleSelect, useStore } from "./store";
 import { Icon, IconButton, type IconName, PanelSection, Swatch, plural } from "./ui";
-import { CommentsPanel, useOpenCommentCount } from "./Comments";
-
 
 function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame" } {
 	if (node.tag === "Section") return { icon: "SquareDashed" };
@@ -28,28 +29,28 @@ function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame"
 	if (isComponentTag(node.tag)) return { icon: "Diamond", tone: "comp" };
 	if (node.tag === "img") return { icon: "Image" };
 	if (node.tag === "input" || node.tag === "textarea") return { icon: "TextCursorInput" };
-	const classes = classesOf(node);
+	const classes = nodeClasses(node);
 	if (classes.includes("flex") || classes.includes("inline-flex")) return { icon: classes.includes("flex-col") ? "Rows3" : "Columns3" };
 	if (classes.includes("grid")) return { icon: "Grid2x2" };
-	if (elements(node.children).length === 0 && textOf(node) !== undefined) return { icon: "Type" };
+	if (elements(node.children).length === 0 && elementText(node) !== undefined) return { icon: "Type" };
 	return { icon: "Square" };
 }
 
 function layerLabel(node: ElementNode): { text: string; sub?: string } {
-	const name = attrString(node, "name");
-	if (node.tag === "Frame") return { text: name ?? "Frame", sub: attrString(node, "id") };
+	const name = stringAttribute(node, "name");
+	if (node.tag === "Frame") return { text: name ?? "Frame", sub: stringAttribute(node, "id") };
 	if (node.tag === "Section" || node.tag === "Component" || node.tag === "Collection" || node.tag === "Variable" || node.tag === "TextStyle") return { text: name ?? node.tag };
-	if (node.tag === "Prop") return { text: name ?? "prop", sub: attrString(node, "values") ?? "text" };
-	if (node.tag === "Variant") return { text: node.attrs.filter((a) => a.name !== "class").map((a) => `${a.name}=${a.value}`).join(" ") || "variant" };
+	if (node.tag === "Prop") return { text: name ?? "prop", sub: stringAttribute(node, "values") ?? "text" };
+	if (node.tag === "Variant") return { text: node.attributes.filter((attribute) => attribute.name !== "class").map((attribute) => `${attribute.name}=${attribute.value}`).join(" ") || "variant" };
 	if (node.tag === "Icon") return { text: name ?? "icon" };
-	const text = textOf(node);
+	const text = elementText(node);
 	if (isComponentTag(node.tag)) {
-		const props = node.attrs.filter((a) => !["class", "goto", "name", "hidden", "locked"].includes(a.name)).map((a) => `${a.value}`).join(" ");
+		const props = node.attributes.filter((attribute) => !LAYER_ATTRIBUTES.includes(attribute.name)).map((attribute) => `${attribute.value}`).join(" ");
 		return { text: name ?? node.tag, sub: [props, text].filter(Boolean).join(" · ") };
 	}
 	if (name) return { text: name, sub: node.tag };
 	if (text && elements(node.children).length === 0) return { text };
-	return { text: node.tag, sub: classesOf(node).slice(0, 3).join(" ") };
+	return { text: node.tag, sub: nodeClasses(node).slice(0, 3).join(" ") };
 }
 
 function PageRow({ name, label, icon, frames, error, active }: { name: string; label: string; icon: IconName; frames: number | null; error: { line: number; message: string } | null; active: boolean }) {
@@ -70,9 +71,9 @@ function PageRow({ name, label, icon, frames, error, active }: { name: string; l
 			onContextMenu={
 				library
 					? undefined
-					: (e) => {
-							e.preventDefault();
-							setState({ menu: { x: e.clientX, y: e.clientY, items } });
+					: (event) => {
+							event.preventDefault();
+							setState({ menu: { x: event.clientX, y: event.clientY, items } });
 						}
 			}
 			title={`${name}${PAGE_SUFFIX}`}
@@ -87,12 +88,12 @@ function PageRow({ name, label, icon, frames, error, active }: { name: string; l
 
 /** The Library group (the system page and the components page) first, then the feature pages. */
 function Pages() {
-	const pages = useStore((s) => s.pages);
-	const page = useStore((s) => s.page);
-	const open = useStore((s) => s.prefs.pagesOpen);
-	const system = pages.find((p) => p.name === SYSTEM_PAGE);
-	const components = pages.find((p) => p.name === COMPONENTS_PAGE);
-	const features = pages.filter((p) => !isLibraryPage(p.name)).sort((a, b) => a.name.localeCompare(b.name));
+	const pages = useStore((state) => state.pages);
+	const page = useStore((state) => state.page);
+	const open = useStore((state) => state.prefs.pagesOpen);
+	const system = pages.find((page) => page.name === SYSTEM_PAGE);
+	const components = pages.find((page) => page.name === COMPONENTS_PAGE);
+	const features = pages.filter((page) => !isLibraryPage(page.name)).sort((first, second) => first.name.localeCompare(second.name));
 	return (
 		<section className="pages-section">
 			<div className="psec-head">
@@ -117,8 +118,8 @@ function Pages() {
 					)}
 					{components && <PageRow name={components.name} label="Components" icon="Component" frames={null} error={components.error} active={page === components.name} />}
 					<div className="page-group">Features</div>
-					{features.map((p) => (
-						<PageRow key={p.name} name={p.name} label={p.name} icon="File" frames={p.frames.length} error={p.error} active={page === p.name} />
+					{features.map((candidatePage) => (
+						<PageRow key={candidatePage.name} name={candidatePage.name} label={candidatePage.name} icon="File" frames={candidatePage.frames.length} error={candidatePage.error} active={page === candidatePage.name} />
 					))}
 				</div>
 			)}
@@ -126,39 +127,39 @@ function Pages() {
 	);
 }
 
-function matches(node: ElementNode, q: string): boolean {
+function layerMatchesQuery(node: ElementNode, query: string): boolean {
 	const { text, sub } = layerLabel(node);
-	return `${text} ${sub ?? ""} ${node.tag}`.toLowerCase().includes(q);
+	return `${text} ${sub ?? ""} ${node.tag}`.toLowerCase().includes(query);
 }
 
 function LayerTree() {
 	const page = useStore(currentPage);
-	const selected = useStore((s) => s.selected);
-	const hover = useStore((s) => s.hover);
+	const selected = useStore((state) => state.selected);
+	const hover = useStore((state) => state.hover);
 	const [collapsed, setCollapsed] = useState(new Set<Path>());
 	const [query, setQuery] = useState("");
 	const [dragging, setDragging] = useState<Path | null>(null);
 	const [target, setTarget] = useState<{ path: Path; where: "before" | "after" | "inside" } | null>(null);
-	const selection = useStore((s) => s.selection);
+	const selection = useStore((state) => state.selection);
 
 	// Open the parents of the selection and scroll it into view.
 	useEffect(() => {
 		if (!selection) return;
 		const parts = selection.split(".");
-		setCollapsed((c) => {
-			const next = new Set(c);
-			for (let i = 1; i < parts.length; i++) next.delete(parts.slice(0, i).join("."));
-			return next.size === c.size ? c : next;
+		setCollapsed((collapsedPaths) => {
+			const next = new Set(collapsedPaths);
+			for (let index = 1; index < parts.length; index++) next.delete(parts.slice(0, index).join("."));
+			return next.size === collapsedPaths.size ? collapsedPaths : next;
 		});
 		requestAnimationFrame(() => document.querySelector(`[data-layer="${selection}"]`)?.scrollIntoView({ block: "nearest" }));
 	}, [selection]);
 
 	const onDrop = () => {
-		if (!dragging || !target || !page?.doc) return;
+		if (!dragging || !target || !page?.designTree) return;
 		const { path, where } = target;
-		const node = nodeAt(page.doc, path);
+		const node = nodeAt(page.designTree, path);
 		if (!node) return;
-		const parent = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : null;
+		const parent = parentPath(path);
 		const index = Number(path.split(".").pop());
 		const [toParent, toIndex] = where === "inside" ? [path, elements(node.children).length] : [parent, where === "before" ? index : index + 1];
 		edit((text) => moveNode(text, dragging, toParent, toIndex));
@@ -167,35 +168,35 @@ function LayerTree() {
 	};
 
 	const toggleOpen = (path: Path, all: boolean) =>
-		setCollapsed((c) => {
-			const next = new Set(c);
+		setCollapsed((collapsedPaths) => {
+			const next = new Set(collapsedPaths);
 			const close = !next.has(path);
-			const node = page?.doc ? nodeAt(page.doc, path) : undefined;
-			const apply = (p: Path, n: ElementNode | undefined) => {
-				if (close) next.add(p);
-				else next.delete(p);
-				if (all && n) elements(n.children).forEach((k, i) => apply(childPath(p, i), k));
+			const node = page?.designTree ? nodeAt(page.designTree, path) : undefined;
+			const apply = (path: Path, layerNode: ElementNode | undefined) => {
+				if (close) next.add(path);
+				else next.delete(path);
+				if (all && layerNode) elements(layerNode.children).forEach((node, index) => apply(childPath(path, index), node));
 			};
 			apply(path, node);
 			return next;
 		});
 
-	const q = query.trim().toLowerCase();
+	const normalizedQuery = query.trim().toLowerCase();
 	const rows: React.ReactNode[] = [];
 	const visit = (nodes: ElementNode[], base: Path | null, depth: number, hiddenParent: boolean) => {
 		nodes.forEach((node, index) => {
 			const path = childPath(base, index);
 			const kids = elements(node.children);
-			const open = q ? true : !collapsed.has(path);
-			const subtreeMatch = (n: ElementNode): boolean => matches(n, q) || elements(n.children).some(subtreeMatch);
-			if (q && !subtreeMatch(node)) return;
+			const open = normalizedQuery ? true : !collapsed.has(path);
+			const subtreeMatches = (candidate: ElementNode): boolean => layerMatchesQuery(candidate, normalizedQuery) || elements(candidate.children).some(subtreeMatches);
+			if (normalizedQuery && !subtreeMatches(node)) return;
 			const { icon, tone } = layerIcon(node);
 			const { text, sub } = layerLabel(node);
-			const hidden = node.attrs.some((a) => a.name === "hidden");
-			const locked = node.attrs.some((a) => a.name === "locked");
+			const hidden = node.attributes.some((attribute) => attribute.name === "hidden");
+			const locked = node.attributes.some((attribute) => attribute.name === "locked");
 			const mark = target?.path === path ? ` drop-${target.where}` : "";
 			const isSelected = selected.includes(path);
-			const inSelected = !isSelected && selected.some((s) => path.startsWith(`${s}.`));
+			const inSelected = !isSelected && selected.some((selectedPath) => path.startsWith(`${selectedPath}.`));
 			rows.push(
 				<div
 					key={path}
@@ -203,36 +204,36 @@ function LayerTree() {
 					className={`layer${isSelected ? " selected" : ""}${inSelected ? " in-selected" : ""}${hover === path ? " hover" : ""}${hidden || hiddenParent ? " is-hidden" : ""}${mark}${depth === 0 ? " top" : ""}`}
 					style={{ paddingLeft: 4 + depth * 14 }}
 					draggable={node.tag !== "Section"}
-					onClick={(e) => {
-						if (e.shiftKey || e.metaKey) toggleSelect(path);
+					onClick={(event) => {
+						if (event.shiftKey || event.metaKey) toggleSelect(path);
 						else select(path);
 					}}
 					onDoubleClick={() => setState({ menu: null })}
-					onContextMenu={(e) => {
-						e.preventDefault();
+					onContextMenu={(event) => {
+						event.preventDefault();
 						if (!getState().selected.includes(path)) select(path);
-						setState({ menu: { x: e.clientX, y: e.clientY, items: canvasMenu() } });
+						setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
 					}}
 					onMouseEnter={() => setState({ hover: path })}
 					onMouseLeave={() => setState({ hover: null })}
-					onDragStart={(e) => {
+					onDragStart={(event) => {
 						setDragging(path);
-						e.dataTransfer.effectAllowed = "move";
+						event.dataTransfer.effectAllowed = "move";
 					}}
 					onDragEnd={() => {
 						setDragging(null);
 						setTarget(null);
 					}}
-					onDragOver={(e) => {
+					onDragOver={(event) => {
 						if (!dragging || path === dragging || path.startsWith(`${dragging}.`)) return;
-						e.preventDefault();
-						const r = e.currentTarget.getBoundingClientRect();
-						const f = (e.clientY - r.top) / r.height;
-						const inside = canHaveChildren(node) && f > 0.3 && f < 0.7;
-						setTarget({ path, where: inside ? "inside" : f < 0.5 ? "before" : "after" });
+						event.preventDefault();
+						const rect = event.currentTarget.getBoundingClientRect();
+						const fraction = (event.clientY - rect.top) / rect.height;
+						const inside = canHaveChildren(node) && fraction > 0.3 && fraction < 0.7;
+						setTarget({ path, where: inside ? "inside" : fraction < 0.5 ? "before" : "after" });
 					}}
-					onDrop={(e) => {
-						e.preventDefault();
+					onDrop={(event) => {
+						event.preventDefault();
 						onDrop();
 					}}
 				>
@@ -241,9 +242,9 @@ function LayerTree() {
 						className="twisty"
 						tabIndex={-1}
 						aria-label={open ? "Collapse" : "Expand"}
-						onClick={(e) => {
-							e.stopPropagation();
-							toggleOpen(path, e.altKey);
+						onClick={(event) => {
+							event.stopPropagation();
+							toggleOpen(path, event.altKey);
 						}}
 					>
 						{kids.length > 0 && <Icon name={open ? "ChevronDown" : "ChevronRight"} size={10} />}
@@ -257,9 +258,9 @@ function LayerTree() {
 							className={locked ? "on" : ""}
 							title={locked ? "Unlock" : "Lock"}
 							aria-label={locked ? "Unlock" : "Lock"}
-							onClick={(e) => {
-								e.stopPropagation();
-								toggleAttr("locked", [path]);
+							onClick={(event) => {
+								event.stopPropagation();
+								toggleAttribute("locked", [path]);
 							}}
 						>
 							<Icon name={locked ? "Lock" : "LockOpen"} size={12} />
@@ -269,9 +270,9 @@ function LayerTree() {
 							className={hidden ? "on" : ""}
 							title={hidden ? "Show" : "Hide"}
 							aria-label={hidden ? "Show" : "Hide"}
-							onClick={(e) => {
-								e.stopPropagation();
-								toggleAttr("hidden", [path]);
+							onClick={(event) => {
+								event.stopPropagation();
+								toggleAttribute("hidden", [path]);
 							}}
 						>
 							<Icon name={hidden ? "EyeOff" : "Eye"} size={12} />
@@ -282,81 +283,78 @@ function LayerTree() {
 			if (open && kids.length) visit(kids, path, depth + 1, hidden || hiddenParent);
 		});
 	};
-	if (page?.doc) visit(elements(page.doc.children), null, 0, false);
+	if (page?.designTree) visit(elements(page.designTree.children), null, 0, false);
 
 	return (
 		<section className="layers-section">
 			<div className="psec-head">
 				<span className="psec-title static">Layers</span>
 				<div className="psec-actions">
-					<IconButton icon="ListCollapse" title="Collapse all (⌥ + click a twisty folds a subtree)" onClick={() => setCollapsed(new Set(page?.doc ? elements(page.doc.children).map((_, i) => String(i)) : []))} />
+					<IconButton icon="ListCollapse" title="Collapse all (⌥ + click a twisty folds a subtree)" onClick={() => setCollapsed(new Set(page?.designTree ? elements(page.designTree.children).map((_, index) => String(index)) : []))} />
 				</div>
 			</div>
 			<div className="search">
 				<Icon name="Search" size={12} />
-				<input aria-label="Search layers" placeholder="Search layers…" value={query} onChange={(e) => setQuery(e.target.value)} />
+				<input aria-label="Search layers" placeholder="Search layers…" value={query} onChange={(event) => setQuery(event.target.value)} />
 				{query && <IconButton icon="X" title="Clear the search" onClick={() => setQuery("")} />}
 			</div>
-			<div className="layer-list" onPointerDown={(e) => e.target === e.currentTarget && select(null)}>
+			<div className="layer-list" onPointerDown={(event) => event.target === event.currentTarget && select(null)}>
 				{rows}
-				{q && rows.length === 0 && <p className="hint pad">No layer matches “{query}”.</p>}
-				{!q && rows.length === 0 && page && <p className="hint pad">No layers. Press F and drag on the canvas.</p>}
+				{normalizedQuery && rows.length === 0 && <p className="hint pad">No layer matches “{query}”.</p>}
+				{!normalizedQuery && rows.length === 0 && page && <p className="hint pad">No layers. Press F and drag on the canvas.</p>}
 			</div>
 		</section>
 	);
 }
 
-function iconFileName(name: string): string {
-	return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([a-zA-Z])(\d)/g, "$1-$2").toLowerCase();
-}
-
 function Assets() {
-	const project = useStore((s) => s.project);
+	const project = useStore((state) => state.project);
 	const counts = useMemo(() => instanceCounts(project), [project]);
 	const palette = usePalette();
-	const selected = useStore((s) => s.selected);
+	const selected = useStore((state) => state.selected);
 	const [query, setQuery] = useState("");
-	const q = query.trim().toLowerCase();
+	const normalizedQuery = query.trim().toLowerCase();
 	const byPage = new Map<string, string[]>();
-	for (const [name, def] of project.components) {
-		if (q && !name.toLowerCase().includes(q)) continue;
-		byPage.set(def.page, [...(byPage.get(def.page) ?? []), name].sort());
+	for (const [name, componentDefinition] of project.components) {
+		if (normalizedQuery && !name.toLowerCase().includes(normalizedQuery)) continue;
+		byPage.set(componentDefinition.page, [...(byPage.get(componentDefinition.page) ?? []), name].sort());
 	}
 	const iconNames = useMemo(() => {
-		const key = q.replace(/[\s-]/g, "");
-		return [...ICONS.keys()].filter((n) => !key || n.toLowerCase().includes(key)).slice(0, q ? 120 : 60);
-	}, [q]);
+		const key = normalizedQuery.replace(/[\s-]/g, "");
+		return [...ICONS.keys()].filter((name) => !key || name.toLowerCase().includes(key)).slice(0, normalizedQuery ? 120 : 60);
+	}, [normalizedQuery]);
 	const canInsert = selected.length === 1 && insertTarget() !== null;
-	const dragData = (kind: "component" | "icon", name: string) => (e: React.DragEvent) => {
-		e.dataTransfer.setData("application/x-jd", JSON.stringify({ kind, name }));
-		e.dataTransfer.effectAllowed = "copy";
+	const dragData = (kind: "component" | "icon", name: string) => (event: React.DragEvent) => {
+		event.dataTransfer.setData("application/x-jd", JSON.stringify({ kind, name }));
+		event.dataTransfer.effectAllowed = "copy";
 	};
 	return (
 		<div className="assets">
 			<div className="search">
 				<Icon name="Search" size={12} />
-				<input aria-label="Search assets" placeholder="Search components and icons…" value={query} onChange={(e) => setQuery(e.target.value)} />
+				<input aria-label="Search assets" placeholder="Search components and icons…" value={query} onChange={(event) => setQuery(event.target.value)} />
 				{query && <IconButton icon="X" title="Clear the search" onClick={() => setQuery("")} />}
 			</div>
 			<p className="hint pad-x">{canInsert ? "Click to insert into the selection, or drag onto a frame." : "Drag onto a frame, or select a layer and click."}</p>
 			<PanelSection title={`Components · ${project.components.size}`} id="assets-components" actions={<IconButton icon="Plus" title="New component" onClick={newComponent} />}>
-				{byPage.size === 0 && <p className="hint">{q ? `No component matches “${query}”.` : "No components yet."}</p>}
+				{byPage.size === 0 && <p className="hint">{normalizedQuery ? `No component matches “${query}”.` : "No components yet."}</p>}
 				{[...byPage].map(([pageName, names]) => (
 					<div key={pageName} className="asset-group">
 						<div className="asset-group-title">{pageName}</div>
 						{names.map((name) => {
-							const def = project.components.get(name)!;
+							const componentDefinition = project.components.get(name);
+							if (!componentDefinition) return null;
 							return (
 								<div key={name} className="asset-row" draggable onDragStart={dragData("component", name)}>
 									<button type="button" className="asset-main" disabled={!canInsert} onClick={() => insertComponent(name)} title={canInsert ? `Insert <${name}>` : "Select a layer to insert into"}>
 										<Icon name="Component" size={12} className="comp" />
 										<span className="ellipsis">{name}</span>
-										<span className="muted">{def.props.filter((p) => p.values).map((p) => p.name).join(" · ")}</span>
+										<span className="muted">{componentDefinition.props.filter((prop) => prop.values).map((prop) => prop.name).join(" · ")}</span>
 									</button>
 									<span className="asset-count" title={`${plural(counts.get(name) ?? 0, "instance")}`}>
 										{counts.get(name) ?? 0}
 									</span>
-									<IconButton icon="ArrowUpRight" title="Go to main component" onClick={() => select(def.path, def.page)} />
+									<IconButton icon="ArrowUpRight" title="Go to main component" onClick={() => select(componentDefinition.path, componentDefinition.page)} />
 								</div>
 							);
 						})}
@@ -375,7 +373,7 @@ function Assets() {
 							["Input", "TextCursorInput", `<input class="h-8 w-[240px] rounded-md border px-2.5 text-sm" placeholder="Value…" />`],
 						] satisfies [string, IconName, string][]
 					).map(([label, icon, markup]) => (
-						<button key={label} type="button" className="element-btn" disabled={!canInsert} onClick={() => insertMarkup(markup, insertTarget(), label === "Text")} title={canInsert ? `Insert ${label.toLowerCase()}` : "Select a layer to insert into"}>
+						<button key={label} type="button" className="element-btn" disabled={!canInsert} onClick={() => insertMarkup(markup, insertTarget(), { editText: label === "Text" })} title={canInsert ? `Insert ${label.toLowerCase()}` : "Select a layer to insert into"}>
 							<Icon name={icon} size={16} />
 							{label}
 						</button>
@@ -384,37 +382,37 @@ function Assets() {
 			</PanelSection>
 			<PanelSection title="Icons · lucide" id="assets-icons">
 				<div className="icon-grid">
-					{iconNames.map((n) => (
+					{iconNames.map((iconName) => (
 						<button
-							key={n}
+							key={iconName}
 							type="button"
-							title={iconFileName(n)}
+							title={iconFileName(iconName)}
 							draggable
-							onDragStart={dragData("icon", iconFileName(n))}
+							onDragStart={dragData("icon", iconFileName(iconName))}
 							disabled={!canInsert}
-							onClick={() => insertMarkup(TEMPLATES.icon(iconFileName(n)))}
+							onClick={() => insertMarkup(TEMPLATES.icon(iconFileName(iconName)))}
 						>
-							<Icon name={n} size={16} />
+							<Icon name={iconName} size={16} />
 						</button>
 					))}
 				</div>
 			</PanelSection>
 			<PanelSection title={`Text styles · ${project.system.textStyles.length}`} id="assets-type" actions={<IconButton icon="Settings2" title="Open the system page" onClick={openSystem} />}>
 				{project.system.textStyles.length === 0 && <p className="hint">No text styles. Add them on the system page.</p>}
-				{project.system.textStyles.map((t) => (
-					<button key={t.name} type="button" className="list-btn" onClick={() => select(t.path, SYSTEM_PAGE)}>
+				{project.system.textStyles.map((textStyle) => (
+					<button key={textStyle.name} type="button" className="list-btn" onClick={() => select(textStyle.path, SYSTEM_PAGE)}>
 						<Icon name="Type" size={12} />
-						{t.name}
-						<span className="muted ellipsis">{t.classes}</span>
+						{textStyle.name}
+						<span className="muted ellipsis">{textStyle.classes}</span>
 					</button>
 				))}
 			</PanelSection>
 			<PanelSection title={`Colors · ${palette.length}`} id="assets-colors">
 				<div className="swatch-list">
-					{palette.map((t) => (
-						<div key={t.name} className="swatch-row" title={t.value}>
-							<Swatch color={t.value} />
-							<span>{t.name}</span>
+					{palette.map((token) => (
+						<div key={token.name} className="swatch-row" title={token.value}>
+							<Swatch color={token.value} />
+							<span>{token.name}</span>
 						</div>
 					))}
 				</div>
@@ -424,7 +422,7 @@ function Assets() {
 }
 
 export function LeftPanel() {
-	const tab = useStore((s) => s.prefs.leftTab);
+	const tab = useStore((state) => state.prefs.leftTab);
 	const openComments = useOpenCommentCount();
 	return (
 		<div className="left-panel">
@@ -458,18 +456,18 @@ export function LeftPanel() {
 }
 
 export function goToLine(pageName: string, line: number): void {
-	const page = getState().pages.find((p) => p.name === pageName);
+	const page = getState().pages.find((page) => page.name === pageName);
 	let best: Path | null = null;
-	if (page?.doc) {
+	if (page?.designTree) {
 		const visit = (nodes: ElementNode[], base: Path | null) =>
-			nodes.forEach((node, i) => {
-				const path = childPath(base, i);
+			nodes.forEach((node, index) => {
+				const path = childPath(base, index);
 				if (node.line <= line && node.endLine >= line) {
 					best = path;
 					visit(elements(node.children), path);
 				}
 			});
-		visit(elements(page.doc.children), null);
+		visit(elements(page.designTree.children), null);
 	}
 	select(best, pageName);
 }
