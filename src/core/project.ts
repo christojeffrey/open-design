@@ -79,6 +79,12 @@ export function buildProject(pages: Page[]): Project {
 	return { pages: sortPages(pages), components, system };
 }
 
+/** The source of every component. A frame with the same source renders the same while this stays the same. */
+export function componentsSource(project: Project): string {
+	const pageTexts = new Map(project.pages.map((page) => [page.name, page.text]));
+	return [...project.components.values()].map((component) => `${component.page}\n${component.line}\n${pageTexts.get(component.page)?.slice(component.node.start, component.node.end)}`).join("\n");
+}
+
 function contextFor(project: Project, page: string): RenderContext {
 	return { page, components: project.components, problems: [] };
 }
@@ -108,8 +114,15 @@ export function instanceCounts(project: Project): Map<string, number> {
 	return counts;
 }
 
+/** The problems that rendering one frame finds: unknown components, wrong props. */
+export function frameRenderProblems(project: Project, frame: FrameInfo): Problem[] {
+	const context = contextFor(project, frame.page);
+	renderFrame(frame, context);
+	return context.problems;
+}
+
 /** Every problem of the project: parse errors, render errors, broken links, missing mobile frames. */
-export function checkProject(project: Project): Problem[] {
+export function checkProject(project: Project, renderProblems: (frame: FrameInfo) => Problem[] = (frame) => frameRenderProblems(project, frame)): Problem[] {
 	const problems: Problem[] = [];
 	const keys = new Set<string>();
 	for (const page of project.pages) {
@@ -139,9 +152,7 @@ export function checkProject(project: Project): Problem[] {
 	for (const page of project.pages) {
 		if (!page.designTree || page.error) continue;
 		for (const frame of page.frames) {
-			const context = contextFor(project, page.name);
-			renderFrame(frame, context);
-			problems.push(...context.problems);
+			problems.push(...renderProblems(frame));
 			if (frame.w > 600 && !keys.has(`${page.name}#${frame.id}-mobile`)) {
 				problems.push({
 					page: page.name,
