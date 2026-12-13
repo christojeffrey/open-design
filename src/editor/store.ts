@@ -55,9 +55,7 @@ export type State = {
 	pages: Page[];
 	project: Project;
 	page: string;
-	/** The primary selection: the inspector shows it. */
-	selection: Path | null;
-	/** Every selected node, primary included. */
+	/** Every selected node. The last one is the primary selection, which the inspector shows. */
 	selected: Path[];
 	hover: Path | null;
 	views: Record<string, View>;
@@ -101,7 +99,6 @@ let state: State = {
 	pages: [],
 	project: buildProject([]),
 	page: "",
-	selection: null,
 	selected: [],
 	hover: null,
 	views: {},
@@ -131,10 +128,10 @@ export function getState(): State {
 }
 
 export function setState(patch: Partial<State>): void {
-	if ("selection" in patch && !("selected" in patch)) patch.selected = patch.selection ? [patch.selection] : [];
-	const moved = ("selection" in patch && patch.selection !== state.selection) || ("page" in patch && patch.page !== state.page);
+	const previous = state;
 	state = { ...state, ...patch };
-	if (moved && typeof history !== "undefined") writeHash(state.page, state.selection);
+	const moved = state.page !== previous.page || primarySelection() !== primarySelection(previous);
+	if (moved && typeof history !== "undefined") writeHash(state.page, primarySelection());
 	for (const listener of listeners) listener();
 }
 
@@ -167,9 +164,14 @@ export function currentPage(storeState: State = state): Page | undefined {
 	return storeState.pages.find((candidatePage) => candidatePage.name === storeState.page);
 }
 
+export function primarySelection(storeState: State = state): Path | null {
+	return storeState.selected[storeState.selected.length - 1] ?? null;
+}
+
 export function selectedNode(storeState: State = state) {
 	const page = currentPage(storeState);
-	return page?.designTree && storeState.selection ? nodeAt(page.designTree, storeState.selection) : undefined;
+	const path = primarySelection(storeState);
+	return page?.designTree && path ? nodeAt(page.designTree, path) : undefined;
 }
 
 /** The pages and project with the new text of one page, and that page. */
@@ -207,7 +209,7 @@ export function loadProject(data: {
 		pages,
 		project: buildProject(pages),
 		page,
-		selection: hash.page === page ? hash.selection : null,
+		selected: hash.page === page && hash.selection ? [hash.selection] : [],
 	});
 }
 
@@ -216,7 +218,7 @@ export function externalPageChange(name: string, text: string | null): void {
 	if (text === null) {
 		const pages = state.pages.filter((page) => page.name !== name);
 		const page = state.page === name ? defaultPage(pages) : state.page;
-		setState({ pages, project: buildProject(pages), page, selection: state.page === name ? null : state.selection });
+		setState({ pages, project: buildProject(pages), page, selected: state.page === name ? [] : state.selected });
 		return;
 	}
 	if (state.pages.find((page) => page.name === name)?.text === text) return;
@@ -224,8 +226,7 @@ export function externalPageChange(name: string, text: string | null): void {
 	const designTree = page.designTree;
 	if (state.page !== name || !designTree) return setState({ pages, project });
 	const selected = state.selected.filter((path) => nodeAt(designTree, path));
-	const selection = state.selection && selected.includes(state.selection) ? state.selection : (selected[selected.length - 1] ?? null);
-	setState({ pages, project, selection, selected });
+	setState({ pages, project, selected });
 }
 
 let saveChain: Promise<unknown> = Promise.resolve();
@@ -289,12 +290,8 @@ export function edit(change: (text: string) => EditResult, pageName = state.page
 	const { pages, project } = withPage(pageName, source);
 	const patch: Partial<State> = { pages, project, statusMessage: "" };
 	if (typeof result !== "string" && pageName === state.page) {
-		if (result.paths) {
-			patch.selected = result.paths;
-			patch.selection = result.paths[result.paths.length - 1] ?? null;
-		} else if (result.path !== undefined) {
-			patch.selection = result.path;
-		}
+		if (result.paths) patch.selected = result.paths;
+		else if (result.path !== undefined) patch.selected = result.path ? [result.path] : [];
 	}
 	setState(patch);
 	savePage(pageName, source);
@@ -321,23 +318,29 @@ function restoreFrom(from: Map<string, string[]>, to: Map<string, string[]>, not
 	const { pages, project, page: restored } = withPage(state.page, text);
 	const designTree = restored.designTree;
 	const selected = designTree ? state.selected.filter((path) => nodeAt(designTree, path)) : [];
-	setState({ pages, project, selected, selection: state.selection && selected.includes(state.selection) ? state.selection : (selected[0] ?? null) });
+	setState({ pages, project, selected });
 	savePage(state.page, text);
 }
 
 export function select(path: Path | null, page = state.page): void {
-	setState({ selection: path, page, menu: null });
+	setState({ selected: path ? [path] : [], page, menu: null });
 }
 
 /** Shift-click: adds or removes a node from the selection. */
 export function toggleSelect(path: Path): void {
 	const has = state.selected.includes(path);
 	const selected = has ? state.selected.filter((selectedPath) => selectedPath !== path) : [...state.selected, path];
-	setState({ selected, selection: selected[selected.length - 1] ?? null });
+	setState({ selected });
+}
+
+/** Makes a selected node the primary selection and keeps the others selected. */
+export function makePrimary(path: Path): void {
+	const others = state.selected.filter((selectedPath) => selectedPath !== path);
+	setState({ selected: [...others, path] });
 }
 
 export function selectMany(paths: Path[]): void {
-	setState({ selected: paths, selection: paths[paths.length - 1] ?? null });
+	setState({ selected: paths });
 }
 
 let layoutFrame = 0;
@@ -354,8 +357,8 @@ export function bumpLayout(): void {
 export function followHash(): void {
 	const { page, selection } = readHash();
 	if (!page || !state.pages.some((candidatePage) => candidatePage.name === page)) return;
-	if (page === state.page && selection === state.selection) return;
-	setState({ page, selection });
+	if (page === state.page && selection === primarySelection()) return;
+	setState({ page, selected: selection ? [selection] : [] });
 }
 
 function readHash(): { page: string | null; selection: Path | null } {

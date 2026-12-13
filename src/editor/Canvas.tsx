@@ -15,7 +15,7 @@ import { CommentLayer, startCommentAt } from "./Comments";
 import { type Item, bounds, layoutPage } from "./layout";
 import { canvasMenu } from "./Menus";
 import { Rulers } from "./Rulers";
-import { currentPage, edit, getState, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
+import { currentPage, edit, getState, makePrimary, primarySelection, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
 import { eventElement } from "./ui";
 
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -39,7 +39,7 @@ export function Canvas() {
 	const page = useStore(currentPage);
 	const project = useStore((state) => state.project);
 	const cssVersion = useStore((state) => state.cssVersion);
-	const selection = useStore((state) => state.selection);
+	const selection = useStore(primarySelection);
 	const selected = useStore((state) => state.selected);
 	const hover = useStore((state) => state.hover);
 	const view = useStore((state) => state.views[state.page]);
@@ -196,7 +196,7 @@ export function Canvas() {
 	const clickSelect = (event: React.PointerEvent | React.MouseEvent, path: Path): Path[] => {
 		if (event.shiftKey) toggleSelect(path);
 		else if (!getState().selected.includes(path)) select(path);
-		else setState({ selection: path, selected: getState().selected });
+		else makePrimary(path);
 		return getState().selected;
 	};
 
@@ -435,7 +435,7 @@ export function Canvas() {
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const hit = hitNode(worldPoint.x, worldPoint.y);
 		if (!hit || findItem(hit.box.root)?.kind === "board") return;
-		const current = getState().selection;
+		const current = primarySelection();
 		const currentNode = pageNode(current, page);
 		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);

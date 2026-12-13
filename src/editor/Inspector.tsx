@@ -11,12 +11,12 @@ import { MultiDesign } from "./inspector/MultiDesign";
 import { PageDesign } from "./inspector/PageDesign";
 import { PrototypeTab } from "./inspector/PrototypeTab";
 import { CollectionDesign, TextStyleDesign, VariableDesign } from "./inspector/SystemDesigns";
-import { selectedNode, setPrefs, useStore } from "./store";
+import { primarySelection, selectedNode, setPrefs, useStore } from "./store";
 import { Icon, IconButton, type IconName } from "./ui";
 
 export function Inspector() {
 	const node = useStore(selectedNode);
-	const path = useStore((state) => state.selection);
+	const path = useStore(primarySelection);
 	const count = useStore((state) => state.selected.length);
 	const tab = useStore((state) => state.prefs.rightTab);
 	const pageName = useStore((state) => state.page);

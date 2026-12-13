@@ -12,7 +12,7 @@ import { canvasMenu } from "./Menus";
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { usePalette } from "./palette";
 import { openSystem } from "./system";
-import { type MenuItem, currentPage, edit, getState, select, setPrefs, setState, toggleSelect, useStore } from "./store";
+import { type MenuItem, currentPage, edit, getState, primarySelection, select, setPrefs, setState, toggleSelect, useStore } from "./store";
 import { Icon, IconButton, type IconName, PanelSection, Swatch, plural } from "./ui";
 
 function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame" } {
@@ -146,7 +146,7 @@ function LayerTree() {
 	const [query, setQuery] = useState("");
 	const [dragging, setDragging] = useState<Path | null>(null);
 	const [target, setTarget] = useState<{ path: Path; where: "before" | "after" | "inside" } | null>(null);
-	const selection = useStore((state) => state.selection);
+	const selection = useStore(primarySelection);
 	const listRef = useRef<HTMLDivElement>(null);
 	const rowsRef = useRef<LayerRow[]>([]);
 	const [scrollTop, setScrollTop] = useState(0);
