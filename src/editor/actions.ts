@@ -86,12 +86,14 @@ export function deleteSelection(): void {
 	const paths = topSelection();
 	if (paths.length === 0) return;
 	const parent = parentPath(paths[0]);
+	// A removal elsewhere can shift the path of the parent, so the parent is selected only when it holds every removed node.
+	const sharedParent = paths.every((path) => parentPath(path) === parent) ? parent : null;
 	edit((text) => {
 		let next = text;
 		for (const path of removalOrder(paths)) next = removeNode(next, path);
 		return { source: next, paths: [] };
 	});
-	if (parent && pageNode(parent)) select(parent);
+	if (sharedParent && pageNode(sharedParent)) select(sharedParent);
 }
 
 export function duplicateSelection(): void {
