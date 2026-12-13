@@ -18,7 +18,7 @@ import {
 	unwrapNode,
 	wrapNodes,
 } from "../core/edit";
-import { type ElementNode, type Path, ParseError, numberAttribute, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, parse, isWithin, hasAttribute, childIndex } from "../core/parse";
+import { type ElementNode, type Path, ParseError, numberAttribute, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, parse, isWithin, hasAttribute, childIndex, escapeElementText } from "../core/parse";
 import { COMPONENTS_PAGE, PAGE_SUFFIX, type Page } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { type Rect, containsPoint, worldRect } from "./boxes";
@@ -133,11 +133,6 @@ export function cutSelection(): void {
 	if (copySelection()) deleteSelection();
 }
 
-/** Plain text as the text of a design element: markup characters escaped, braces dropped. */
-function escapeDesignText(text: string): string {
-	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[{}]/g, "");
-}
-
 /** Pastes design markup, or plain text as a paragraph. */
 export function paste(text: string = clipboard): void {
 	const page = store.get(currentPageAtom);
@@ -150,7 +145,7 @@ export function paste(text: string = clipboard): void {
 		if (!(error instanceof ParseError)) throw error;
 	}
 	if (nodes.length === 0) {
-		pasted = `<p>${escapeDesignText(pasted)}</p>`;
+		pasted = `<p>${escapeElementText(pasted.replaceAll("&", "&amp;"))}</p>`;
 		nodes = elements(parse(pasted).children);
 	}
 	const selection = store.get(primarySelectionAtom);

@@ -279,3 +279,9 @@ describe("render", () => {
 		expect(broken.frames.length).toBe(2);
 	});
 });
+
+test("elementText reads back the characters that are stored as entities", () => {
+	const paragraph = nodeAt(parse("<p>R&amp;D &lt;b> 1 &gt; 0 &#123;x}</p>"), "0");
+
+	expect(paragraph && elementText(paragraph)).toBe("R&D <b> 1 > 0 {x}");
+});

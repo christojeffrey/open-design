@@ -287,11 +287,21 @@ export function isComponentTag(tag: string): boolean {
 	return /^[A-Z]/.test(tag);
 }
 
+export function escapeElementText(text: string): string {
+	// The parser reads `<` as a tag and rejects `{` in text, so text holds them as entities.
+	return text.replaceAll("<", "&lt;").replaceAll("{", "&#123;");
+}
+
+function unescapeElementText(text: string): string {
+	// `&amp;` comes last, so that `&amp;lt;` stays the four characters `&lt;`.
+	return text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&#123;", "{").replaceAll("&amp;", "&");
+}
+
 /** Plain text of an element whose children are only text. */
 export function elementText(node: ElementNode): string | undefined {
 	if (node.children.length === 0) return "";
 	if (node.children.every((child) => child.type === "text")) {
-		return node.children.map((child) => (child.type === "text" ? child.value.replaceAll("&lt;", "<").replaceAll("&#123;", "{") : "")).join(" ");
+		return node.children.map((child) => (child.type === "text" ? unescapeElementText(child.value) : "")).join(" ");
 	}
 	return undefined;
 }

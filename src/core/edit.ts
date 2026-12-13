@@ -2,7 +2,7 @@
  * Text edits on a `.design.jsx` source. Each edit splices only the text it changes,
  * so the lines that an edit does not touch stay as they are.
  */
-import { type AttributeValue, type DesignTree, type ElementNode, type Path, childPath, elements, nodeAt, parentPath, parse, isWithin, childIndex } from "./parse";
+import { type AttributeValue, type DesignTree, type ElementNode, type Path, childPath, elements, nodeAt, parentPath, parse, isWithin, childIndex, escapeElementText } from "./parse";
 
 const ATTR_ORDER = ["id", "name", "src", "active", "label"];
 const ATTR_ORDER_LAST = ["goto", "x", "y", "w", "h", "class"];
@@ -96,8 +96,7 @@ export function setAttributes(source: string, path: Path, values: Record<string,
 }
 
 export function setText(source: string, path: Path, plainText: string): string {
-	// The parser reads `<` as a tag and `{` as an expression, so text holds them as entities.
-	const text = plainText.replaceAll("<", "&lt;").replaceAll("{", "&#123;");
+	const text = escapeElementText(plainText);
 	const node = mustFind(parse(source), path);
 	if (node.selfClosing) return splice(source, selfClosingTagEnd(source, node), node.end, `>${text}</${node.tag}>`);
 	const texts = node.children.filter((child) => child.type === "text");
