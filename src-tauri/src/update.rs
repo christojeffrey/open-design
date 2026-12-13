@@ -6,6 +6,8 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogBuilder, MessageDialogButtons};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::show_start_page;
+
 /// Disabled while an update runs, so that a second one cannot start.
 pub struct UpdateMenuItem(pub MenuItem<Wry>);
 
@@ -26,7 +28,10 @@ pub fn check_for_update(app: &AppHandle, check: UpdateCheck) {
 }
 
 async fn offer_update(app: &AppHandle, check: UpdateCheck) {
-    let found = match app.updater() {
+    // The Windows installer cannot replace the open-design executable while the server runs.
+    let app_handle = app.clone();
+    let updater = app.updater_builder().on_before_exit(move || show_start_page(&app_handle)).build();
+    let found = match updater {
         Ok(updater) => updater.check().await,
         Err(error) => Err(error),
     };
@@ -51,35 +56,49 @@ async fn offer_update(app: &AppHandle, check: UpdateCheck) {
 
 async fn install_update(app: &AppHandle, update: Update) {
     let mut downloaded_bytes = 0;
-    let installed = update
-        .download_and_install(
+    let download = update
+        .download(
             |chunk_bytes, total_bytes| {
                 downloaded_bytes += chunk_bytes as u64;
                 let percent = total_bytes.map(|total_bytes| downloaded_bytes * 100 / total_bytes);
-                show_dock_progress(app, ProgressBarStatus::Normal, percent);
+                show_download_progress(app, ProgressBarStatus::Normal, percent);
             },
             || {},
         )
         .await;
-    show_dock_progress(app, ProgressBarStatus::None, None);
-    match installed {
-        Ok(()) => {
-            let question = format!("open-design {} is installed. Restart to use it.", update.version);
-            if ask(app, question, "Restart") {
-                app.request_restart();
+    show_download_progress(app, ProgressBarStatus::None, None);
+    let package = match download {
+        Ok(package) => package,
+        Err(error) => return tell_install_failure(app, error),
+    };
+    // The Windows installer closes the app and opens it again, so the question comes before the install.
+    if cfg!(windows) {
+        let question = format!("open-design {} is downloaded. Restart to install it.", update.version);
+        if ask(app, question, "Restart") {
+            if let Err(error) = update.install(package) {
+                tell_install_failure(app, error);
             }
         }
-        Err(error) => {
-            let message = format!("Download it from the GitHub releases page instead.\n\n{error}");
-            tell(app, "Could not install the update", message);
-        }
+        return;
+    }
+    if let Err(error) = update.install(package) {
+        return tell_install_failure(app, error);
+    }
+    let question = format!("open-design {} is installed. Restart to use it.", update.version);
+    if ask(app, question, "Restart") {
+        app.request_restart();
     }
 }
 
-fn show_dock_progress(app: &AppHandle, status: ProgressBarStatus, progress: Option<u64>) {
+fn show_download_progress(app: &AppHandle, status: ProgressBarStatus, progress: Option<u64>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_progress_bar(ProgressBarState { status: Some(status), progress });
     }
+}
+
+fn tell_install_failure(app: &AppHandle, error: tauri_plugin_updater::Error) {
+    let message = format!("Download it from the GitHub releases page instead.\n\n{error}");
+    tell(app, "Could not install the update", message);
 }
 
 fn ask(app: &AppHandle, question: String, yes: &str) -> bool {
