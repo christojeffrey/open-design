@@ -135,13 +135,8 @@ export function ContextMenu() {
 		const close = (event: PointerEvent) => {
 			if (!(event.target instanceof Element && event.target.closest(".menu"))) setState({ menu: null });
 		};
-		const key = (event: KeyboardEvent) => event.key === "Escape" && setState({ menu: null });
 		window.addEventListener("pointerdown", close, true);
-		window.addEventListener("keydown", key, true);
-		return () => {
-			window.removeEventListener("pointerdown", close, true);
-			window.removeEventListener("keydown", key, true);
-		};
+		return () => window.removeEventListener("pointerdown", close, true);
 	}, [menu]);
 	if (!menu) return null;
 	return <MenuList items={menu.items} x={menu.x} y={menu.y} onDone={() => setState({ menu: null })} />;
