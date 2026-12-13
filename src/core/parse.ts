@@ -224,6 +224,10 @@ export function attributeValue(node: ElementNode, name: string): AttributeValue 
 	return node.attributes.find((attribute) => attribute.name === name)?.value;
 }
 
+export function hasAttribute(node: ElementNode, name: string): boolean {
+	return node.attributes.some((attribute) => attribute.name === name);
+}
+
 export function stringAttribute(node: ElementNode, name: string): string | undefined {
 	const value = attributeValue(node, name);
 	return value === undefined || value === true ? undefined : String(value);
@@ -255,6 +259,16 @@ export function parentPath(path: Path): Path | null {
 
 export function childPath(path: Path | null, index: number): Path {
 	return path === null ? String(index) : `${path}.${index}`;
+}
+
+/** Whether `path` is `root` or a node inside it. */
+export function isWithin(path: Path, root: Path): boolean {
+	return path === root || path.startsWith(`${root}.`);
+}
+
+/** The place of a node among its sibling elements. */
+export function childIndex(path: Path): number {
+	return Number(path.slice(path.lastIndexOf(".") + 1));
 }
 
 export function walk(

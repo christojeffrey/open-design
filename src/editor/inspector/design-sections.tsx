@@ -2,7 +2,7 @@ import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 import { FONT_SIZES, FONT_WEIGHTS, LEADINGS, type PropertyId, RADII, SHADOWS, type SizeMode, TRACKINGS, otherClasses, readProperty, sizeClass, readSize, spacingClass, spacingPx, writeProperty } from "../../core/classes";
 import { nodeClasses, setAttribute, setClasses } from "../../core/edit";
-import { type ElementNode, type Path, isComponentTag, parentPath, elementText } from "../../core/parse";
+import { type ElementNode, type Path, isComponentTag, parentPath, elementText, hasAttribute } from "../../core/parse";
 import { LAYER_ATTRIBUTES } from "../../core/render";
 import { pageNode } from "../actions";
 import { type ColorToken, usePalette } from "../palette";
@@ -416,7 +416,7 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				onKeyDown={(event) => {
-					const taken = node.attributes.some((attribute) => attribute.name === name);
+					const taken = hasAttribute(node, name);
 					if (event.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name) && !taken) {
 						edit((text) => setAttribute(text, path, name, ""));
 						setName("");

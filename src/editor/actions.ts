@@ -18,7 +18,7 @@ import {
 	unwrapNode,
 	wrapNodes,
 } from "../core/edit";
-import { type ElementNode, type Path, ParseError, numberAttribute, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, parse } from "../core/parse";
+import { type ElementNode, type Path, ParseError, numberAttribute, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, parse, isWithin, hasAttribute, childIndex } from "../core/parse";
 import { COMPONENTS_PAGE, PAGE_SUFFIX, type Page } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { type Rect, worldRect } from "./boxes";
@@ -45,7 +45,7 @@ export function isPositioned(node: ElementNode | undefined): boolean {
 /** The selected paths without those inside another selected node. */
 export function topSelection(): Path[] {
 	const selected = store.get(selectedAtom);
-	return selected.filter((path) => !selected.some((otherPath) => otherPath !== path && path.startsWith(`${otherPath}.`)));
+	return selected.filter((path) => !selected.some((otherPath) => otherPath !== path && isWithin(path, otherPath)));
 }
 
 function componentHasSlot(name: string): boolean {
@@ -70,7 +70,7 @@ export function insertTarget(path: Path | null = store.get(primarySelectionAtom)
 	if (canHaveChildren(node)) return { parent: path, index: elements(node.children).length };
 	const parent = parentPath(path);
 	if (parent === null) return null;
-	return { parent, index: Number(path.split(".").pop()) + 1 };
+	return { parent, index: childIndex(path) + 1 };
 }
 
 /** The path a node gets after an element was inserted at `inserted`. */
@@ -185,7 +185,7 @@ export function shiftSelection(delta: -1 | 1): void {
 	const page = store.get(currentPageAtom);
 	if (!selection || !page?.designTree) return;
 	const parent = parentPath(selection);
-	const index = Number(selection.split(".").pop());
+	const index = childIndex(selection);
 	const siblings = parent === null ? elements(page.designTree.children) : elements(nodeAt(page.designTree, parent)?.children ?? []);
 	const target = index + delta;
 	if (target < 0 || target >= siblings.length) return;
@@ -209,7 +209,7 @@ function nudgeSelection(dx: number, dy: number): void {
 
 /** The x/y attributes of a positioned node; a component set without them has its automatic place. */
 export function nodePosition(path: Path, node: ElementNode): { x: number; y: number } {
-	if (node.tag === "Component" && !node.attributes.some((attribute) => attribute.name === "x")) {
+	if (node.tag === "Component" && !hasAttribute(node, "x")) {
 		const rect = worldRect(path);
 		if (rect) return { x: Math.round(rect.x), y: Math.round(rect.y) };
 	}
@@ -266,7 +266,7 @@ export function ungroupSelection(): void {
 		const count = elements(node.children).length;
 		const result = unwrapNode(text, selection);
 		const parent = parentPath(selection);
-		const index = Number(selection.split(".").pop());
+		const index = childIndex(selection);
 		return { source: result.source, paths: Array.from({ length: count }, (_, offset) => childPath(parent, index + offset)) };
 	});
 }
@@ -313,7 +313,7 @@ export function selectSibling(delta: 1 | -1): void {
 	const parent = parentPath(selection);
 	const page = store.get(currentPageAtom);
 	const siblings = parent === null ? elements(page?.designTree?.children ?? []) : elements(pageNode(parent, page)?.children ?? []);
-	const index = (Number(selection.split(".").pop()) + delta + siblings.length) % siblings.length;
+	const index = (childIndex(selection) + delta + siblings.length) % siblings.length;
 	select(childPath(parent, index));
 }
 
@@ -384,7 +384,7 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 	const selection = store.get(primarySelectionAtom);
 	const inside = at
 		? sections.find((sectionBox) => at.x >= sectionBox.x && at.y >= sectionBox.y && at.x < sectionBox.x + sectionBox.w && at.y < sectionBox.y + sectionBox.h)
-		: sections.find((sectionBox) => selection && (selection === sectionBox.path || selection.startsWith(`${sectionBox.path}.`)));
+		: sections.find((sectionBox) => selection && isWithin(selection, sectionBox.path));
 	const section = inside && pageNode(inside.path, page);
 	if (inside && section) {
 		const sx = numberAttribute(section, "x");
@@ -586,7 +586,7 @@ export function startPlay(): void {
 	const selection = store.get(primarySelectionAtom);
 	const page = store.get(currentPageAtom);
 	if (!page) return;
-	const frame = page.frames.find((frame) => selection && (selection === frame.path || selection.startsWith(`${frame.path}.`))) ?? page.frames[0];
+	const frame = page.frames.find((frame) => selection && isWithin(selection, frame.path)) ?? page.frames[0];
 	if (!frame) return toast("This page has no frame to play", "error");
 	store.set(playStackAtom, [`${page.name}#${frame.id}`]);
 }

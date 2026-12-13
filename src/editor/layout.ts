@@ -1,5 +1,5 @@
 /** The canvas layout of one page: its sections, frames and component sets. */
-import { numberAttribute, stringAttribute, elements } from "../core/parse";
+import { numberAttribute, stringAttribute, elements, isWithin, hasAttribute } from "../core/parse";
 import { type Page, type Project, componentsSource, renderComponentHtml, renderFrameHtml } from "../core/project";
 import type { FrameInfo } from "../core/render";
 import { SYSTEM_PAGE, renderCollectionBoard, renderTextStylesBoard } from "../core/tokens";
@@ -47,7 +47,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 		const name = stringAttribute(node, "name") ?? "";
 		const root = String(index);
 		const size = sizes.get(root) ?? { w: 320, h: 120 };
-		const hasPosition = node.attributes.some((attribute) => attribute.name === "x");
+		const hasPosition = hasAttribute(node, "x");
 		const x = hasPosition ? numberAttribute(node, "x") : startX;
 		const y = hasPosition ? numberAttribute(node, "y") : cursorY;
 		if (!hasPosition) cursorY += size.h + COMPONENT_GAP;
@@ -67,7 +67,7 @@ export function layoutPage(page: Page | undefined, project: Project, sizes: Map<
 	});
 
 	const sections: SectionBox[] = page.sections.map((section) => {
-		const framesBounds = bounds(items.filter((item) => item.root.startsWith(`${section.path}.`)));
+		const framesBounds = bounds(items.filter((item) => isWithin(item.root, section.path)));
 		if (!framesBounds) return { path: section.path, name: section.name, x: section.x, y: section.y, w: 400, h: 300 };
 		return {
 			path: section.path,

@@ -5,7 +5,7 @@
 import { twMerge } from "tailwind-merge";
 import { type Group, collectGroups, isNeverShown } from "./hidden";
 import { iconByFileName } from "./icons";
-import { type DesignTree, type ElementNode, type Node, type Path, numberAttribute, stringAttribute, childPath, elements, isComponentTag } from "./parse";
+import { type DesignTree, type ElementNode, type Node, type Path, numberAttribute, stringAttribute, childPath, elements, isComponentTag, hasAttribute } from "./parse";
 
 export type PropDefinition = { name: string; values: string[] | null; default: string };
 export type VariantDefinition = { when: Record<string, string>; classes: string };
@@ -147,7 +147,7 @@ function renderNode(node: ElementNode, path: Path | null, scope: Scope, context:
 		if (DESIGN_ATTRIBUTES.has(attribute.name)) continue;
 		attributes[attribute.name] = attribute.value === true ? "" : substitute(String(attribute.value), scope);
 	}
-	if (path && node.attributes.some((attribute) => attribute.name === "locked")) attributes["data-locked"] = "";
+	if (path && hasAttribute(node, "locked")) attributes["data-locked"] = "";
 	const goto = stringAttribute(node, "goto");
 	const classes = twMerge(substitute(stringAttribute(node, "class") ?? "", scope), instanceRoot?.classes ?? "");
 	const all: Record<string, string | null> = { class: classes || null, ...attributes, ...instanceRoot?.attributes };
@@ -228,15 +228,14 @@ function renderInstance(node: ElementNode, path: Path | null, scope: Scope, cont
 	};
 	const [root, ...rest] = componentDefinition.body;
 	if (!root) return "";
-	const hasAttribute = (name: string) => node.attributes.some((attribute) => attribute.name === name);
 	const rootHtml = renderNode(root, null, inner, context, {
 		classes,
 		attributes: {
 			"data-node": path ?? instanceRoot?.attributes["data-node"] ?? null,
 			"data-goto": dataGoto,
 			"data-instance": componentDefinition.name,
-			hidden: hasAttribute("hidden") ? "" : (instanceRoot?.attributes.hidden ?? null),
-			"data-locked": hasAttribute("locked") ? "" : (instanceRoot?.attributes["data-locked"] ?? null),
+			hidden: hasAttribute(node, "hidden") ? "" : (instanceRoot?.attributes.hidden ?? null),
+			"data-locked": hasAttribute(node, "locked") ? "" : (instanceRoot?.attributes["data-locked"] ?? null),
 		},
 	});
 	return rootHtml + rest.map((restNode) => renderNode(restNode, null, inner, context)).join("");

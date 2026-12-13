@@ -3,7 +3,7 @@ import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { nodeClasses, moveNode } from "../core/edit";
 import { ICONS, iconFileName } from "../core/icons";
-import { type ElementNode, type Path, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, elementText } from "../core/parse";
+import { type ElementNode, type Path, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, elementText, isWithin, hasAttribute, childIndex } from "../core/parse";
 import { COMPONENTS_PAGE, PAGE_SUFFIX, instanceCounts, isLibraryPage } from "../core/project";
 import { LAYER_ATTRIBUTES } from "../core/render";
 import { SYSTEM_PAGE } from "../core/tokens";
@@ -189,7 +189,7 @@ function LayerTree() {
 		const node = nodeAt(page.designTree, path);
 		if (!node) return;
 		const parent = parentPath(path);
-		const index = Number(path.split(".").pop());
+		const index = childIndex(path);
 		const [toParent, toIndex] = where === "inside" ? [path, elements(node.children).length] : [parent, where === "before" ? index : index + 1];
 		edit((text) => moveNode(text, dragging, toParent, toIndex));
 		setDragging(null);
@@ -220,7 +220,7 @@ function LayerTree() {
 			const subtreeMatches = (candidate: ElementNode): boolean => layerMatchesQuery(candidate, normalizedQuery) || elements(candidate.children).some(subtreeMatches);
 			if (normalizedQuery && !subtreeMatches(node)) return;
 			rows.push({ path, node, depth, hiddenParent, open, hasChildren: kids.length > 0 });
-			const hidden = node.attributes.some((attribute) => attribute.name === "hidden");
+			const hidden = hasAttribute(node, "hidden");
 			if (open && kids.length) visit(kids, path, depth + 1, hidden || hiddenParent);
 		});
 	};
@@ -233,11 +233,11 @@ function LayerTree() {
 	const renderRow = ({ path, node, depth, hiddenParent, open, hasChildren }: LayerRow) => {
 		const { icon, tone } = layerIcon(node);
 		const { text, sub } = layerLabel(node);
-		const hidden = node.attributes.some((attribute) => attribute.name === "hidden");
-		const locked = node.attributes.some((attribute) => attribute.name === "locked");
+		const hidden = hasAttribute(node, "hidden");
+		const locked = hasAttribute(node, "locked");
 		const mark = target?.path === path ? ` drop-${target.where}` : "";
 		const isSelected = selected.includes(path);
-		const inSelected = !isSelected && selected.some((selectedPath) => path.startsWith(`${selectedPath}.`));
+		const inSelected = !isSelected && selected.some((selectedPath) => isWithin(path, selectedPath));
 		return (
 			<div
 				key={path}
@@ -267,7 +267,7 @@ function LayerTree() {
 					setTarget(null);
 				}}
 				onDragOver={(event) => {
-					if (!dragging || path === dragging || path.startsWith(`${dragging}.`)) return;
+					if (!dragging || isWithin(path, dragging)) return;
 					event.preventDefault();
 					const rect = event.currentTarget.getBoundingClientRect();
 					const fraction = (event.clientY - rect.top) / rect.height;

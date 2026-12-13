@@ -1,4 +1,5 @@
 /** Where each rendered box (frame or component set) is on the canvas, and the element that holds its content. */
+import { isWithin } from "../core/parse";
 import type { Path } from "../core/parse";
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -19,7 +20,7 @@ export function setHost(root: Path, host: HTMLElement | null): void {
 function boxFor(path: Path): Box | undefined {
 	let best: Box | undefined;
 	for (const box of boxes) {
-		if (path === box.root || path.startsWith(`${box.root}.`) || box.members?.some((mode) => path === mode || path.startsWith(`${mode}.`))) {
+		if (isWithin(path, box.root) || box.members?.some((member) => isWithin(path, member))) {
 			if (!best || box.root.length > best.root.length) best = box;
 		}
 	}

@@ -2,17 +2,7 @@
  * Text edits on a `.design.jsx` source. Each edit splices only the text it changes,
  * so the lines that an edit does not touch stay as they are.
  */
-import {
-	type AttributeValue,
-	type DesignTree,
-	type ElementNode,
-	type Path,
-	childPath,
-	elements,
-	nodeAt,
-	parentPath,
-	parse,
-} from "./parse";
+import { type AttributeValue, type DesignTree, type ElementNode, type Path, childPath, elements, nodeAt, parentPath, parse, isWithin, childIndex } from "./parse";
 
 const ATTR_ORDER = ["id", "name", "src", "active", "label"];
 const ATTR_ORDER_LAST = ["goto", "x", "y", "w", "h", "class"];
@@ -198,8 +188,8 @@ export function moveNode(source: string, from: Path, toParent: Path | null, inde
 	const designTree = parse(source);
 	const node = mustFind(designTree, from);
 	const fromParent = parentPath(from);
-	const fromIndex = Number(from.split(".").pop());
-	if (toParent !== null && (toParent === from || toParent.startsWith(`${from}.`))) {
+	const fromIndex = childIndex(from);
+	if (toParent !== null && isWithin(toParent, from)) {
 		throw new Error("cannot move an element into itself");
 	}
 	const text = nodeText(source, node);
@@ -235,7 +225,7 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 		}
 	}
 	const parent = parentPath(path);
-	const index = Number(path.split(".").pop()) + 1;
+	const index = childIndex(path) + 1;
 	return insertNode(source, parent, index, text);
 }
 
@@ -310,7 +300,7 @@ export function unwrapNode(source: string, path: Path): { source: string; path: 
 	if (children.length === 0) return { source: removeNode(source, path), path: parentPath(path) ?? "0" };
 	const texts = children.map((child) => nodeText(source, child));
 	const parent = parentPath(path);
-	const index = Number(path.split(".").pop());
+	const index = childIndex(path);
 	let next = removeNode(source, path);
 	for (let textIndex = texts.length - 1; textIndex >= 0; textIndex--) next = insertNode(next, parent, index, texts[textIndex]).source;
 	return { source: next, path: childPath(parent, index) };
@@ -335,6 +325,6 @@ export function uniqueIds(text: string, taken: Set<string>): string {
 export function insertMany(source: string, parent: Path | null, index: number, text: string): { source: string; paths: Path[] } {
 	const count = elements(parse(text).children).length;
 	const { source: next, path } = insertNode(source, parent, index, text.trim());
-	const first = Number(path.split(".").pop());
+	const first = childIndex(path);
 	return { source: next, paths: Array.from({ length: count }, (_, index) => childPath(parent, first + index)) };
 }

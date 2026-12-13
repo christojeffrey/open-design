@@ -2,7 +2,7 @@ import { getDefaultStore, useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { writeProperty } from "../core/classes";
 import { nodeClasses, duplicateNode, moveNode, setAttribute, setAttributes, setClasses, setText } from "../core/edit";
-import { type ElementNode, type Path, stringAttribute, elements, isComponentTag, parentPath, elementText } from "../core/parse";
+import { type ElementNode, type Path, stringAttribute, elements, isComponentTag, parentPath, elementText, isWithin } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
@@ -72,10 +72,10 @@ export function Canvas() {
 
 	const { items, sections } = useMemo(() => layoutPage(page, project, sizes), [page, project, sizes]);
 
-	const moved = useCallback((root: string) => (offset?.paths.some((path) => root === path || root.startsWith(`${path}.`)) ? offset : null), [offset]);
+	const moved = useCallback((root: string) => (offset?.paths.some((path) => isWithin(root, path)) ? offset : null), [offset]);
 	const pinnedRoots = useMemo(() => {
 		const pinnedPaths = editingText ? [...selected, editingText] : selected;
-		const pinnedItems = items.filter((item) => pinnedPaths.some((path) => path === item.root || path.startsWith(`${item.root}.`) || item.members?.includes(path)));
+		const pinnedItems = items.filter((item) => pinnedPaths.some((path) => isWithin(path, item.root) || item.members?.includes(path)));
 		return new Set(pinnedItems.map((item) => item.root));
 	}, [items, selected, editingText]);
 	const measureFrame = useCallback((root: string, width: number, height: number) => {
@@ -141,7 +141,7 @@ export function Canvas() {
 	/** Snaps a rectangle to the frames and sections that do not move with it, when snapping is on. */
 	const snapToTargets = (rect: Rect, moving: Path[], lines: { x: number[]; y: number[] }): Snap => {
 		if (!prefs.snap) return NO_SNAP;
-		const related = (root: string) => moving.some((path) => root === path || root.startsWith(`${path}.`) || path.startsWith(`${root}.`));
+		const related = (root: string) => moving.some((path) => isWithin(root, path) || isWithin(path, root));
 		const targets = [...items.filter((item) => !related(item.root)), ...sections.filter((sectionBox) => !related(sectionBox.path))];
 		return snapRect(rect, targets, lines, SNAP_PX / currentView.zoom);
 	};
@@ -452,7 +452,7 @@ export function Canvas() {
 		const currentNode = pageNode(current, page);
 		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);
-		if (current && text !== undefined && (hit.path === current || hit.path.startsWith(`${current}.`))) {
+		if (current && text !== undefined && isWithin(hit.path, current)) {
 			setEditing({ path: current, attribute: "text", value: text });
 			return;
 		}
