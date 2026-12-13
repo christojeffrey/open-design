@@ -9,11 +9,14 @@ import { Row } from "./fields";
 export function CodeTab({ path }: { path: Path | null }) {
 	const page = useStore(currentPage);
 	const source = page && path ? nodeSource(page.text, path) : (page?.text ?? "");
-	const [draft, setDraft] = useState<string | null>(null);
+	const origin = `${page?.name}:${path}\n${source}`;
+	const [edited, setEdited] = useState<{ origin: string; text: string } | null>(null);
+	// Apply writes over the selected layer, so a draft of other markup must not survive a new selection or an outside change.
+	const draft = edited?.origin === origin ? edited.text : null;
 	const text = draft ?? source;
 	return (
 		<div className="code-tab">
-			<textarea className="code-area mono" spellCheck={false} value={text} onChange={(event) => setDraft(event.target.value)} aria-label="Markup of the selection" />
+			<textarea className="code-area mono" spellCheck={false} value={text} onChange={(event) => setEdited({ origin, text: event.target.value })} aria-label="Markup of the selection" />
 			<Row>
 				<button
 					type="button"
@@ -22,12 +25,12 @@ export function CodeTab({ path }: { path: Path | null }) {
 					onClick={() => {
 						if (draft === null) return;
 						const ok = path ? edit((pageText) => ({ source: replaceNode(pageText, path, draft), path })) : edit(() => draft);
-						if (ok) setDraft(null);
+						if (ok) setEdited(null);
 					}}
 				>
 					Apply
 				</button>
-				<button type="button" className="btn" disabled={draft === null} onClick={() => setDraft(null)}>
+				<button type="button" className="btn" disabled={draft === null} onClick={() => setEdited(null)}>
 					Reset
 				</button>
 				<span className="spacer" />
