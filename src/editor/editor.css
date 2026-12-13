@@ -247,6 +247,7 @@ code { font-family: var(--mono); font-size: 10.5px; background: var(--ui-bg-2); 
 .frame-label.component { color: var(--ui-comp); font-weight: 500; }
 .frame-label.board { font-weight: 600; color: var(--ui-text); }
 .frame-sub { color: var(--ui-muted); }
+.frame-world-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; background: transparent; }
 .frame-iframe { border: 0; display: block; pointer-events: none; background: transparent; }
 .frame-iframe.interactive { pointer-events: auto; }
 .pixel-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, rgb(0 0 0 / 0.07) 1px, transparent 1px), linear-gradient(to bottom, rgb(0 0 0 / 0.07) 1px, transparent 1px); }

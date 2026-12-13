@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { setIframe } from "./boxes";
 import { bumpLayout } from "./store";
 
 type Props = {
@@ -7,10 +6,6 @@ type Props = {
 	cssVersion: number;
 	width: number;
 	height: number;
-	/** The root path of this box, to find its iframe from the overlay. */
-	root?: string;
-	/** Called with the size of the content, for boxes that size to their content. */
-	onMeasure?: (width: number, height: number) => void;
 	/** Called on a click in the frame, in play mode. */
 	onClick?: (event: MouseEvent, designTree: Document) => void;
 	/** Called after each render of the body. */
@@ -18,51 +13,38 @@ type Props = {
 	interactive?: boolean;
 };
 
-/** One rendered box. The iframe loads once; later renders replace only its body. */
-export function FrameView({ html, cssVersion, width, height, root, onMeasure, onClick, onReady, interactive }: Props) {
-	const ref = useRef<HTMLIFrameElement>(null);
-	const [designTree, setDoc] = useState<Document | null>(null);
-	const measure = useRef(onMeasure);
-	measure.current = onMeasure;
-	const click = useRef(onClick);
-	click.current = onClick;
-	const measureContent = (frameDocument: Document) => {
-		const content = frameDocument.body.firstElementChild;
-		if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
-	};
-
+export function useStylesheetSwap(frameDocument: Document | null, href: string, onSwap: (frameDocument: Document) => void) {
 	useEffect(() => {
-		if (root) setIframe(root, ref.current);
-		return () => {
-			if (root) setIframe(root, null);
-		};
-	}, [root]);
-
-	useEffect(() => {
-		if (!designTree) return;
-		if (designTree.body.innerHTML !== html) designTree.body.innerHTML = html;
-		designTree.documentElement.className = designTree.body.firstElementChild?.getAttribute("data-theme") ?? "";
-		measureContent(designTree);
-		onReady?.(designTree);
-		bumpLayout();
-	}, [designTree, html]);
-
-	useEffect(() => {
-		if (!designTree) return;
-		const link = designTree.querySelector<HTMLLinkElement>("link[rel=stylesheet]");
-		const href = `/api/css?v=${cssVersion}`;
+		if (!frameDocument) return;
+		const link = frameDocument.querySelector<HTMLLinkElement>("link[rel=stylesheet]");
 		if (link && !link.href.endsWith(href)) {
-			const next = designTree.createElement("link");
+			const next = frameDocument.createElement("link");
 			next.rel = "stylesheet";
 			next.href = href;
 			next.onload = () => {
 				link.remove();
-				measureContent(designTree);
-				bumpLayout();
+				onSwap(frameDocument);
 			};
 			link.after(next);
 		}
-	}, [designTree, cssVersion]);
+	}, [frameDocument, href]);
+}
+
+/** One frame in its own document, for play mode. The iframe loads once; later renders replace only its body. */
+export function FrameView({ html, cssVersion, width, height, onClick, onReady, interactive }: Props) {
+	const ref = useRef<HTMLIFrameElement>(null);
+	const [designTree, setDoc] = useState<Document | null>(null);
+	const click = useRef(onClick);
+	click.current = onClick;
+	useEffect(() => {
+		if (!designTree) return;
+		if (designTree.body.innerHTML !== html) designTree.body.innerHTML = html;
+		designTree.documentElement.className = designTree.body.firstElementChild?.getAttribute("data-theme") ?? "";
+		onReady?.(designTree);
+		bumpLayout();
+	}, [designTree, html]);
+
+	useStylesheetSwap(designTree, `/api/css?v=${cssVersion}`, bumpLayout);
 
 	useEffect(() => {
 		if (!designTree) return;
@@ -74,7 +56,7 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 	return (
 		<iframe
 			ref={ref}
-			title={root ?? "frame"}
+			title="frame"
 			src="/api/frame-shell"
 			className={interactive ? "frame-iframe interactive" : "frame-iframe"}
 			style={{ width, height }}
