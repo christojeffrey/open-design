@@ -260,6 +260,8 @@ export async function startServer(options: ServerOptions) {
 
 	enterCheckout();
 	const server = Bun.serve({
+		// Bun listens on every network by default, which lets other devices read and write the design files.
+		hostname: "127.0.0.1",
 		port: options.port ?? 4400,
 		development: { hmr: false, console: false },
 		routes: {
