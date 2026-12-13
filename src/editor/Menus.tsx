@@ -242,6 +242,7 @@ export function CommandPalette() {
 		const text = `${paletteEntry.label} ${paletteEntry.hint}`.toLowerCase();
 		return words.every((word) => text.includes(word));
 	});
+	const shown = filtered.slice(0, 60);
 	if (!open) return null;
 	const close = () => setState({ palette: false });
 	const run = (entry: PaletteEntry | undefined) => {
@@ -268,19 +269,19 @@ export function CommandPalette() {
 							if (event.key === "Escape") close();
 							if (event.key === "ArrowDown") {
 								event.preventDefault();
-								setActive((activeIndex) => Math.min(filtered.length - 1, activeIndex + 1));
+								setActive((activeIndex) => Math.min(shown.length - 1, activeIndex + 1));
 							}
 							if (event.key === "ArrowUp") {
 								event.preventDefault();
 								setActive((activeIndex) => Math.max(0, activeIndex - 1));
 							}
-							if (event.key === "Enter") run(filtered[active]);
+							if (event.key === "Enter") run(shown[active]);
 						}}
 					/>
 				</div>
 				<div className="palette-list">
-					{filtered.length === 0 && <div className="palette-empty">Nothing matches “{query}”.</div>}
-					{filtered.slice(0, 60).map((paletteEntry, index) => (
+					{shown.length === 0 && <div className="palette-empty">Nothing matches “{query}”.</div>}
+					{shown.map((paletteEntry, index) => (
 						<button
 							key={paletteEntry.id}
 							type="button"
