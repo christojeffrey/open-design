@@ -27,8 +27,14 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 	const click = useRef(onClick);
 	click.current = onClick;
 	const measureContent = (frameDocument: Document) => {
-		const content = frameDocument.body.firstElementChild;
-		if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+		const reportSize = () => {
+			const content = frameDocument.body.firstElementChild;
+			if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+			bumpLayout();
+		};
+		reportSize();
+		// The layout that reportSize forces starts the font downloads, and text in a fallback font has another size.
+		frameDocument.fonts.ready.then(reportSize);
 	};
 
 	useEffect(() => {
@@ -44,7 +50,6 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 		designTree.documentElement.className = designTree.body.firstElementChild?.getAttribute("data-theme") ?? "";
 		measureContent(designTree);
 		onReady?.(designTree);
-		bumpLayout();
 	}, [designTree, html]);
 
 	useEffect(() => {
@@ -58,7 +63,6 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 			next.onload = () => {
 				link.remove();
 				measureContent(designTree);
-				bumpLayout();
 			};
 			link.after(next);
 		}
@@ -78,11 +82,7 @@ export function FrameView({ html, cssVersion, width, height, root, onMeasure, on
 			src="/api/frame-shell"
 			className={interactive ? "frame-iframe interactive" : "frame-iframe"}
 			style={{ width, height }}
-			onLoad={() => {
-				const loaded = ref.current?.contentDocument ?? null;
-				setDoc(loaded);
-				loaded?.fonts.ready.then(() => bumpLayout());
-			}}
+			onLoad={() => setDoc(ref.current?.contentDocument ?? null)}
 		/>
 	);
 }
