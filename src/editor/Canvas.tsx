@@ -11,7 +11,7 @@ import { type Measure, measureLines } from "./canvas/measure";
 import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/Overlays";
 import { deeperPath, pickPath } from "./canvas/picking";
 import { NO_SNAP, type Guide, type Snap, snapRect } from "./canvas/snap";
-import { CommentLayer, startCommentAt } from "./Comments";
+import { COMMENT_CURSOR, CommentLayer, startCommentAt } from "./Comments";
 import { type Item, bounds, layoutPage } from "./layout";
 import { canvasMenu } from "./Menus";
 import { Rulers } from "./Rulers";
@@ -220,6 +220,8 @@ export function Canvas() {
 			return;
 		}
 		if (tool === "comment") {
+			// The default action of this press takes the focus from the text box that the comment opens.
+			event.preventDefault();
 			startCommentAt(worldPoint, items);
 			return;
 		}
@@ -531,7 +533,7 @@ export function Canvas() {
 					backgroundPosition: `${currentView.x - dot / 2}px ${currentView.y - dot / 2}px`,
 				}
 			: {};
-	const cursor = drag?.kind === "pan" ? "grabbing" : space || tool === "hand" ? "grab" : tool !== "move" ? "crosshair" : undefined;
+	const cursor = drag?.kind === "pan" ? "grabbing" : space || tool === "hand" ? "grab" : tool === "comment" ? COMMENT_CURSOR : tool !== "move" ? "crosshair" : undefined;
 	const tint = (path: Path | null) => {
 		const node = pageNode(path, page);
 		if (!node) return "";
