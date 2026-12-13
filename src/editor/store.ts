@@ -192,6 +192,9 @@ export function loadProject(data: {
 	pages: { name: string; text: string }[];
 	comments: { name: string; text: string }[];
 }): void {
+	undoStacks.clear();
+	redoStacks.clear();
+	unechoed.clear();
 	const pages = sortPages(data.pages.map((pageFile) => loadPage(pageFile.name, pageFile.text)));
 	const hash = readHash();
 	const page = pages.find((candidatePage) => candidatePage.name === hash.page)?.name ?? defaultPage(pages);
@@ -212,6 +215,8 @@ export function loadProject(data: {
 /** A change made outside the editor: bash, another editor, git. */
 export function externalPageChange(name: string, text: string | null): void {
 	if (text === null) {
+		undoStacks.delete(name);
+		redoStacks.delete(name);
 		const pages = state.pages.filter((page) => page.name !== name);
 		const page = state.page === name ? defaultPage(pages) : state.page;
 		setState({ pages, project: buildProject(pages), page, selected: state.page === name ? [] : state.selected });
@@ -226,6 +231,9 @@ export function externalPageChange(name: string, text: string | null): void {
 		return;
 	}
 	unechoed.delete(name);
+	const previous = state.pages.find((page) => page.name === name);
+	// The outside change is one undo step, so that undo does not remove it together with the edit before it.
+	if (previous && !previous.error) recordUndoStep(name, previous.text);
 	const { pages, project, page } = withPage(name, text);
 	const designTree = page.designTree;
 	if (state.page !== name || !designTree) return setState({ pages, project });
@@ -290,11 +298,7 @@ export function edit(change: (text: string) => EditResult, pageName = state.page
 	}
 	const source = typeof result === "string" ? result : result.source;
 	if (source === page.text) return false;
-	const undoStack = undoStacks.get(pageName) ?? [];
-	if (!joinLastUndoStep || undoStack.length === 0) undoStack.push(page.text);
-	if (undoStack.length > 300) undoStack.shift();
-	undoStacks.set(pageName, undoStack);
-	redoStacks.set(pageName, []);
+	if (!joinLastUndoStep || !undoStacks.get(pageName)?.length) recordUndoStep(pageName, page.text);
 	const { pages, project } = withPage(pageName, source);
 	const patch: Partial<State> = { pages, project, statusMessage: "" };
 	if (typeof result !== "string" && pageName === state.page) {
@@ -304,6 +308,14 @@ export function edit(change: (text: string) => EditResult, pageName = state.page
 	setState(patch);
 	savePage(pageName, source);
 	return true;
+}
+
+function recordUndoStep(pageName: string, text: string): void {
+	const undoStack = undoStacks.get(pageName) ?? [];
+	undoStack.push(text);
+	if (undoStack.length > 300) undoStack.shift();
+	undoStacks.set(pageName, undoStack);
+	redoStacks.set(pageName, []);
 }
 
 export function undo(): void {

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { buildProject, loadPage } from "../src/core/project";
-import { edit, externalPageChange, getState, setState } from "../src/editor/store";
+import { edit, externalPageChange, getState, setState, undo } from "../src/editor/store";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
@@ -22,6 +22,20 @@ describe("a change made outside the editor", () => {
 		externalPageChange("second", null);
 
 		expect(getState().selected).toEqual(["0.0", "0.1"]);
+	});
+});
+
+describe("undo after a change made outside the editor", () => {
+	test("removes only the outside change, then the edit before it", () => {
+		const edited = SOURCE.replace("One", "1");
+		edit(() => edited);
+		externalPageChange("first", edited.replace("Two", "2"));
+		const firstPageText = () => getState().pages.find((page) => page.name === "first")?.text;
+
+		undo();
+		expect(firstPageText()).toBe(edited);
+		undo();
+		expect(firstPageText()).toBe(SOURCE);
 	});
 });
 
