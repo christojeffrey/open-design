@@ -1,15 +1,15 @@
 class OpenDesignCli < Formula
   desc "Local design editor whose canvas and text files are the same design"
   homepage "https://github.com/christojeffrey/open-design"
-  version "0.2.0"
+  version "0.3.0"
 
   on_arm do
-    url "https://github.com/christojeffrey/open-design/releases/download/v0.2.0/open-design-cli-macos-arm64.tar.gz"
-    sha256 "a8b881aea55bbb593330b8ccf0b532dbc70a1473021d597e15ea4802d5103cbe"
+    url "https://github.com/christojeffrey/open-design/releases/download/v0.3.0/open-design-cli-macos-arm64.tar.gz"
+    sha256 "9d7b8d447796d787ed8df99ef9c86403f62e4b82c57dc1fc41e75b9c5f929ba7"
   end
   on_intel do
-    url "https://github.com/christojeffrey/open-design/releases/download/v0.2.0/open-design-cli-macos-x64.tar.gz"
-    sha256 "0a56165902bafb2b79cfb89656ca9f5c5200e560cf6be70d65403b74622b8f6c"
+    url "https://github.com/christojeffrey/open-design/releases/download/v0.3.0/open-design-cli-macos-x64.tar.gz"
+    sha256 "624c83b8425b41d73681f11062c1b94cb8fbeab004cca5d338357d526ed6208a"
   end
 
   depends_on :macos
