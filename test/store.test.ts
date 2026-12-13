@@ -1,17 +1,39 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { buildProject, loadPage } from "../src/core/project";
-import { externalPageChange, getState, setState } from "../src/editor/store";
+import { edit, externalPageChange, getState, setState } from "../src/editor/store";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
+const realFetch = globalThis.fetch;
+afterAll(() => {
+	globalThis.fetch = realFetch;
+});
+
+beforeEach(() => {
+	globalThis.fetch = Object.assign(async () => new Response(), { preconnect: () => {} });
+	const pages = [loadPage("first", SOURCE), loadPage("second", SOURCE)];
+	setState({ pages, project: buildProject(pages), page: "first", selected: [] });
+});
+
 describe("a change made outside the editor", () => {
 	test("keeps a multi-selection when another page is deleted", () => {
-		const pages = [loadPage("first", SOURCE), loadPage("second", SOURCE)];
-		setState({ pages, project: buildProject(pages), page: "first" });
 		setState({ selected: ["0.0", "0.1"] });
 
 		externalPageChange("second", null);
 
 		expect(getState().selected).toEqual(["0.0", "0.1"]);
+	});
+});
+
+describe("the server sending a save back", () => {
+	test("does not revert the edit made after that save", () => {
+		const firstSave = SOURCE.replace("One", "1");
+		const secondSave = SOURCE.replace("One", "11");
+		edit(() => firstSave);
+		edit(() => secondSave);
+
+		externalPageChange("first", firstSave);
+
+		expect(getState().pages.find((page) => page.name === "first")?.text).toBe(secondSave);
 	});
 });

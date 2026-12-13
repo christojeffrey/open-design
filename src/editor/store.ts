@@ -218,6 +218,14 @@ export function externalPageChange(name: string, text: string | null): void {
 		return;
 	}
 	if (state.pages.find((page) => page.name === name)?.text === text) return;
+	const sent = unechoed.get(name);
+	const echoed = sent?.indexOf(text) ?? -1;
+	// The server sends each save back. An echo of an earlier save must not revert the edits made after it.
+	if (sent && echoed >= 0) {
+		sent.splice(0, echoed + 1);
+		return;
+	}
+	unechoed.delete(name);
 	const { pages, project, page } = withPage(name, text);
 	const designTree = page.designTree;
 	if (state.page !== name || !designTree) return setState({ pages, project });
@@ -243,7 +251,11 @@ function saveFile(url: string, text: string): Promise<unknown> {
 	return saveChain;
 }
 
+/** The page texts that the editor saved and the server did not send back yet, by page name. */
+const unechoed = new Map<string, string[]>();
+
 function savePage(name: string, text: string): Promise<unknown> {
+	unechoed.set(name, [...(unechoed.get(name) ?? []), text]);
 	return saveFile(`/api/page/${name}`, text);
 }
 
