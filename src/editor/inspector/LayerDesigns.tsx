@@ -25,7 +25,7 @@ export function Header({ icon, iconClassName, title, kind, node, children }: { i
 				<span className="insp-name">{title}</span>
 				<span className="insp-kind">{kind}</span>
 			</div>
-			<button type="button" className="location" title="Show this line in the source panel" onClick={() => page && (setPrefs({ showSource: true }), goToLine(page.name, node.line))}>
+			<button type="button" className="location" title="Show the code" onClick={() => setPrefs({ showRight: true, rightTab: "code" })}>
 				{location}
 			</button>
 			{children}

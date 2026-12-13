@@ -1,13 +1,14 @@
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { PAGE_SUFFIX } from "../core/project";
 import { arrowKey, copySelection, cutSelection, paste, selectParent, setTool } from "./actions";
 import { Canvas } from "./Canvas";
 import { commandFor, eventKey } from "./commands";
 import { Inspector } from "./Inspector";
 import { LeftPanel } from "./Layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./Menus";
-import { Play, ProblemsPanel, Resizer, SourcePanel, Toolbar, TopBar, ZoomControls } from "./Panels";
-import { externalCommentsChange, externalPageChange, followHash, getState, loadProject, primarySelection, select, setState, useStore } from "./store";
+import { Play, ProblemsPanel, Resizer, Toolbar, TopBar, ZoomControls } from "./Panels";
+import { externalCommentsChange, currentPage, externalPageChange, followHash, getState, loadProject, primarySelection, select, setState, useStore } from "./store";
 import type { ServerMessage } from "../server/server";
 import { isTyping } from "./ui";
 
@@ -99,6 +100,7 @@ function App() {
 	const cssError = useStore((state) => state.cssError);
 	const pageName = useStore((state) => state.page);
 	const prefs = useStore((state) => state.prefs);
+	const parseError = useStore((state) => currentPage(state)?.error);
 
 	useEffect(() => {
 		document.title = pageName ? `${pageName} · open-design` : "open-design";
@@ -133,21 +135,26 @@ function App() {
 				{prefs.showLeft && (
 					<aside className="side left">
 						<LeftPanel />
-						<Resizer prefKey="leftWidth" axis="x" min={200} max={480} />
+						<Resizer prefKey="leftWidth" min={200} max={480} />
 					</aside>
 				)}
 				<div className="center">
+					{parseError && (
+						<div className="parse-error">
+							{pageName}
+							{PAGE_SUFFIX}:{parseError.line}: {parseError.message}. The canvas shows the last good version.
+						</div>
+					)}
 					<div className="canvas-wrap">
 						<Canvas />
 						<Toolbar />
 						<ZoomControls />
 						<ProblemsPanel />
 					</div>
-					<SourcePanel />
 				</div>
 				{prefs.showRight && (
 					<aside className="side right">
-						<Resizer prefKey="rightWidth" axis="x" invert min={240} max={480} />
+						<Resizer prefKey="rightWidth" invert min={240} max={480} />
 						<Inspector />
 					</aside>
 				)}

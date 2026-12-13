@@ -10,10 +10,8 @@ export type Tool = "move" | "hand" | "frame" | "section" | "rect" | "text" | "co
 export type Prefs = {
 	showLeft: boolean;
 	showRight: boolean;
-	showSource: boolean;
 	leftWidth: number;
 	rightWidth: number;
-	sourceHeight: number;
 	leftTab: "file" | "assets" | "comments";
 	rightTab: "design" | "prototype" | "code";
 	rulers: boolean;
@@ -27,10 +25,8 @@ export type Prefs = {
 export const DEFAULT_PREFS: Prefs = {
 	showLeft: true,
 	showRight: true,
-	showSource: true,
 	leftWidth: 260,
 	rightWidth: 280,
-	sourceHeight: 190,
 	leftTab: "file",
 	rightTab: "design",
 	rulers: true,
