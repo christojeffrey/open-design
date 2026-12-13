@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setText, uniqueIds, unwrapNode, wrapNodes } from "../src/core/edit";
+import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, uniqueIds, unwrapNode, wrapNodes } from "../src/core/edit";
 import { ParseError, nodeAt, parse, elementText } from "../src/core/parse";
 import { buildProject, checkProject, loadPage, renderFrameHtml } from "../src/core/project";
 
@@ -113,6 +113,10 @@ describe("edit", () => {
 		const next = setText(PAGE, "0.0.0.0", "qty < 5 {max}");
 		const heading = nodeAt(parse(next), "0.0.0.0");
 		expect(heading && elementText(heading)).toBe("qty < 5 {max}");
+	});
+
+	test("setTag renames both tags and keeps the children", () => {
+		expect(setTag('<Card>\n\t<b>x</b>\n</Card>\n', "0", "Panel")).toBe('<Panel>\n\t<b>x</b>\n</Panel>\n');
 	});
 
 	test("removeNode removes its whole lines", () => {

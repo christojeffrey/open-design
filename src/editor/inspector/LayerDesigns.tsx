@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { spacingClass } from "../../core/classes";
-import { nodeClasses, insertNode, nodeSource, removeNode, replaceNode, setAttributes, setClasses, setText } from "../../core/edit";
+import { nodeClasses, insertNode, removeAttribute, removeNode, setAttributes, setClasses, setTag, setText } from "../../core/edit";
 import { ICONS, iconFileName } from "../../core/icons";
 import { type ElementNode, type Path, numberAttribute, stringAttribute, childPath, elements, elementText } from "../../core/parse";
 import { PAGE_SUFFIX } from "../../core/project";
@@ -211,10 +211,9 @@ export function InstanceDesign({ path, node }: { path: Path; node: ElementNode }
 	const componentDefinition = project.components.get(node.tag);
 	const swap = (to: string) =>
 		edit((text) => {
-			const keep = node.attributes.filter((attribute) => LAYER_ATTRIBUTES.includes(attribute.name));
-			const attributesMarkup = keep.map((attribute) => (attribute.value === true ? ` ${attribute.name}` : ` ${attribute.name}="${attribute.value}"`)).join("");
-			const inner = elementText(node);
-			return { source: replaceNode(text, path, inner !== undefined ? `<${to}${attributesMarkup}>${inner}</${to}>` : `<${to}${attributesMarkup} />`), path };
+			const props = node.attributes.filter((attribute) => !LAYER_ATTRIBUTES.includes(attribute.name));
+			const bare = props.reduce((source, attribute) => removeAttribute(source, path, attribute.name), text);
+			return { source: setTag(bare, path, to), path };
 		});
 	return (
 		<>
@@ -289,11 +288,7 @@ const ELEMENT_TAGS = ["div", "section", "header", "footer", "main", "nav", "asid
 
 export function ElementDesign({ path, node }: { path: Path; node: ElementNode }) {
 	const text = elementText(node);
-	const retag = (tag: string) =>
-		edit((source) => {
-			const markup = nodeSource(source, path).replace(new RegExp(`^<${node.tag}\\b`), `<${tag}`).replace(new RegExp(`</${node.tag}>$`), `</${tag}>`);
-			return { source: replaceNode(source, path, markup), path };
-		});
+	const retag = (tag: string) => edit((source) => ({ source: setTag(source, path, tag), path }));
 	return (
 		<>
 			<PanelSection title="Layer" id="layer">

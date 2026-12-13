@@ -239,6 +239,12 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 	return insertNode(source, parent, index, text);
 }
 
+export function setTag(source: string, path: Path, tag: string): string {
+	const node = mustFind(parse(source), path);
+	const closed = node.selfClosing ? source : splice(source, node.closeStart + 2, node.closeStart + 2 + node.tag.length, tag);
+	return splice(closed, node.start + 1, node.start + 1 + node.tag.length, tag);
+}
+
 // ── Classes ─────────────────────────────────────────────────────
 
 export function nodeClasses(node: ElementNode): string[] {
