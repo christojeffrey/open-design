@@ -299,6 +299,7 @@ export function wrapNodes(source: string, paths: Path[], open: string): { source
 export function unwrapNode(source: string, path: Path): { source: string; path: Path } {
 	const designTree = parse(source);
 	const node = mustFind(designTree, path);
+	if (node.children.some((child) => child.type === "text")) throw new Error(`<${node.tag}> has its own text; move the text into a layer first`);
 	const children = elements(node.children);
 	if (children.length === 0) return { source: removeNode(source, path), path: parentPath(path) ?? "0" };
 	const texts = children.map((child) => nodeText(source, child));

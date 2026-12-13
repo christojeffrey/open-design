@@ -183,6 +183,10 @@ describe("structure edits", () => {
 		expect(source).toBe('<Frame id="a" x={0} y={0} w={100} h={100}>\n\t<p>One</p>\n\t<p>Two</p>\n\t<p>Three</p>\n</Frame>\n');
 	});
 
+	test("unwrapNode refuses a parent with its own text, which it cannot keep", () => {
+		expect(() => unwrapNode('<div>\n\tHello\n\t<b>x</b>\n</div>\n', "0")).toThrow("has its own text");
+	});
+
 	test("nodeSource and replaceNode", () => {
 		expect(nodeSource(NESTED_PAGE, "0.0")).toBe('<div class="flex">\n\t<p>One</p>\n\t<p>Two</p>\n\t<p>Three</p>\n</div>');
 		const next = replaceNode(NESTED_PAGE, "0.0.1", "<Badge />");
