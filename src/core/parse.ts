@@ -277,7 +277,7 @@ export function isComponentTag(tag: string): boolean {
 export function elementText(node: ElementNode): string | undefined {
 	if (node.children.length === 0) return "";
 	if (node.children.every((child) => child.type === "text")) {
-		return node.children.map((child) => (child.type === "text" ? child.value : "")).join(" ");
+		return node.children.map((child) => (child.type === "text" ? child.value.replaceAll("&lt;", "<").replaceAll("&#123;", "{") : "")).join(" ");
 	}
 	return undefined;
 }

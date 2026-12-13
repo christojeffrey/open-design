@@ -105,7 +105,9 @@ export function setAttributes(source: string, path: Path, values: Record<string,
 	return next;
 }
 
-export function setText(source: string, path: Path, text: string): string {
+export function setText(source: string, path: Path, plainText: string): string {
+	// The parser reads `<` as a tag and `{` as an expression, so text holds them as entities.
+	const text = plainText.replaceAll("<", "&lt;").replaceAll("{", "&#123;");
 	const node = mustFind(parse(source), path);
 	if (node.selfClosing) return splice(source, selfClosingTagEnd(source, node), node.end, `>${text}</${node.tag}>`);
 	const texts = node.children.filter((child) => child.type === "text");

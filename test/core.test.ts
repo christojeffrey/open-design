@@ -109,6 +109,12 @@ describe("edit", () => {
 		expect(selfClosing).toContain('<Field label="Destination bin" placeholder="Select a storage bin">x</Field>');
 	});
 
+	test("setText keeps markup characters as text that reads back the same", () => {
+		const next = setText(PAGE, "0.0.0.0", "qty < 5 {max}");
+		const heading = nodeAt(parse(next), "0.0.0.0");
+		expect(heading && elementText(heading)).toBe("qty < 5 {max}");
+	});
+
 	test("removeNode removes its whole lines", () => {
 		const next = removeNode(PAGE, "0.0.0.0");
 		expect(next).not.toContain("<h1");
