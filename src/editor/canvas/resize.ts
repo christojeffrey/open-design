@@ -1,12 +1,12 @@
+import type { Point } from "../../core/geometry";
 import type { Rect } from "../boxes";
-import type { Snap } from "./snap";
+import type { Snap, SnapLines } from "./snap";
 
 export type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 export const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-/** The rectangle after `edge` moved by a distance. A corner can keep the width to height ratio. */
-export function resizeRect(start: Rect, edge: Edge, distance: { x: number; y: number }, keepRatio: boolean): Rect {
+export function resizeRect(start: Rect, edge: Edge, distance: Point, { keepRatio }: { keepRatio: boolean }): Rect {
 	const rect = { ...start };
 	if (edge.includes("e")) rect.w = start.w + distance.x;
 	if (edge.includes("s")) rect.h = start.h + distance.y;
@@ -27,22 +27,22 @@ export function resizeRect(start: Rect, edge: Edge, distance: { x: number; y: nu
 	return rect;
 }
 
-export function movingLines(rect: Rect, edge: Edge): { x: number[]; y: number[] } {
+export function movingLines(rect: Rect, edge: Edge): SnapLines {
 	const x = edge.includes("e") ? [rect.x + rect.w] : edge.includes("w") ? [rect.x] : [];
 	const y = edge.includes("s") ? [rect.y + rect.h] : edge.includes("n") ? [rect.y] : [];
 	return { x, y };
 }
 
-/** Moves `edge` by the snap distance, in whole pixels and at least 1 pixel wide and high. */
-export function snapEdge(rect: Rect, edge: Edge, snap: Snap): Rect {
-	const west = edge.includes("w") ? snap.dx : 0;
-	const north = edge.includes("n") ? snap.dy : 0;
-	const east = edge.includes("e") ? snap.dx : 0;
-	const south = edge.includes("s") ? snap.dy : 0;
-	return {
-		x: Math.round(rect.x + west),
-		y: Math.round(rect.y + north),
-		w: Math.max(1, Math.round(rect.w + east - west)),
-		h: Math.max(1, Math.round(rect.h + south - north)),
-	};
+export function snappedPixelRect(rect: Rect, edge: Edge, snap: Snap): Rect {
+	const westShift = edge.includes("w") ? snap.dx : 0;
+	const northShift = edge.includes("n") ? snap.dy : 0;
+	const eastShift = edge.includes("e") ? snap.dx : 0;
+	const southShift = edge.includes("s") ? snap.dy : 0;
+	const x = Math.round(rect.x + westShift);
+	const y = Math.round(rect.y + northShift);
+	const width = Math.round(rect.w + eastShift - westShift);
+	const height = Math.round(rect.h + southShift - northShift);
+	const w = Math.max(1, width);
+	const h = Math.max(1, height);
+	return { x, y, w, h };
 }

@@ -1,13 +1,14 @@
-/** The choices of the user that stay in the browser across runs. */
 import { atom, getDefaultStore } from "jotai";
 
-export type Prefs = {
+export const RIGHT_TABS = ["design", "prototype", "code"] as const;
+
+export type Preferences = {
 	showLeft: boolean;
 	showRight: boolean;
 	leftWidth: number;
 	rightWidth: number;
 	leftTab: "file" | "assets" | "comments";
-	rightTab: "design" | "prototype" | "code";
+	rightTab: (typeof RIGHT_TABS)[number];
 	rulers: boolean;
 	dotGrid: boolean;
 	pixelGrid: boolean;
@@ -16,7 +17,9 @@ export type Prefs = {
 	pagesOpen: boolean;
 };
 
-export const DEFAULT_PREFS: Prefs = {
+export type BooleanPreference = { [TName in keyof Preferences]: Preferences[TName] extends boolean ? TName : never }[keyof Preferences];
+
+export const DEFAULT_PREFERENCES: Preferences = {
 	showLeft: true,
 	showRight: true,
 	leftWidth: 260,
@@ -32,20 +35,23 @@ export const DEFAULT_PREFS: Prefs = {
 };
 
 const STORAGE_KEY = "open-design-prefs";
+const storedPreferences = loadPreferences();
 
-function loadPrefs(): Prefs {
-	try {
-		return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") };
-	} catch {
-		return DEFAULT_PREFS;
-	}
+export const preferencesAtom = atom(storedPreferences);
+
+export function setPreferences(patch: Partial<Preferences>): void {
+	const store = getDefaultStore();
+	const preferences = { ...store.get(preferencesAtom), ...patch };
+	const preferencesText = JSON.stringify(preferences);
+	localStorage.setItem(STORAGE_KEY, preferencesText);
+	store.set(preferencesAtom, preferences);
 }
 
-export const prefsAtom = atom(loadPrefs());
-
-export function setPrefs(patch: Partial<Prefs>): void {
-	const store = getDefaultStore();
-	const prefs = { ...store.get(prefsAtom), ...patch };
-	localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-	store.set(prefsAtom, prefs);
+function loadPreferences(): Preferences {
+	try {
+		const preferencesText = localStorage.getItem(STORAGE_KEY) ?? "{}";
+		return { ...DEFAULT_PREFERENCES, ...JSON.parse(preferencesText) };
+	} catch {
+		return DEFAULT_PREFERENCES;
+	}
 }

@@ -1,46 +1,36 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { setHost } from "../boxes";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef } from "react";
+import { positionStyle, setHost } from "../boxes";
 import { bumpLayout } from "../ui.atoms";
+import type { FrameContentProps } from "./frame-content.types";
 
-type Props = {
-	/** The root path of this box, to find its content from the overlay. */
-	root: string;
-	html: string;
-	/** The content elements mount in load order, so the stacking order is set on each one. */
-	order: number;
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-	showsContent: boolean;
-	/** Called with the size of the content, for boxes that size to their content. */
-	onMeasure?: (width: number, height: number) => void;
-};
-
-export function FrameContent({ root, html, order, x, y, width, height, showsContent, onMeasure }: Props) {
-	const ref = useRef<HTMLDivElement>(null);
+export function FrameContent({ rootPath, html, order, rect, showsContent, onMeasure }: FrameContentProps) {
+	const hostRef = useRef<HTMLDivElement>(null);
 
 	useLayoutEffect(() => {
-		setHost(root, ref.current);
-		return () => setHost(root, null);
-	}, [root]);
+		setHost(rootPath, hostRef.current);
+		return () => setHost(rootPath, null);
+	}, [rootPath]);
 
 	useEffect(() => {
-		const host = ref.current;
+		const host = hostRef.current;
 		if (!host) return;
 		host.innerHTML = html;
-		const theme = host.firstElementChild?.getAttribute("data-theme");
-		host.className = theme ? `frame-host ${theme}` : "frame-host";
+		const mode = host.firstElementChild?.getAttribute("data-theme");
+		host.className = mode ? `frame-host ${mode}` : "frame-host";
 	}, [html]);
 
-	const measure = useRef(onMeasure);
-	measure.current = onMeasure;
+	const onMeasureRef = useRef(onMeasure);
+	onMeasureRef.current = onMeasure;
 	useEffect(() => {
-		const host = ref.current;
+		const host = hostRef.current;
 		if (!host) return;
 		const reportSize = () => {
 			const content = host.firstElementChild;
-			if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
+			if (content && onMeasureRef.current) {
+				const width = Math.ceil(content.scrollWidth);
+				const height = Math.ceil(content.scrollHeight);
+				onMeasureRef.current(width, height);
+			}
 			bumpLayout();
 		};
 		const measureContent = () => {
@@ -53,5 +43,6 @@ export function FrameContent({ root, html, order, x, y, width, height, showsCont
 		return () => host.ownerDocument.removeEventListener("restyle", measureContent);
 	}, [html]);
 
-	return <div ref={ref} data-root={root} style={{ zIndex: order, left: x, top: y, width, height, contentVisibility: showsContent ? "visible" : "hidden" }} />;
+	const style: CSSProperties = { zIndex: order, ...positionStyle(rect), contentVisibility: showsContent ? "visible" : "hidden" };
+	return <div ref={hostRef} data-root={rootPath} style={style} />;
 }

@@ -7,7 +7,8 @@
 import { mkdirSync } from "node:fs";
 
 const rustc = Bun.spawnSync(["rustc", "-vV"], { stdout: "pipe" });
-const host = /^host: (\S+)$/m.exec(rustc.stdout.toString())?.[1];
+const rustcText = rustc.stdout.toString();
+const host = /^host: (\S+)$/m.exec(rustcText)?.[1];
 if (!host) {
 	console.error("rustc not found: install Rust from https://rustup.rs");
 	process.exit(1);
@@ -18,5 +19,6 @@ mkdirSync("src-tauri/binaries", { recursive: true });
 const cli = Bun.spawnSync(["bun", "scripts/build-cli.ts", `src-tauri/binaries/open-design-cli-${host}${extension}`], { stdout: "inherit", stderr: "inherit" });
 if (cli.exitCode !== 0) process.exit(cli.exitCode ?? 1);
 
-const tauri = Bun.spawnSync(["bun", "x", "tauri", "build", "--target", host, ...process.argv.slice(2)], { stdout: "inherit", stderr: "inherit" });
+const tauriArguments = process.argv.slice(2);
+const tauri = Bun.spawnSync(["bun", "x", "tauri", "build", "--target", host, ...tauriArguments], { stdout: "inherit", stderr: "inherit" });
 process.exit(tauri.exitCode ?? 1);

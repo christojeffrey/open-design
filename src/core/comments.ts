@@ -8,13 +8,22 @@
  * A comment with no `frame` is pinned to a point of the canvas.
  * The text is one paragraph; `&`, `<`, `>`, `{` and `}` are written as HTML entities.
  */
-import { insertNode, removalOrder, removeNode, setAttribute } from "./edit";
-import { type ElementNode, type Path, numberAttribute, stringAttribute, childPath, elements, parse } from "./parse";
+import { applyToEach, insertNode, removeNode, setAttribute, sortForRemoval } from "./edit";
+import { type ElementNode, type Path, childIndex, numberAttribute, stringAttribute, childPath, elements, parse, DOCUMENT_ROOT } from "./parse";
+import { errorMessage, firstFreeSuffix } from "./utils";
 
 export const COMMENTS_SUFFIX = ".comments.jsx";
 
-export type CommentStatus = "open" | "resolved";
-export type Reply = { by: string; at: string; text: string; path: Path; line: number };
+const ENTITIES: [string, string][] = [
+	["&", "&amp;"],
+	["<", "&lt;"],
+	[">", "&gt;"],
+	["{", "&#123;"],
+	["}", "&#125;"],
+];
+
+type CommentStatus = "open" | "resolved";
+export type Reply = { by: string; at: string; text: string; path: Path };
 export type Comment = {
 	id: string;
 	frame: string | null;
@@ -28,43 +37,28 @@ export type Comment = {
 	path: Path;
 	line: number;
 };
+export type NewComment = { frame: string | null; x: number; y: number; by: string; at: string; text: string };
 
-const ENTITIES: [string, string][] = [
-	["&", "&amp;"],
-	["<", "&lt;"],
-	[">", "&gt;"],
-	["{", "&#123;"],
-	["}", "&#125;"],
-];
-
-function encodeText(text: string): string {
-	let out = text.replace(/\s+/g, " ").trim();
-	for (const [plain, entity] of ENTITIES) out = out.split(plain).join(entity);
-	return out;
+export function commentsFileName(pageName: string): string {
+	return `${pageName}${COMMENTS_SUFFIX}`;
 }
 
-function decodeText(text: string): string {
-	let out = text;
-	for (const [plain, entity] of [...ENTITIES].reverse()) out = out.split(entity).join(plain);
-	return out;
+export function pageNameFromCommentsFile(file: string): string {
+	return file.slice(0, -COMMENTS_SUFFIX.length);
 }
 
-function commentText(node: ElementNode): string {
-	return decodeText(node.children.map((child) => (child.type === "text" ? child.value : "")).join(" "));
-}
-
-/** The comments of a comments file, each with its replies, in file order. */
-export function readComments(source: string): { comments: Comment[]; error: string | null } {
+export function readComments(text: string): { comments: Comment[]; error: null } | { comments: never[]; error: string } {
 	let nodes: ElementNode[];
 	try {
-		nodes = elements(parse(source).children);
+		const designTree = parse(text);
+		nodes = elements(designTree.children);
 	} catch (error) {
-		return { comments: [], error: error instanceof Error ? error.message : String(error) };
+		return { comments: [], error: errorMessage(error) };
 	}
 	const comments: Comment[] = [];
-	const byId = new Map<string, Comment>();
+	const commentsById = new Map<string, Comment>();
 	nodes.forEach((node, index) => {
-		const path = childPath(null, index);
+		const path = childPath(DOCUMENT_ROOT, index);
 		if (node.tag === "Comment") {
 			const comment: Comment = {
 				id: stringAttribute(node, "id") ?? `line-${node.line}`,
@@ -80,81 +74,109 @@ export function readComments(source: string): { comments: Comment[]; error: stri
 				line: node.line,
 			};
 			comments.push(comment);
-			byId.set(comment.id, comment);
+			commentsById.set(comment.id, comment);
 		} else if (node.tag === "Reply") {
-			const to = byId.get(stringAttribute(node, "to") ?? "");
-			to?.replies.push({ by: stringAttribute(node, "by") ?? "", at: stringAttribute(node, "at") ?? "", text: commentText(node), path, line: node.line });
+			const parentId = stringAttribute(node, "to") ?? "";
+			const parentComment = commentsById.get(parentId);
+			const reply: Reply = { by: stringAttribute(node, "by") ?? "", at: stringAttribute(node, "at") ?? "", text: commentText(node), path };
+			parentComment?.replies.push(reply);
 		}
 	});
 	return { comments, error: null };
+}
+
+export function addComment(text: string, newComment: NewComment): { text: string; id: string } {
+	const { comments } = readComments(text);
+	const id = nextCommentId(comments);
+	const frame = newComment.frame ? ` frame=${quote(newComment.frame)}` : "";
+	const markup = `<Comment id=${quote(id)}${frame} x={${Math.round(newComment.x)}} y={${Math.round(newComment.y)}} by=${quote(newComment.by)} at=${quote(newComment.at)} status="open">${encodeText(newComment.text)}</Comment>`;
+	const designTree = parse(text);
+	const topLevelCount = elements(designTree.children).length;
+	const inserted = insertNode(text, DOCUMENT_ROOT, topLevelCount, markup);
+	return { text: inserted.text, id };
+}
+
+export function addReply(text: string, commentId: string, reply: Pick<Reply, "by" | "at" | "text">): string {
+	const comment = requireComment(text, commentId);
+	const lastThreadPath = comment.replies[comment.replies.length - 1]?.path ?? comment.path;
+	const index = childIndex(lastThreadPath) + 1;
+	const markup = `<Reply to=${quote(commentId)} by=${quote(reply.by)} at=${quote(reply.at)}>${encodeText(reply.text)}</Reply>`;
+	return insertNode(text, DOCUMENT_ROOT, index, markup).text;
+}
+
+export function setCommentStatus(text: string, id: string, status: CommentStatus): string {
+	const comment = requireComment(text, id);
+	return setAttribute(text, comment.path, "status", status);
+}
+
+export function deleteThread(text: string, id: string): string {
+	const comment = requireComment(text, id);
+	const replyPaths = comment.replies.map((reply) => reply.path);
+	const removalPaths = sortForRemoval([comment.path, ...replyPaths]);
+	return applyToEach(text, removalPaths, removeNode);
+}
+
+export function formatLocalTime(date: Date): string {
+	const year = date.getFullYear();
+	const monthNumber = date.getMonth() + 1;
+	const month = twoDigits(monthNumber);
+	const dayNumber = date.getDate();
+	const day = twoDigits(dayNumber);
+	const hourNumber = date.getHours();
+	const hours = twoDigits(hourNumber);
+	const minuteNumber = date.getMinutes();
+	const minutes = twoDigits(minuteNumber);
+	return `${year}-${month}-${day} ${hours}:${minutes}`;
+}
+
+export function isFrameGone(comment: Comment, frameIds: ReadonlySet<string>): boolean {
+	return !!comment.frame && !frameIds.has(comment.frame);
+}
+
+export function formatComments(pageName: string, comments: Comment[], frameIds: ReadonlySet<string>): string[] {
+	const lines: string[] = [];
+	for (const comment of comments) {
+		const where = comment.frame ? `#${comment.frame}${isFrameGone(comment, frameIds) ? " (frame gone)" : ""}` : "canvas";
+		lines.push(`${pageName}${COMMENTS_SUFFIX}:${comment.line}  ${comment.id}  ${comment.status}  ${where} (${comment.x}, ${comment.y})  ${comment.by}: ${comment.text}`);
+		for (const reply of comment.replies) lines.push(`    ${reply.by}: ${reply.text}`);
+	}
+	return lines;
+}
+
+function encodeText(text: string): string {
+	let encoded = text.replace(/\s+/g, " ").trim();
+	for (const [plain, entity] of ENTITIES) encoded = encoded.split(plain).join(entity);
+	return encoded;
+}
+
+function decodeText(text: string): string {
+	let decoded = text;
+	for (const [plain, entity] of [...ENTITIES].reverse()) decoded = decoded.split(entity).join(plain);
+	return decoded;
+}
+
+function commentText(node: ElementNode): string {
+	const encoded = node.children.map((child) => (child.type === "text" ? child.value : "")).join(" ");
+	return decodeText(encoded);
 }
 
 function quote(value: string): string {
 	return `"${value.replace(/"/g, "'")}"`;
 }
 
-/** The next free id: c1, c2, … */
 function nextCommentId(comments: Comment[]): string {
-	let suffix = 1;
-	const taken = new Set(comments.map((comment) => comment.id));
-	while (taken.has(`c${suffix}`)) suffix++;
+	const ids = comments.map((comment) => comment.id);
+	const takenIds = new Set(ids);
+	const suffix = firstFreeSuffix(1, (candidate) => takenIds.has(`c${candidate}`));
 	return `c${suffix}`;
 }
 
-export type NewComment = { frame: string | null; x: number; y: number; by: string; at: string; text: string };
-
-/** Appends a comment. Returns the new source and the id. */
-export function addComment(source: string, comment: NewComment): { source: string; id: string } {
-	const { comments } = readComments(source);
-	const id = nextCommentId(comments);
-	const frame = comment.frame ? ` frame=${quote(comment.frame)}` : "";
-	const markup = `<Comment id=${quote(id)}${frame} x={${Math.round(comment.x)}} y={${Math.round(comment.y)}} by=${quote(comment.by)} at=${quote(comment.at)} status="open">${encodeText(comment.text)}</Comment>`;
-	const count = elements(parse(source).children).length;
-	return { source: insertNode(source, null, count, markup).source, id };
+function twoDigits(value: number): string {
+	return String(value).padStart(2, "0");
 }
 
-/** Adds a reply after the last line of the thread. */
-export function addReply(source: string, to: string, reply: { by: string; at: string; text: string }): string {
-	const { comments } = readComments(source);
-	const comment = comments.find((comment) => comment.id === to);
-	if (!comment) throw new Error(`no comment ${to}`);
-	const last = comment.replies[comment.replies.length - 1]?.path ?? comment.path;
-	const index = Number(last) + 1;
-	const markup = `<Reply to=${quote(to)} by=${quote(reply.by)} at=${quote(reply.at)}>${encodeText(reply.text)}</Reply>`;
-	return insertNode(source, null, index, markup).source;
-}
-
-function mustFind(source: string, id: string): Comment {
-	const comment = readComments(source).comments.find((comment) => comment.id === id);
+function requireComment(text: string, id: string): Comment {
+	const comment = readComments(text).comments.find((candidate) => candidate.id === id);
 	if (!comment) throw new Error(`no comment ${id}`);
 	return comment;
-}
-
-export function setCommentStatus(source: string, id: string, status: CommentStatus): string {
-	return setAttribute(source, mustFind(source, id).path, "status", status);
-}
-
-/** Removes a comment and its replies. */
-export function deleteComment(source: string, id: string): string {
-	const comment = mustFind(source, id);
-	let next = source;
-	for (const path of removalOrder([comment.path, ...comment.replies.map((reply) => reply.path)])) next = removeNode(next, path);
-	return next;
-}
-
-/** A local time as `2026-12-12 16:42`. */
-export function commentTime(date: Date): string {
-	const pad = (value: number) => String(value).padStart(2, "0");
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/** Comments as plain lines, for the terminal and for agents. */
-export function formatComments(page: string, comments: Comment[], frames: Set<string>): string[] {
-	const lines: string[] = [];
-	for (const comment of comments) {
-		const where = comment.frame ? `#${comment.frame}${frames.has(comment.frame) ? "" : " (frame gone)"}` : "canvas";
-		lines.push(`${page}${COMMENTS_SUFFIX}:${comment.line}  ${comment.id}  ${comment.status}  ${where} (${comment.x}, ${comment.y})  ${comment.by}: ${comment.text}`);
-		for (const reply of comment.replies) lines.push(`    ${reply.by}: ${reply.text}`);
-	}
-	return lines;
 }

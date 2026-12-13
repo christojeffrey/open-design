@@ -9,7 +9,8 @@ if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) {
 const replaceIn = (file: string, pattern: RegExp, replacement: string) => {
 	const text = readFileSync(file, "utf8");
 	if (!pattern.test(text)) throw new Error(`${file} has no version to set`);
-	writeFileSync(file, text.replace(pattern, replacement));
+	const updated = text.replace(pattern, replacement);
+	writeFileSync(file, updated);
 };
 replaceIn("package.json", /"version": "[^"]*"/, `"version": "${version}"`);
 replaceIn("src-tauri/tauri.conf.json", /"version": "[^"]*"/, `"version": "${version}"`);

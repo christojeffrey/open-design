@@ -1,17 +1,11 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useStylesheetSwap } from "../frame-view";
-import type { View } from "../project.atoms";
 import { bumpLayout } from "../ui.atoms";
+import type { FrameWorldProps } from "./frame-world.types";
 
 const WORLD_STYLE = ".frame-world{position:absolute;left:0;top:0;transform-origin:0 0}.frame-host{position:absolute;overflow:hidden;container-type:size;contain:layout paint style;color:var(--foreground,currentColor)}";
 
-type Props = {
-	cssVersion: number;
-	view: View;
-	onWorldReady: (world: HTMLElement) => void;
-};
-
-export function FrameWorld({ cssVersion, view, onWorldReady }: Props) {
+export function FrameWorld({ cssVersion, view, onWorldReady }: FrameWorldProps) {
 	const [frameDocument, setFrameDocument] = useState<Document | null>(null);
 	const [world, setWorld] = useState<HTMLElement | null>(null);
 	useStylesheetSwap(frameDocument, `/api/css?v=${cssVersion}&frameUnits=1`, announceRestyle);
@@ -38,5 +32,6 @@ export function FrameWorld({ cssVersion, view, onWorldReady }: Props) {
 }
 
 function announceRestyle(frameDocument: Document) {
-	frameDocument.dispatchEvent(new Event("restyle"));
+	const restyle = new Event("restyle");
+	frameDocument.dispatchEvent(restyle);
 }

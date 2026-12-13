@@ -1,4 +1,3 @@
-/** Compiles the project's own Tailwind CSS with the classes found in the design files. */
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compile } from "@tailwindcss/node";
@@ -8,24 +7,14 @@ import embeddedTailwind from "tailwindcss/index.css" with { type: "file" };
 
 export type CssCompiler = { build: (texts: string[]) => string; assetPath: (url: string) => string | null };
 
-/** Resolves "tailwindcss" to the embedded copy when the folder has no tailwindcss package of its own. */
-async function resolveTailwind(id: string, base: string): Promise<string | undefined> {
-	if (id !== "tailwindcss") return undefined;
-	try {
-		return Bun.resolveSync("tailwindcss/index.css", base);
-	} catch {
-		return embeddedTailwind;
-	}
-}
-
 const ASSET = /url\((['"]?)(?!data:|https?:|\/asset\/)([^'")]+)\1\)/g;
 
-/** `cssPath` null gives Tailwind with its default theme. `extra` is CSS added after it (the system page). */
-export async function createCssCompiler(cssPath: string | null, extra = ""): Promise<CssCompiler> {
-	const base = cssPath ? dirname(cssPath) : import.meta.dir;
-	const input = `${cssPath ? `@import ${JSON.stringify(cssPath)};` : '@import "tailwindcss";'}\n${extra}`;
+/** `cssPath` null gives Tailwind with its default theme. `systemPageCss` is added after it. */
+export async function createCssCompiler(cssPath: string | null, systemPageCss = ""): Promise<CssCompiler> {
+	const baseFolder = cssPath ? dirname(cssPath) : import.meta.dir;
+	const input = `${cssPath ? `@import ${JSON.stringify(cssPath)};` : '@import "tailwindcss";'}\n${systemPageCss}`;
 	const compiler = await compile(input, {
-		base,
+		base: baseFolder,
 		from: cssPath ?? undefined,
 		shouldRewriteUrls: true,
 		onDependency: () => {},
@@ -35,18 +24,37 @@ export async function createCssCompiler(cssPath: string | null, extra = ""): Pro
 	const assets = new Set<string>();
 	return {
 		build(texts) {
-			const candidates = scanner.scanFiles(texts.map((content) => ({ content, extension: "html" })));
+			const contents = texts.map((content) => ({ content, extension: "html" }));
+			const candidates = scanner.scanFiles(contents);
 			const css = compiler.build(candidates);
 			// Asset URLs are relative to the CSS file; serve them through /asset/.
 			return css.replace(ASSET, (_, quote: string, url: string) => {
-				const absolute = resolve(base, url.split(/[?#]/)[0]);
-				if (!existsSync(absolute)) return `url(${quote}${url}${quote})`;
-				assets.add(absolute);
-				return `url(${quote}/asset${absolute}${quote})`;
+				const urlPath = url.split(/[?#]/)[0];
+				const assetFilePath = resolve(baseFolder, urlPath);
+				if (!existsSync(assetFilePath)) return `url(${quote}${url}${quote})`;
+				assets.add(assetFilePath);
+				return `url(${quote}/asset${assetFilePath}${quote})`;
 			});
 		},
 		assetPath(path) {
 			return assets.has(path) ? path : null;
 		},
 	};
+}
+
+/** All frames share one canvas document, so width queries and viewport units must follow each frame's container. */
+export function containerCss(css: string): string {
+	return css
+		.replace(/@media \((width [<>]=? [^)]+)\)/g, "@container ($1)")
+		// Declarations only: a selector such as `.h-\[50vh\]` must keep its name.
+		.replace(/^\s*[\w-]+: [^{}]*;$/gm, (declaration) => declaration.replace(/(\d)[dsl]?v([wh])\b/g, "$1cq$2"));
+}
+
+async function resolveTailwind(id: string, base: string): Promise<string | undefined> {
+	if (id !== "tailwindcss") return undefined;
+	try {
+		return Bun.resolveSync("tailwindcss/index.css", base);
+	} catch {
+		return embeddedTailwind;
+	}
 }

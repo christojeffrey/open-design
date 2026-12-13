@@ -8,9 +8,9 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { expandHome } from "../src/server/server";
+import { expandHome } from "../src/server/utils";
 
-export const FRAME_COUNTS = [50, 150, 300];
+const FRAME_COUNTS = [50, 150, 300];
 const FRAMES_PER_ROW = 10;
 const COLUMN_WIDTH = 1600;
 const ROW_HEIGHT = 1100;

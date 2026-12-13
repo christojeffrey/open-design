@@ -1,4 +1,3 @@
-/** The open design folder: its pages, the page on screen, the selection and the view of each page. */
 import { atom, getDefaultStore } from "jotai";
 import type { Path } from "../core/parse";
 import { type Page, buildProject } from "../core/project";
@@ -6,51 +5,61 @@ import { menuAtom } from "./ui.atoms";
 
 export type View = { x: number; y: number; zoom: number };
 
+type SaveState = { status: "saved" | "saving" } | { status: "error"; message: string };
+
 export const folderPathAtom = atom("");
-/** The pages in the order of `sortPages`. The file text of a page is the truth: each canvas edit is a text edit, saved at once. */
+/** The file text of a page is the truth: each canvas edit is a text edit. */
 export const pagesAtom = atom<Page[]>([]);
-export const projectAtom = atom((get) => buildProject(get(pagesAtom)));
+export const projectAtom = atom((get) => {
+	const pages = get(pagesAtom);
+	return buildProject(pages);
+});
 export const pageNameAtom = atom("");
-export function findPage(name: string): Page | undefined {
-	return getDefaultStore().get(pagesAtom).find((page) => page.name === name);
+export function findPage(pageName: string): Page | undefined {
+	return getDefaultStore().get(pagesAtom).find((page) => page.name === pageName);
 }
 export const currentPageAtom = atom((get) => get(pagesAtom).find((page) => page.name === get(pageNameAtom)));
-/** Every selected node. The last one is the primary selection, which the inspector shows. */
 export const selectedPathsAtom = atom<Path[]>([]);
 export const primarySelectionAtom = atom((get) => get(selectedPathsAtom).at(-1) ?? null);
 
 export const viewsAtom = atom<Record<string, View>>({});
-/** The view of the page on screen. */
-export const viewAtom = atom(
+export const currentViewAtom = atom(
 	(get): View | undefined => get(viewsAtom)[get(pageNameAtom)],
-	(get, set, view: View) => set(viewsAtom, { ...get(viewsAtom), [get(pageNameAtom)]: view }),
+	(get, set, view: View) => {
+		const views = get(viewsAtom);
+		const pageName = get(pageNameAtom);
+		set(viewsAtom, { ...views, [pageName]: view });
+	},
 );
 
 export const cssVersionAtom = atom(0);
 export const cssErrorAtom = atom<string | null>(null);
-export const saveStateAtom = atom<{ status: "saved" | "saving" | "error"; message: string }>({ status: "saved", message: "" });
-/** The source of each `<page>.comments.jsx`, by page name. */
-export const commentsAtom = atom<Record<string, string>>({});
-/** The name written as `by` on a new comment: the user that runs the server. */
-export const authorAtom = atom("");
+export const saveStateAtom = atom<SaveState>({ status: "saved" });
+export const commentTextsAtom = atom<Record<string, string>>({});
+export const commentAuthorAtom = atom("");
 
 export function select(path: Path | null, pageName?: string): void {
 	const store = getDefaultStore();
 	if (pageName !== undefined) store.set(pageNameAtom, pageName);
-	store.set(selectedPathsAtom, path ? [path] : []);
+	const selectedPaths = path ? [path] : [];
+	store.set(selectedPathsAtom, selectedPaths);
 	store.set(menuAtom, null);
 }
 
-/** Shift-click: adds or removes a node from the selection. */
-export function toggleSelect(path: Path): void {
+export function showPage(pageName: string): void {
+	select(null, pageName);
+}
+
+export function toggleSelectedPath(path: Path): void {
 	const store = getDefaultStore();
-	const selected = store.get(selectedPathsAtom);
-	store.set(selectedPathsAtom, selected.includes(path) ? selected.filter((selectedPath) => selectedPath !== path) : [...selected, path]);
+	const selectedPaths = store.get(selectedPathsAtom);
+	const toggledPaths = selectedPaths.includes(path) ? selectedPaths.filter((selectedPath) => selectedPath !== path) : [...selectedPaths, path];
+	store.set(selectedPathsAtom, toggledPaths);
 }
 
 /** Makes a selected node the primary selection and keeps the others selected. */
 export function makePrimary(path: Path): void {
 	const store = getDefaultStore();
-	const others = store.get(selectedPathsAtom).filter((selectedPath) => selectedPath !== path);
-	store.set(selectedPathsAtom, [...others, path]);
+	const otherPaths = store.get(selectedPathsAtom).filter((selectedPath) => selectedPath !== path);
+	store.set(selectedPathsAtom, [...otherPaths, path]);
 }

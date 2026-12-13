@@ -1,8 +1,8 @@
 import { getDefaultStore } from "jotai";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { elementText, nodeAt } from "../src/core/parse";
-import { paste } from "../src/editor/actions";
-import { edit, externalPageChange, loadProject, undo } from "../src/editor/page-edits";
+import { paste } from "../src/editor/clipboard-actions";
+import { receivePageText, edit, loadProject, removePage, undo } from "../src/editor/page-edits";
 import { currentPageAtom, pagesAtom, selectedPathsAtom } from "../src/editor/project.atoms";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
@@ -25,7 +25,7 @@ describe("a change made outside the editor", () => {
 	test("keeps a multi-selection when another page is deleted", () => {
 		store.set(selectedPathsAtom, ["0.0", "0.1"]);
 
-		externalPageChange("second", null);
+		removePage("second");
 
 		expect(store.get(selectedPathsAtom)).toEqual(["0.0", "0.1"]);
 	});
@@ -35,7 +35,7 @@ describe("undo after a change made outside the editor", () => {
 	test("removes only the outside change, then the edit before it", () => {
 		const edited = SOURCE.replace("One", "1");
 		edit(() => edited);
-		externalPageChange("first", edited.replace("Two", "2"));
+		receivePageText("first", edited.replace("Two", "2"));
 
 		undo();
 		expect(firstPageText()).toBe(edited);
@@ -51,7 +51,7 @@ describe("the server sending a save back", () => {
 		edit(() => firstSave);
 		edit(() => secondSave);
 
-		externalPageChange("first", firstSave);
+		receivePageText("first", firstSave);
 
 		expect(firstPageText()).toBe(secondSave);
 	});
@@ -60,11 +60,11 @@ describe("the server sending a save back", () => {
 		const firstSave = SOURCE.replace("One", "1");
 		const secondSave = SOURCE.replace("One", "11");
 		edit(() => firstSave);
-		externalPageChange("first", firstSave);
+		receivePageText("first", firstSave);
 		edit(() => secondSave);
-		externalPageChange("first", secondSave);
+		receivePageText("first", secondSave);
 
-		externalPageChange("first", firstSave);
+		receivePageText("first", firstSave);
 
 		expect(firstPageText()).toBe(firstSave);
 	});

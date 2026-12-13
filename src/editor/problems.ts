@@ -1,73 +1,81 @@
-/** The problems of the project, found while the browser is idle, so the check never stops the editor. */
 import { getDefaultStore } from "jotai";
 import { useEffect, useState } from "react";
-import { type Project, checkProject, componentsSource, frameRenderProblems } from "../core/project";
-import type { FrameInfo, Problem } from "../core/render";
+import { findProblems, frameRenderProblems } from "../core/problems";
+import { type Project, componentsText } from "../core/project";
+import { type Frame, type Problem, frameMarkup } from "../core/render";
 import { viewsAtom } from "./project.atoms";
 
 /** The check waits this long after a pan or zoom: one frame can take 100 ms to render, longer than the idle time between two frames of a pan. */
-const STILL_VIEW_MILLIS = 300;
+const VIEW_SETTLE_MILLIS = 300;
 
-const checks = new WeakMap<Project, Promise<Problem[]>>();
+const problemRuns = new WeakMap<Project, Promise<Problem[]>>();
 let latestProject: Project | null = null;
-/** The render problems of each frame, by frame key, for the components in `renderedComponents`. A frame with the same key renders the same. */
+/** The render problems of each frame, for the components in `renderedComponentsText`. A frame with the same key renders the same. */
 let renderProblemsByKey = new Map<string, Problem[]>();
-let renderedComponents = "";
+let renderedComponentsText = "";
+let lastViews = getDefaultStore().get(viewsAtom);
+let viewMovedAt = 0;
 
 export function useProblems(project: Project): Problem[] | null {
 	const [problems, setProblems] = useState<Problem[] | null>(null);
 	useEffect(() => {
-		let current = true;
+		let isCurrent = true;
 		setProblems(null);
-		checkInIdleTime(project).then((found) => current && setProblems(found));
+		problemsInIdleTime(project).then((found) => isCurrent && setProblems(found));
 		return () => {
-			current = false;
+			isCurrent = false;
 		};
 	}, [project]);
 	return problems;
 }
 
-function checkInIdleTime(project: Project): Promise<Problem[]> {
+function problemsInIdleTime(project: Project): Promise<Problem[]> {
 	latestProject = project;
-	const started = checks.get(project);
-	if (started) return started;
-	const check = new Promise<Problem[]>((resolve) => {
-		const components = componentsSource(project);
-		const found = new Map<string, Problem[]>();
-		const frames = project.pages.flatMap((page) => (page.designTree && !page.error ? page.frames.map((frame) => ({ frame, key: frameKey(page.text, frame) })) : []));
-		let index = 0;
-		const step = (deadline: IdleDeadline) => {
-			if (project !== latestProject) return;
-			if (components !== renderedComponents) {
-				renderProblemsByKey = new Map();
-				renderedComponents = components;
-			}
-			if (viewMovedLately()) {
-				setTimeout(() => requestIdleCallback(step), STILL_VIEW_MILLIS);
-				return;
-			}
-			while (index < frames.length && deadline.timeRemaining() > 1 && !viewMovedLately()) {
-				const { frame, key } = frames[index++];
-				const problems = renderProblemsByKey.get(key) ?? frameRenderProblems(project, frame);
-				renderProblemsByKey.set(key, problems);
-				found.set(key, problems);
-			}
-			if (index < frames.length) {
-				requestIdleCallback(step);
-				return;
-			}
-			renderProblemsByKey = found;
-			const keys = new Map(frames.map(({ frame, key }) => [frame, key]));
-			resolve(checkProject(project, (frame) => found.get(keys.get(frame) ?? "") ?? []));
-		};
-		requestIdleCallback(step);
-	});
-	checks.set(project, check);
-	return check;
+	const startedRun = problemRuns.get(project);
+	if (startedRun) return startedRun;
+	const problemRun = new Promise<Problem[]>((resolve) => collectProblemsInIdleSlices(project, resolve));
+	problemRuns.set(project, problemRun);
+	return problemRun;
 }
 
-let lastViews = getDefaultStore().get(viewsAtom);
-let viewMovedAt = 0;
+/** A newer project stops this run, and its promise never resolves. */
+function collectProblemsInIdleSlices(project: Project, resolve: (problems: Problem[]) => void): void {
+	const latestComponentsText = componentsText(project);
+	const problemsByKey = new Map<string, Problem[]>();
+	const parsedPages = project.pages.filter((page) => page.designTree && !page.error);
+	const frames = parsedPages.flatMap((page) => page.frames.map((frame) => ({ frame, key: renderCacheKey(page.text, frame) })));
+	let index = 0;
+	const step = (deadline: IdleDeadline) => {
+		if (project !== latestProject) return;
+		if (latestComponentsText !== renderedComponentsText) {
+			renderProblemsByKey = new Map();
+			renderedComponentsText = latestComponentsText;
+		}
+		if (viewMovedLately()) {
+			setTimeout(() => requestIdleCallback(step), VIEW_SETTLE_MILLIS);
+			return;
+		}
+		while (index < frames.length && deadline.timeRemaining() > 1 && !viewMovedLately()) {
+			const { frame, key } = frames[index++];
+			const frameProblems = renderProblemsByKey.get(key) ?? frameRenderProblems(project, frame);
+			renderProblemsByKey.set(key, frameProblems);
+			problemsByKey.set(key, frameProblems);
+		}
+		if (index < frames.length) {
+			requestIdleCallback(step);
+			return;
+		}
+		renderProblemsByKey = problemsByKey;
+		const keyEntries = frames.map(({ frame, key }): [Frame, string] => [frame, key]);
+		const keysByFrame = new Map(keyEntries);
+		const projectProblems = findProblems(project, (frame) => {
+			const cacheKey = keysByFrame.get(frame) ?? "";
+			return problemsByKey.get(cacheKey) ?? [];
+		});
+		resolve(projectProblems);
+	};
+	requestIdleCallback(step);
+}
 
 function viewMovedLately(): boolean {
 	const views = getDefaultStore().get(viewsAtom);
@@ -75,10 +83,9 @@ function viewMovedLately(): boolean {
 		lastViews = views;
 		viewMovedAt = performance.now();
 	}
-	return performance.now() - viewMovedAt < STILL_VIEW_MILLIS;
+	return performance.now() - viewMovedAt < VIEW_SETTLE_MILLIS;
 }
 
-function frameKey(pageText: string, frame: FrameInfo): string {
-	return `${frame.page}\n${frame.path}\n${frame.line}\n${pageText.slice(frame.node.start, frame.node.end)}`;
+function renderCacheKey(pageText: string, frame: Frame): string {
+	return `${frame.pageName}\n${frame.path}\n${frame.line}\n${frameMarkup(pageText, frame)}`;
 }
-

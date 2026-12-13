@@ -1,35 +1,44 @@
-import type { Rect } from "../boxes";
+import { type Rect, offsetRect } from "../boxes";
 
 export type Guide = { axis: "x" | "y"; at: number; from: number; to: number };
 export type Snap = { dx: number; dy: number; guides: Guide[] };
+export type SnapLines = { x: number[]; y: number[] };
 
 export const NO_SNAP: Snap = { dx: 0, dy: 0, guides: [] };
 
-/** Snaps the given x and y lines of a rectangle to the edges and centers of the targets that are nearer than `limit`. */
-export function snapRect(rect: Rect, targets: Rect[], lines: { x: number[]; y: number[] }, limit: number): Snap {
-	let nearestX = limit + 1;
-	let nearestY = limit + 1;
-	for (const target of targets) {
-		for (const line of lines.x) for (const edge of [target.x, target.x + target.w / 2, target.x + target.w]) if (Math.abs(edge - line) < Math.abs(nearestX)) nearestX = edge - line;
-		for (const line of lines.y) for (const edge of [target.y, target.y + target.h / 2, target.y + target.h]) if (Math.abs(edge - line) < Math.abs(nearestY)) nearestY = edge - line;
+export function xEdgesAndCenter(rect: Rect): number[] {
+	return [rect.x, rect.x + rect.w / 2, rect.x + rect.w];
+}
+
+export function yEdgesAndCenter(rect: Rect): number[] {
+	return [rect.y, rect.y + rect.h / 2, rect.y + rect.h];
+}
+
+/** Snaps the given x and y lines of a rectangle to the edges and centers of `snapRects` that are nearer than `limit`. */
+export function findSnap(rect: Rect, snapRects: Rect[], lines: SnapLines, limit: number): Snap {
+	let nearestOffsetX = limit + 1;
+	let nearestOffsetY = limit + 1;
+	for (const snapRect of snapRects) {
+		for (const line of lines.x) for (const edge of xEdgesAndCenter(snapRect)) if (Math.abs(edge - line) < Math.abs(nearestOffsetX)) nearestOffsetX = edge - line;
+		for (const line of lines.y) for (const edge of yEdgesAndCenter(snapRect)) if (Math.abs(edge - line) < Math.abs(nearestOffsetY)) nearestOffsetY = edge - line;
 	}
-	const dx = Math.abs(nearestX) <= limit ? nearestX : 0;
-	const dy = Math.abs(nearestY) <= limit ? nearestY : 0;
-	const snapped = { x: rect.x + dx, y: rect.y + dy, w: rect.w, h: rect.h };
-	const xs = lines.x.map((line) => line + dx);
-	const ys = lines.y.map((line) => line + dy);
-	const out: Guide[] = [];
-	for (const target of targets) {
-		for (const edge of [target.x, target.x + target.w / 2, target.x + target.w]) {
-			if (dx !== 0 || Math.abs(nearestX) <= limit) {
-				if (xs.some((line) => Math.abs(line - edge) < 0.5)) out.push({ axis: "x", at: edge, from: Math.min(snapped.y, target.y), to: Math.max(snapped.y + snapped.h, target.y + target.h) });
-			}
-		}
-		for (const edge of [target.y, target.y + target.h / 2, target.y + target.h]) {
-			if (dy !== 0 || Math.abs(nearestY) <= limit) {
-				if (ys.some((line) => Math.abs(line - edge) < 0.5)) out.push({ axis: "y", at: edge, from: Math.min(snapped.x, target.x), to: Math.max(snapped.x + snapped.w, target.x + target.w) });
-			}
-		}
-	}
-	return { dx, dy, guides: out };
+	const snapsX = Math.abs(nearestOffsetX) <= limit;
+	const snapsY = Math.abs(nearestOffsetY) <= limit;
+	const dx = snapsX ? nearestOffsetX : 0;
+	const dy = snapsY ? nearestOffsetY : 0;
+	const snapped = offsetRect(rect, { dx, dy });
+	const snappedLinesX = lines.x.map((line) => line + dx);
+	const snappedLinesY = lines.y.map((line) => line + dy);
+	const guides = snapRects.flatMap((snapRect) => {
+		const alignedX = snapsX ? xEdgesAndCenter(snapRect).filter((edge) => snappedLinesX.some((line) => Math.abs(line - edge) < 0.5)) : [];
+		const alignedY = snapsY ? yEdgesAndCenter(snapRect).filter((edge) => snappedLinesY.some((line) => Math.abs(line - edge) < 0.5)) : [];
+		const top = Math.min(snapped.y, snapRect.y);
+		const bottom = Math.max(snapped.y + snapped.h, snapRect.y + snapRect.h);
+		const left = Math.min(snapped.x, snapRect.x);
+		const right = Math.max(snapped.x + snapped.w, snapRect.x + snapRect.w);
+		const verticalGuides: Guide[] = alignedX.map((at) => ({ axis: "x", at, from: top, to: bottom }));
+		const horizontalGuides: Guide[] = alignedY.map((at) => ({ axis: "y", at, from: left, to: right }));
+		return [...verticalGuides, ...horizontalGuides];
+	});
+	return { dx, dy, guides };
 }

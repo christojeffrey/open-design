@@ -1,16 +1,282 @@
 /**
- * Text edits on a `.design.jsx` source. Each edit splices only the text it changes,
+ * Text edits on the text of a `.design.jsx` file. Each edit splices only the text it changes,
  * so the lines that an edit does not touch stay as they are.
  */
-import { type AttributeValue, type DesignTree, type ElementNode, type Path, childPath, elements, nodeAt, parentPath, parse, isWithin, childIndex, escapeElementText } from "./parse";
+import { type AttributeValue, type DesignTree, type ElementNode, type Path, attributeValue, childPath, childPaths, elements, nodeAt, parentPath, parse, isWithin, childIndex, escapeElementText } from "./parse";
+import { FRAME_GAP } from "./frames";
+import { firstFreeSuffix } from "./utils";
 
-const ATTR_ORDER = ["id", "name", "src", "active", "label"];
-const ATTR_ORDER_LAST = ["goto", "x", "y", "w", "h", "class"];
+const ATTRIBUTE_ORDER = ["id", "name", "src", "active", "label"];
+const ATTRIBUTE_ORDER_LAST = ["goto", "x", "y", "w", "h", "class"];
 
-function rank(name: string): number {
-	const first = ATTR_ORDER.indexOf(name);
+export function applyToEach<TItem>(text: string, items: TItem[], edit: (text: string, item: TItem) => string): string {
+	return items.reduce((edited, item) => edit(edited, item), text);
+}
+
+export function parseElement(text: string, path: Path): ElementNode {
+	const designTree = parse(text);
+	return requireElement(designTree, path);
+}
+
+export function setAttribute(text: string, path: Path, name: string, value: AttributeValue): string {
+	const node = parseElement(text, path);
+	const existing = node.attributes.find((attribute) => attribute.name === name);
+	const formattedValue = formatValue(value);
+	const attributeText = `${name}${formattedValue}`;
+	if (existing) return splice(text, existing.start, existing.end, attributeText);
+	const rank = attributeRank(name);
+	const after = node.attributes.find((attribute) => attributeRank(attribute.name) > rank);
+	if (after) return splice(text, after.start, after.start, `${attributeText} `);
+	const last = node.attributes[node.attributes.length - 1];
+	const offset = last ? last.end : node.start + 1 + node.tag.length;
+	return splice(text, offset, offset, ` ${attributeText}`);
+}
+
+export function removeAttribute(text: string, path: Path, name: string): string {
+	const node = parseElement(text, path);
+	const existing = node.attributes.find((attribute) => attribute.name === name);
+	if (!existing) return text;
+	let start = existing.start;
+	while (start > 0 && /[ \t]/.test(text[start - 1])) start--;
+	return splice(text, start, existing.end, "");
+}
+
+export function setAttributes(text: string, path: Path, values: Record<string, AttributeValue | null>): string {
+	const changes = Object.entries(values);
+	return applyToEach(text, changes, (edited, [name, value]) => (value === null ? removeAttribute(edited, path, name) : setAttribute(edited, path, name, value)));
+}
+
+export function setText(text: string, path: Path, plainText: string): string {
+	const escaped = escapeElementText(plainText);
+	const node = parseElement(text, path);
+	if (node.selfClosing) {
+		const start = offsetBeforeSelfClose(text, node);
+		return splice(text, start, node.end, `>${escaped}</${node.tag}>`);
+	}
+	const textNodes = node.children.filter((child) => child.type === "text");
+	if (node.children.length > 0 && textNodes.length === node.children.length) {
+		return splice(text, textNodes[0].start, textNodes[textNodes.length - 1].end, escaped);
+	}
+	if (node.children.length === 0) {
+		return splice(text, node.openTagClose + 1, node.closeStart, escaped);
+	}
+	throw new Error(`<${node.tag}> has element children; edit its text children instead`);
+}
+
+export function removeNode(text: string, path: Path): string {
+	const node = parseElement(text, path);
+	if (isAloneOnItsLines(text, node)) {
+		const start = lineStart(text, node.start);
+		const lastLineEnd = lineEnd(text, node.end);
+		const end = Math.min(lastLineEnd + 1, text.length);
+		return splice(text, start, end, "");
+	}
+	return splice(text, node.start, node.end, "");
+}
+
+/** `markup` is an unindented element. A null `parent` is the document root. */
+export function insertNode(
+	text: string,
+	parent: Path | null,
+	index: number,
+	markup: string,
+): { text: string; path: Path } {
+	const designTree = parse(text);
+	const unit = indentUnit(text);
+	const parentChildren = parent === null ? designTree.children : requireElement(designTree, parent).children;
+	const siblings = elements(parentChildren);
+	const cappedIndex = Math.min(index, siblings.length);
+	const insertIndex = Math.max(0, cappedIndex);
+	const path = childPath(parent, insertIndex);
+
+	if (insertIndex < siblings.length) {
+		const before = siblings[insertIndex];
+		const indent = indentAt(text, before.start);
+		const offset = lineStart(text, before.start);
+		const indented = reindent(markup, indent);
+		return { text: splice(text, offset, offset, `${indented}\n`), path };
+	}
+	if (parent === null) {
+		const textWithoutTrailingSpace = text.replace(/\s*$/, "");
+		const gap = textWithoutTrailingSpace ? "\n\n" : "";
+		return { text: `${textWithoutTrailingSpace}${gap}${markup}\n`, path };
+	}
+	const node = requireElement(designTree, parent);
+	const parentIndent = indentAt(text, node.start);
+	const indented = reindent(markup, parentIndent + unit);
+	if (node.selfClosing) {
+		const start = offsetBeforeSelfClose(text, node);
+		const childAndCloseTagMarkup = `>\n${indented}\n${parentIndent}</${node.tag}>`;
+		return { text: splice(text, start, node.end, childAndCloseTagMarkup), path };
+	}
+	const closeLineStart = lineStart(text, node.closeStart);
+	const closeOnOwnLine = text.slice(closeLineStart, node.closeStart).trim() === "";
+	if (closeOnOwnLine) {
+		return { text: splice(text, closeLineStart, closeLineStart, `${indented}\n`), path };
+	}
+	return { text: splice(text, node.closeStart, node.closeStart, `\n${indented}\n${parentIndent}`), path };
+}
+
+/** `index` counts the siblings before the move. */
+export function moveNode(text: string, from: Path, toParent: Path | null, index: number): { text: string; path: Path } {
+	const node = parseElement(text, from);
+	if (toParent !== null && isWithin(toParent, from)) {
+		throw new Error("cannot move an element into itself");
+	}
+	const fromParent = parentPath(from);
+	const fromIndex = childIndex(from);
+	const markup = unindentedMarkup(text, node);
+	const removed = removeNode(text, from);
+	const insertIndex = fromParent === toParent && fromIndex < index ? index - 1 : index;
+	const toParentAfterRemoval = toParent === null ? null : pathAfterRemove(toParent, from);
+	return insertNode(removed, toParentAfterRemoval, insertIndex, markup);
+}
+
+export function pathAfterInsert(path: Path, inserted: Path): Path {
+	const pathIndices = path.split(".").map(Number);
+	const insertedIndices = inserted.split(".").map(Number);
+	if (pathIndices.length < insertedIndices.length) return path;
+	for (let index = 0; index < insertedIndices.length - 1; index++) if (pathIndices[index] !== insertedIndices[index]) return path;
+	const depth = insertedIndices.length - 1;
+	if (pathIndices[depth] >= insertedIndices[depth]) pathIndices[depth]++;
+	return pathIndices.join(".");
+}
+
+export function duplicateNode(text: string, path: Path): { text: string; path: Path } {
+	const node = parseElement(text, path);
+	let markup = unindentedMarkup(text, node);
+	if (node.tag === "Frame" || node.tag === "Section") {
+		const idMatches = text.matchAll(/\bid="([^"]+)"/g);
+		const ids = [...idMatches].map((match) => match[1]);
+		const takenIds = new Set(ids);
+		markup = renameTakenIds(markup, takenIds);
+		const x = node.attributes.find((attribute) => attribute.name === "x");
+		const widthAttribute = node.attributes.find((attribute) => attribute.name === "w");
+		if (node.tag === "Frame" && typeof x?.value === "number" && typeof widthAttribute?.value === "number") {
+			markup = markup.replace(/\bx=\{-?[\d.]+\}/, `x={${x.value + widthAttribute.value + FRAME_GAP}}`);
+		}
+	}
+	const parent = parentPath(path);
+	const index = childIndex(path) + 1;
+	return insertNode(text, parent, index, markup);
+}
+
+/** Removes the old component's props. `keptAttributes` and the children stay. */
+export function swapComponent(text: string, path: Path, component: string, keptAttributes: string[]): string {
+	const node = parseElement(text, path);
+	const props = node.attributes.filter((attribute) => !keptAttributes.includes(attribute.name));
+	const withoutProps = applyToEach(text, props, (edited, attribute) => removeAttribute(edited, path, attribute.name));
+	return setTag(withoutProps, path, component);
+}
+
+export function setTag(text: string, path: Path, tag: string): string {
+	const node = parseElement(text, path);
+	const textWithRenamedCloseTag = node.selfClosing ? text : splice(text, node.closeStart + 2, node.closeStart + 2 + node.tag.length, tag);
+	return splice(textWithRenamedCloseTag, node.start + 1, node.start + 1 + node.tag.length, tag);
+}
+
+// ── Classes ─────────────────────────────────────────────────────
+
+export function nodeClasses(node: ElementNode): string[] {
+	const value = attributeValue(node, "class");
+	return typeof value === "string" ? value.split(/\s+/).filter(Boolean) : [];
+}
+
+export function setClasses(text: string, path: Path, classes: string[]): string {
+	if (classes.length === 0) return removeAttribute(text, path, "class");
+	const value = classes.join(" ");
+	return setAttribute(text, path, "class", value);
+}
+
+// ── Markup, replace, group, ungroup ─────────────────────────────
+
+export function unindentedNodeMarkup(text: string, path: Path): string {
+	const node = parseElement(text, path);
+	return unindentedMarkup(text, node);
+}
+
+/** `markup` is unindented. It takes the element's indent. */
+export function replaceNode(text: string, path: Path, markup: string): string {
+	const node = parseElement(text, path);
+	const indent = indentAt(text, node.start);
+	const indentedMarkup = reindent(markup, indent).slice(indent.length);
+	return splice(text, node.start, node.end, indentedMarkup);
+}
+
+/** Sorts paths so that later siblings and deeper nodes come first: safe order for removals. */
+export function sortForRemoval(paths: Path[]): Path[] {
+	const indices = (path: Path) => path.split(".").map(Number);
+	return [...paths].sort((first, second) => {
+		const firstIndices = indices(first);
+		const secondIndices = indices(second);
+		const depth = Math.max(firstIndices.length, secondIndices.length);
+		for (let index = 0; index < depth; index++) {
+			if (firstIndices[index] === undefined) return 1;
+			if (secondIndices[index] === undefined) return -1;
+			if (firstIndices[index] !== secondIndices[index]) return secondIndices[index] - firstIndices[index];
+		}
+		return 0;
+	});
+}
+
+/** `openTag` is the open tag, for example `<div class="flex">`. */
+export function wrapNodes(text: string, paths: Path[], openTag: string): { text: string; path: Path } {
+	const parent = parentPath(paths[0]);
+	if (paths.some((path) => parentPath(path) !== parent)) throw new Error("select siblings to group them");
+	const removalPaths = sortForRemoval(paths);
+	const pathsInDocumentOrder = [...removalPaths].reverse();
+	const markups = pathsInDocumentOrder.map((path) => unindentedNodeMarkup(text, path));
+	const firstIndex = childIndex(pathsInDocumentOrder[0]);
+	const removed = applyToEach(text, removalPaths, removeNode);
+	const tag = openTag.slice(1).split(/[\s>]/)[0];
+	const unit = indentUnit(text);
+	const body = markups.map((markup) => reindent(markup, unit)).join("\n");
+	return insertNode(removed, parent, firstIndex, `${openTag}\n${body}\n</${tag}>`);
+}
+
+export function unwrapNode(text: string, path: Path): { text: string; path: Path } {
+	const node = parseElement(text, path);
+	if (node.children.some((child) => child.type === "text")) throw new Error(`<${node.tag}> has its own text; move the text into a layer first`);
+	const children = elements(node.children);
+	const markups = children.map((child) => unindentedMarkup(text, child));
+	const parent = parentPath(path);
+	const index = childIndex(path);
+	const removed = removeNode(text, path);
+	// Each one goes in at the same index, so the last one goes first.
+	const reversedMarkups = [...markups].reverse();
+	const unwrapped = applyToEach(removed, reversedMarkups, (edited, markup) => insertNode(edited, parent, index, markup).text);
+	return { text: unwrapped, path: childPath(parent, index) };
+}
+
+/** Renames each Frame or Section id that `takenIds` or an earlier element of `markup` has. */
+export function renameTakenIds(markup: string, takenIds: ReadonlySet<string>): string {
+	const usedIds = new Set(takenIds);
+	return markup.replace(/(<(?:Frame|Section)\b[^>]*\bid=")([^"]+)(")/g, (all, before: string, id: string, after: string) => {
+		if (!usedIds.has(id)) {
+			usedIds.add(id);
+			return all;
+		}
+		const idStem = id.replace(/-\d+$/, "");
+		const suffix = firstFreeSuffix(2, (candidate) => usedIds.has(`${idStem}-${candidate}`));
+		usedIds.add(`${idStem}-${suffix}`);
+		return `${before}${idStem}-${suffix}${after}`;
+	});
+}
+
+export function insertMany(text: string, parent: Path | null, index: number, markup: string): { text: string; paths: Path[] } {
+	const markupTree = parse(markup);
+	const insertedCount = elements(markupTree.children).length;
+	const trimmedMarkup = markup.trim();
+	const inserted = insertNode(text, parent, index, trimmedMarkup);
+	const firstIndex = childIndex(inserted.path);
+	const paths = childPaths(parent, firstIndex, insertedCount);
+	return { text: inserted.text, paths };
+}
+
+function attributeRank(name: string): number {
+	const first = ATTRIBUTE_ORDER.indexOf(name);
 	if (first >= 0) return first;
-	const last = ATTR_ORDER_LAST.indexOf(name);
+	const last = ATTRIBUTE_ORDER_LAST.indexOf(name);
 	if (last >= 0) return 100 + last;
 	return 50;
 }
@@ -22,316 +288,77 @@ function formatValue(value: AttributeValue): string {
 	return `=${quote}${value}${quote}`;
 }
 
-function splice(source: string, start: number, end: number, text: string): string {
-	return source.slice(0, start) + text + source.slice(end);
+function splice(text: string, start: number, end: number, replacement: string): string {
+	return text.slice(0, start) + replacement + text.slice(end);
 }
 
-function mustFind(designTree: DesignTree, path: Path): ElementNode {
+function requireElement(designTree: DesignTree, path: Path): ElementNode {
 	const node = nodeAt(designTree, path);
 	if (!node) throw new Error(`no element at path ${path}`);
 	return node;
 }
 
-function indentUnit(source: string): string {
-	const match = /\n( +|\t)\S/.exec(source);
+function indentUnit(text: string): string {
+	const match = /\n( +|\t)\S/.exec(text);
 	if (!match) return "\t";
 	return match[1].startsWith("\t") ? "\t" : match[1];
 }
 
-function lineStart(source: string, offset: number): number {
-	return source.lastIndexOf("\n", offset - 1) + 1;
+function lineStart(text: string, offset: number): number {
+	return text.lastIndexOf("\n", offset - 1) + 1;
 }
 
-function lineEnd(source: string, offset: number): number {
-	const index = source.indexOf("\n", offset);
-	return index < 0 ? source.length : index;
+function lineEnd(text: string, offset: number): number {
+	const index = text.indexOf("\n", offset);
+	return index < 0 ? text.length : index;
 }
 
-function indentAt(source: string, offset: number): string {
-	const line = source.slice(lineStart(source, offset), lineEnd(source, offset));
-	return line.slice(0, line.length - line.trimStart().length);
+function indentAt(text: string, offset: number): string {
+	const start = lineStart(text, offset);
+	const end = lineEnd(text, offset);
+	const line = text.slice(start, end);
+	const content = line.trimStart();
+	return line.slice(0, line.length - content.length);
 }
 
-/** The offset after the last attribute of a self-closing tag, before ` />`. */
-function selfClosingTagEnd(source: string, node: ElementNode): number {
+function offsetBeforeSelfClose(text: string, node: ElementNode): number {
 	let end = node.openTagClose;
-	while (end > 0 && /\s/.test(source[end - 1])) end--;
+	while (end > 0 && /\s/.test(text[end - 1])) end--;
 	return end;
 }
 
-/** True when the node is the only thing on its first and last line. */
-function ownsLines(source: string, node: ElementNode): boolean {
-	const before = source.slice(lineStart(source, node.start), node.start);
-	const after = source.slice(node.end, lineEnd(source, node.end));
+function isAloneOnItsLines(text: string, node: ElementNode): boolean {
+	const firstLineStart = lineStart(text, node.start);
+	const lastLineEnd = lineEnd(text, node.end);
+	const before = text.slice(firstLineStart, node.start);
+	const after = text.slice(node.end, lastLineEnd);
 	return before.trim() === "" && after.trim() === "";
 }
 
-export function setAttribute(source: string, path: Path, name: string, value: AttributeValue): string {
-	const node = mustFind(parse(source), path);
-	const existing = node.attributes.find((attribute) => attribute.name === name);
-	const text = `${name}${formatValue(value)}`;
-	if (existing) return splice(source, existing.start, existing.end, text);
-	const after = node.attributes.find((attribute) => rank(attribute.name) > rank(name));
-	if (after) return splice(source, after.start, after.start, `${text} `);
-	const last = node.attributes[node.attributes.length - 1];
-	const at = last ? last.end : node.start + 1 + node.tag.length;
-	return splice(source, at, at, ` ${text}`);
-}
-
-export function removeAttribute(source: string, path: Path, name: string): string {
-	const node = mustFind(parse(source), path);
-	const existing = node.attributes.find((attribute) => attribute.name === name);
-	if (!existing) return source;
-	let start = existing.start;
-	while (start > 0 && /[ \t]/.test(source[start - 1])) start--;
-	return splice(source, start, existing.end, "");
-}
-
-export function setAttributes(source: string, path: Path, values: Record<string, AttributeValue | null>): string {
-	let next = source;
-	for (const [name, value] of Object.entries(values)) {
-		next = value === null ? removeAttribute(next, path, name) : setAttribute(next, path, name, value);
-	}
-	return next;
-}
-
-export function setText(source: string, path: Path, plainText: string): string {
-	const text = escapeElementText(plainText);
-	const node = mustFind(parse(source), path);
-	if (node.selfClosing) return splice(source, selfClosingTagEnd(source, node), node.end, `>${text}</${node.tag}>`);
-	const texts = node.children.filter((child) => child.type === "text");
-	if (node.children.length > 0 && texts.length === node.children.length) {
-		return splice(source, texts[0].start, texts[texts.length - 1].end, text);
-	}
-	if (node.children.length === 0) {
-		return splice(source, node.openTagClose + 1, node.closeStart, text);
-	}
-	throw new Error(`<${node.tag}> has element children; edit its text children instead`);
-}
-
-export function removeNode(source: string, path: Path): string {
-	const node = mustFind(parse(source), path);
-	if (ownsLines(source, node)) {
-		const start = lineStart(source, node.start);
-		const end = Math.min(lineEnd(source, node.end) + 1, source.length);
-		return splice(source, start, end, "");
-	}
-	return splice(source, node.start, node.end, "");
-}
-
-/** Text of the node, with its first line indent removed from every line. */
-function nodeText(source: string, node: ElementNode): string {
-	const indent = indentAt(source, node.start);
-	const text = source.slice(node.start, node.end);
-	return text
+function unindentedMarkup(text: string, node: ElementNode): string {
+	const indent = indentAt(text, node.start);
+	const markup = text.slice(node.start, node.end);
+	return markup
 		.split("\n")
 		.map((line, index) => (index > 0 && line.startsWith(indent) ? line.slice(indent.length) : line))
 		.join("\n");
 }
 
-function reindent(text: string, indent: string): string {
-	return text
+function reindent(markup: string, indent: string): string {
+	return markup
 		.split("\n")
 		.map((line) => (line.trim() === "" ? line : indent + line))
 		.join("\n");
 }
 
-/**
- * Inserts `text` (an element, unindented) as child `index` of `parent`.
- * `parent` null means the document root. Returns the new source and the inserted path.
- */
-export function insertNode(
-	source: string,
-	parent: Path | null,
-	index: number,
-	text: string,
-): { source: string; path: Path } {
-	const designTree = parse(source);
-	const unit = indentUnit(source);
-	const siblings = parent === null ? elements(designTree.children) : elements(mustFind(designTree, parent).children);
-	const clamped = Math.max(0, Math.min(index, siblings.length));
-	const path = childPath(parent, clamped);
-
-	if (clamped < siblings.length) {
-		const before = siblings[clamped];
-		const indent = indentAt(source, before.start);
-		const at = lineStart(source, before.start);
-		return { source: splice(source, at, at, `${reindent(text, indent)}\n`), path };
-	}
-	if (parent === null) {
-		const trimmed = source.replace(/\s*$/, "");
-		const gap = trimmed ? "\n\n" : "";
-		return { source: `${trimmed}${gap}${text}\n`, path };
-	}
-	const node = mustFind(designTree, parent);
-	const indent = indentAt(source, node.start) + unit;
-	if (node.selfClosing) {
-		const outer = indentAt(source, node.start);
-		const body = `>\n${reindent(text, indent)}\n${outer}</${node.tag}>`;
-		return { source: splice(source, selfClosingTagEnd(source, node), node.end, body), path };
-	}
-	const closeLineStart = lineStart(source, node.closeStart);
-	const closeOnOwnLine = source.slice(closeLineStart, node.closeStart).trim() === "";
-	if (closeOnOwnLine) {
-		return { source: splice(source, closeLineStart, closeLineStart, `${reindent(text, indent)}\n`), path };
-	}
-	const outer = indentAt(source, node.start);
-	return {
-		source: splice(source, node.closeStart, node.closeStart, `\n${reindent(text, indent)}\n${outer}`),
-		path,
-	};
-}
-
-/** Moves the node at `from` to child `index` of `toParent` (index counted before the move). */
-export function moveNode(source: string, from: Path, toParent: Path | null, index: number): { source: string; path: Path } {
-	const designTree = parse(source);
-	const node = mustFind(designTree, from);
-	const fromParent = parentPath(from);
-	const fromIndex = childIndex(from);
-	if (toParent !== null && isWithin(toParent, from)) {
-		throw new Error("cannot move an element into itself");
-	}
-	const text = nodeText(source, node);
-	const removed = removeNode(source, from);
-	const targetIndex = fromParent === toParent && fromIndex < index ? index - 1 : index;
-	const target = toParent === null ? null : pathAfterRemove(toParent, from);
-	return insertNode(removed, target, targetIndex, text);
-}
-
-/** The path of `path` after the element at `removed` is taken out of the document. */
 function pathAfterRemove(path: Path, removed: Path): Path {
-	const from = removed.split(".");
+	const removedParts = removed.split(".");
 	const parts = path.split(".");
-	const depth = from.length - 1;
-	const sameParent = from.slice(0, depth).every((part, index) => parts[index] === part);
-	if (parts.length > depth && sameParent && Number(parts[depth]) > Number(from[depth])) {
-		parts[depth] = String(Number(parts[depth]) - 1);
+	const depth = removedParts.length - 1;
+	const sameParent = removedParts.slice(0, depth).every((part, index) => parts[index] === part);
+	if (parts.length > depth && sameParent && Number(parts[depth]) > Number(removedParts[depth])) {
+		const index = Number(parts[depth]);
+		parts[depth] = String(index - 1);
 	}
 	return parts.join(".");
-}
-
-export function duplicateNode(source: string, path: Path): { source: string; path: Path } {
-	const designTree = parse(source);
-	const node = mustFind(designTree, path);
-	let text = nodeText(source, node);
-	if (node.tag === "Frame" || node.tag === "Section") {
-		const taken = new Set([...source.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
-		text = uniqueIds(text, taken);
-		const x = node.attributes.find((attribute) => attribute.name === "x");
-		const widthAttribute = node.attributes.find((attribute) => attribute.name === "w");
-		if (node.tag === "Frame" && typeof x?.value === "number" && typeof widthAttribute?.value === "number") {
-			text = text.replace(/\bx=\{-?[\d.]+\}/, `x={${x.value + widthAttribute.value + 80}}`);
-		}
-	}
-	const parent = parentPath(path);
-	const index = childIndex(path) + 1;
-	return insertNode(source, parent, index, text);
-}
-
-/** Changes the component of an instance. The props of the old component go; the children and `keptAttributes` stay. */
-export function swapComponent(source: string, path: Path, component: string, keptAttributes: string[]): string {
-	const node = mustFind(parse(source), path);
-	const props = node.attributes.filter((attribute) => !keptAttributes.includes(attribute.name));
-	const withoutProps = props.reduce((text, attribute) => removeAttribute(text, path, attribute.name), source);
-	return setTag(withoutProps, path, component);
-}
-
-export function setTag(source: string, path: Path, tag: string): string {
-	const node = mustFind(parse(source), path);
-	const closed = node.selfClosing ? source : splice(source, node.closeStart + 2, node.closeStart + 2 + node.tag.length, tag);
-	return splice(closed, node.start + 1, node.start + 1 + node.tag.length, tag);
-}
-
-// ── Classes ─────────────────────────────────────────────────────
-
-export function nodeClasses(node: ElementNode): string[] {
-	const value = node.attributes.find((attribute) => attribute.name === "class")?.value;
-	return typeof value === "string" ? value.split(/\s+/).filter(Boolean) : [];
-}
-
-export function setClasses(source: string, path: Path, classes: string[]): string {
-	return classes.length === 0 ? removeAttribute(source, path, "class") : setAttribute(source, path, "class", classes.join(" "));
-}
-
-// ── Source, replace, group, ungroup ─────────────────────────────
-
-/** The source of an element with its first-line indent removed from every line. */
-export function nodeSource(source: string, path: Path): string {
-	return nodeText(source, mustFind(parse(source), path));
-}
-
-/** Replaces an element with `text` (unindented), keeping the element's indent. */
-export function replaceNode(source: string, path: Path, text: string): string {
-	const node = mustFind(parse(source), path);
-	const indent = indentAt(source, node.start);
-	const body = reindent(text, indent).slice(indent.length);
-	return splice(source, node.start, node.end, body);
-}
-
-/** Sorts paths so that later siblings and deeper nodes come first: safe order for removals. */
-export function removalOrder(paths: Path[]): Path[] {
-	const indices = (path: Path) => path.split(".").map(Number);
-	return [...paths].sort((first, second) => {
-		const aIndices = indices(first);
-		const bIndices = indices(second);
-		for (let index = 0; index < Math.max(aIndices.length, bIndices.length); index++) {
-			if (aIndices[index] === undefined) return 1;
-			if (bIndices[index] === undefined) return -1;
-			if (aIndices[index] !== bIndices[index]) return bIndices[index] - aIndices[index];
-		}
-		return 0;
-	});
-}
-
-/** Wraps sibling elements in a new element. `open` is the open tag, for example `<div class="flex">`. */
-export function wrapNodes(source: string, paths: Path[], open: string): { source: string; path: Path } {
-	if (paths.length === 0) throw new Error("nothing to wrap");
-	const parent = parentPath(paths[0]);
-	if (paths.some((path) => parentPath(path) !== parent)) throw new Error("select siblings to group them");
-	const sorted = removalOrder(paths).reverse();
-	const texts = sorted.map((sortedPath) => nodeSource(source, sortedPath));
-	const first = childIndex(sorted[0]);
-	let next = source;
-	for (const removedPath of removalOrder(paths)) next = removeNode(next, removedPath);
-	const tag = /^<([\w.-]+)/.exec(open)?.[1] ?? "div";
-	const body = texts.map((text) => reindent(text, indentUnit(source))).join("\n");
-	return insertNode(next, parent, first, `${open}\n${body}\n</${tag}>`);
-}
-
-/** Replaces an element with its children. */
-export function unwrapNode(source: string, path: Path): { source: string; path: Path } {
-	const designTree = parse(source);
-	const node = mustFind(designTree, path);
-	if (node.children.some((child) => child.type === "text")) throw new Error(`<${node.tag}> has its own text; move the text into a layer first`);
-	const children = elements(node.children);
-	if (children.length === 0) return { source: removeNode(source, path), path: parentPath(path) ?? "0" };
-	const texts = children.map((child) => nodeText(source, child));
-	const parent = parentPath(path);
-	const index = childIndex(path);
-	let next = removeNode(source, path);
-	for (let textIndex = texts.length - 1; textIndex >= 0; textIndex--) next = insertNode(next, parent, index, texts[textIndex]).source;
-	return { source: next, path: childPath(parent, index) };
-}
-
-/** Renames `id="x"` of pasted frames that already exist in the page. */
-export function uniqueIds(text: string, taken: Set<string>): string {
-	return text.replace(/(<(?:Frame|Section)\b[^>]*\bid=")([^"]+)(")/g, (all, before: string, id: string, after: string) => {
-		if (!taken.has(id)) {
-			taken.add(id);
-			return all;
-		}
-		const base = id.replace(/-\d+$/, "");
-		let suffix = 2;
-		while (taken.has(`${base}-${suffix}`)) suffix++;
-		taken.add(`${base}-${suffix}`);
-		return `${before}${base}-${suffix}${after}`;
-	});
-}
-
-/** Inserts one or more elements given as text. Returns the paths of the inserted elements. */
-export function insertMany(source: string, parent: Path | null, index: number, text: string): { source: string; paths: Path[] } {
-	const count = elements(parse(text).children).length;
-	const { source: next, path } = insertNode(source, parent, index, text.trim());
-	const first = childIndex(path);
-	return { source: next, paths: Array.from({ length: count }, (_, index) => childPath(parent, first + index)) };
 }
