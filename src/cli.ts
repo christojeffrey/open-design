@@ -1,24 +1,33 @@
 #!/usr/bin/env bun
 /**
- * open-design dev <folder>                 open the editor on a design folder
+ * open-design dev <folder>                 open the editor on a design folder; --host, --port
  * open-design check <folder>               list problems; exit 1 on an error
- * open-design render <folder> [filter]     write PNGs of the frames to <folder>/out/
+ * open-design render <folder> [filter]     write PNGs of the frames to <folder>/out/; --browser
  * open-design comments <folder>            list the open comments of each page
  * open-design --version                    print the version
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { version } from "../package.json";
 import { COMMENTS_SUFFIX, formatComments, readComments } from "./core/comments";
 import { COMPONENTS_PAGE, checkProject, formatProblem } from "./core/project";
 import { expandHome, readProject, startServer } from "./server/server";
 
-const [command, folder = ".", filter = ""] = process.argv.slice(2);
+const { values: flags, positionals } = parseArgs({
+	allowPositionals: true,
+	options: {
+		host: { type: "string" },
+		port: { type: "string", default: "4400" },
+		browser: { type: "string" },
+		version: { type: "boolean", short: "v" },
+	},
+});
+const [command, folder = ".", filter = ""] = positionals;
 const root = resolve(expandHome(folder));
 
 async function dev() {
-	const port = Number(process.env.PORT ?? 4400);
-	const server = await startServer({ root, port });
+	const server = await startServer({ root, host: flags.host, port: Number(flags.port) });
 	console.log(`open-design: ${server.url}  (${root})`);
 }
 
@@ -39,12 +48,12 @@ const SYSTEM_BROWSERS = [
 	"/usr/bin/chromium-browser",
 ];
 
-/** Playwright's Chromium, else `OPEN_DESIGN_BROWSER`, else an installed Chrome or Chromium. */
+/** `--browser`, else Playwright's Chromium, else an installed Chrome or Chromium. */
 async function launchBrowser() {
 	const { chromium } = await import("playwright");
-	const executablePath = process.env.OPEN_DESIGN_BROWSER ?? (existsSync(chromium.executablePath()) ? undefined : SYSTEM_BROWSERS.find((path) => existsSync(path)));
+	const executablePath = flags.browser ?? (existsSync(chromium.executablePath()) ? undefined : SYSTEM_BROWSERS.find((path) => existsSync(path)));
 	if (!executablePath && !existsSync(chromium.executablePath())) {
-		console.error("open-design render needs Chrome or Chromium. Install Google Chrome, or set OPEN_DESIGN_BROWSER to a Chromium executable.");
+		console.error("open-design render needs Chrome or Chromium. Install Google Chrome, or pass --browser with the path of a Chromium executable.");
 		process.exit(1);
 	}
 	return chromium.launch({ executablePath });
@@ -96,14 +105,14 @@ async function comments() {
 	if (open) console.log(`To reply, add <Reply to="c1" by="claude" at="…">text</Reply> after the thread. To resolve, set status="resolved" on the <Comment>.`);
 }
 
-if (command === "--version" || command === "-v" || command === "version") {
+if (flags.version || command === "version") {
 	console.log(version);
 	process.exit(0);
 }
 const commands: Record<string, () => Promise<void>> = { dev, check, render, comments };
 const run = commands[command ?? ""];
 if (!run) {
-	console.log("usage: open-design dev|check|render|comments <folder> [filter]");
+	console.log("usage: open-design dev|check|render|comments <folder> [filter] [--host <address>] [--port <number>] [--browser <path>]");
 	process.exit(2);
 }
 await run();

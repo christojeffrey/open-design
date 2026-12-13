@@ -49,7 +49,7 @@ writeFileSync(join(out, "results.json"), JSON.stringify(results, null, "\t"));
 
 async function measureFolder(folder: string, pageName: string, serverPort: number): Promise<Result> {
 	const startedAt = performance.now();
-	const server = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), "dev", folder], { env: { ...process.env, PORT: String(serverPort) }, stdout: "pipe", stderr: "inherit" });
+	const server = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), "dev", folder, "--port", String(serverPort)], { stdout: "pipe", stderr: "inherit" });
 	await waitForLine(server.stdout, "open-design:");
 	const serverStartMillis = performance.now() - startedAt;
 

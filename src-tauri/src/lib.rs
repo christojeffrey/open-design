@@ -103,8 +103,7 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
         .shell()
         .sidecar("open-design-cli")
         .map_err(|error| error.to_string())?
-        .args(["dev", folder_text.as_str()])
-        .env("PORT", port.to_string())
+        .args(["dev", folder_text.as_str(), "--port", port.to_string().as_str()])
         .spawn()
         .map_err(|error| format!("could not start open-design: {error}"))?;
     let pid = child.pid();

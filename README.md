@@ -5,7 +5,7 @@ A local design editor. The canvas and a text file are the same design: a canvas 
 ## Install
 
 - **App** (macOS): download `open-design-macos-arm64.dmg` (Apple Silicon) or `open-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/open-design.app`. The app offers to install a newer release when it starts, and from **open-design → Check for Updates…**.
-- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. For `open-design render`, set `OPEN_DESIGN_BROWSER` to the path of `chrome.exe`. The app offers to install a newer release when it starts, and from **Help → Check for Updates…**.
+- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. For `open-design render`, pass `--browser` with the path of `chrome.exe`. The app offers to install a newer release when it starts, and from **Help → Check for Updates…**.
 - **CLI** (macOS), with Homebrew:
 
   ```bash
@@ -13,7 +13,7 @@ A local design editor. The canvas and a text file are the same design: a canvas 
   brew install christojeffrey/open-design/open-design-cli
   ```
 
-  It installs the commands `open-design` and its short alias `opd`. Use the full formula name: a plain `brew install open-design` installs an unrelated cask with that name. `open-design render` uses Google Chrome, or the Chromium executable in `OPEN_DESIGN_BROWSER`.
+  It installs the commands `open-design` and its short alias `opd`. Use the full formula name: a plain `brew install open-design` installs an unrelated cask with that name. `open-design render` uses Google Chrome, or the Chromium executable that `--browser` names.
 
 ## Agent skill
 
@@ -39,6 +39,8 @@ open-design render ~/design/screens [filter]    # PNGs to <folder>/out/
 open-design comments ~/design/screens           # open comments
 opd check ~/design/screens                      # opd is the same command
 ```
+
+`dev` takes `--port <number>`, and `--host <address>` to open the editor to other devices. `--host 0.0.0.0` lets everyone on your network read and change the design files.
 
 From a checkout, `bun install` and then `bun src/cli.ts <command> <folder>` (or `bun run dev <folder>`).
 

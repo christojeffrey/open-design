@@ -40,7 +40,7 @@ const formula = `class OpenDesignCli < Formula
 
   def caveats
     <<~EOS
-      open-design render takes PNGs with Google Chrome. Install it, or set OPEN_DESIGN_BROWSER to a Chromium executable.
+      open-design render takes PNGs with Google Chrome. Install it, or pass --browser with the path of a Chromium executable.
     EOS
   end
 

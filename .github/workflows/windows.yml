@@ -57,14 +57,12 @@ jobs:
           bun test
 
       - name: Build the CLI
-        env:
-          OPEN_DESIGN_BROWSER: C:\Program Files\Google\Chrome\Application\chrome.exe
         run: |
           bun scripts/build-cli.ts dist/open-design.exe
           dist/open-design.exe --version
           mkdir -p "$RUNNER_TEMP/smoke"
           printf '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div class="p-4">Hello</div>\n</Frame>\n' > "$RUNNER_TEMP/smoke/home.design.jsx"
-          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/open-design.exe" check smoke && "$GITHUB_WORKSPACE/dist/open-design.exe" render smoke)
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/open-design.exe" check smoke && "$GITHUB_WORKSPACE/dist/open-design.exe" render smoke --browser 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           test -s "$RUNNER_TEMP/smoke/out/home/home.png"
           (cd dist && 7z a open-design-cli-windows-x64.zip open-design.exe)
 
