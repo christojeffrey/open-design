@@ -3,6 +3,8 @@
 //! The window starts on the start page (ui/index.html), which lists recent folders. Opening a folder starts the
 //! bundled `open-design` executable on a free port and points the window at it. Only one folder is open at a time.
 
+mod update;
+
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,7 @@ use tauri::{AppHandle, Manager, RunEvent, Url};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+use update::{check_for_update, UpdateCheck, UpdateMenuItem};
 
 const MAX_RECENT: usize = 8;
 const READY_LINE: &str = "open-design:";
@@ -171,6 +174,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Editor { server: Mutex::new(None), start_url: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![recent_folders, open_folder])
         .setup(|app| {
@@ -182,12 +186,25 @@ pub fn run() {
             let folder_menu = SubmenuBuilder::new(app, "Folder").item(&open).item(&close).build()?;
             let menu = Menu::default(app.handle())?;
             menu.insert(&folder_menu, 1)?;
+            // latest.json lists only the macOS builds, so only the macOS app can update itself.
+            if cfg!(target_os = "macos") {
+                let update = MenuItemBuilder::with_id("check-for-update", "Check for Updates…").build(app)?;
+                if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+                    app_menu.insert(&update, 1)?;
+                }
+                app.manage(UpdateMenuItem(update));
+                // A development run has no app bundle for an update to replace.
+                if !tauri::is_dev() {
+                    check_for_update(app.handle(), UpdateCheck::Launch);
+                }
+            }
             app.set_menu(menu)?;
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open-folder" => open_from_menu(app),
             "close-folder" => show_start_page(app),
+            "check-for-update" => check_for_update(app, UpdateCheck::Menu),
             _ => {}
         })
         .build(tauri::generate_context!())

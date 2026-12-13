@@ -60,11 +60,7 @@ export function FrameView({ html, cssVersion, width, height, onClick, onReady, i
 			src="/api/frame-shell"
 			className={interactive ? "frame-iframe interactive" : "frame-iframe"}
 			style={{ width, height }}
-			onLoad={() => {
-				const loaded = ref.current?.contentDocument ?? null;
-				setDoc(loaded);
-				loaded?.fonts.ready.then(() => bumpLayout());
-			}}
+			onLoad={() => setDoc(ref.current?.contentDocument ?? null)}
 		/>
 	);
 }
