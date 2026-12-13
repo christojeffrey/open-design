@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Path } from "../../core/parse";
 import type { Rect } from "../boxes";
-import { FrameContent } from "./FrameContent";
+import { FrameContent } from "./frame-content";
 import type { Item } from "../layout";
 import type { View } from "../store";
 

@@ -7,12 +7,12 @@ import { PAGE_SUFFIX } from "../../core/project";
 import { LAYER_ATTRIBUTES } from "../../core/render";
 import { frameModes } from "../../core/tokens";
 import { COMPONENT_NAME, FRAME_PRESETS, addFrame, goToMainComponent } from "../actions";
-import { goToLine } from "../Layers";
+import { goToLine } from "../layers";
 import { type LayoutGrid, parseGrid } from "../layout";
 import { usePalette } from "../palette";
 import { currentPage, edit, select, setPrefs, toast, useStore } from "../store";
 import { Icon, IconButton, type IconName, NumberInput, PanelSection, Select, TextInput } from "../ui";
-import { ClassList, DesignSections, hasText } from "./DesignSections";
+import { ClassList, DesignSections, hasText } from "./design-sections";
 import { ColorField, Labeled, Row, setOrRemove } from "./fields";
 
 export function Header({ icon, iconClassName, title, kind, node, children }: { icon: IconName; iconClassName: string; title: string; kind: string; node: ElementNode; children?: React.ReactNode }) {

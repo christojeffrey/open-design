@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Page, chromium } from "playwright";
 import { nodeAt, parse } from "../src/core/parse";
-import { MIN_CONTENT_SIZE } from "../src/editor/canvas/FrameLayer";
+import { MIN_CONTENT_SIZE } from "../src/editor/canvas/frame-layer";
 
 const [source = "", outArgument = ""] = process.argv.slice(2);
 const out = resolve(outArgument);

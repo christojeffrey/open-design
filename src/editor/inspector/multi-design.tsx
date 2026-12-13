@@ -2,7 +2,7 @@ import type { ElementNode } from "../../core/parse";
 import { type AlignEdge, alignSelection, distributeSelection, groupSelection, isPositioned, pageNode, topSelection, wrapSelectionInFlex } from "../actions";
 import { currentPage, useStore } from "../store";
 import { Icon, IconButton, type IconName, PanelSection, plural } from "../ui";
-import { DesignSections } from "./DesignSections";
+import { DesignSections } from "./design-sections";
 import { Row } from "./fields";
 
 export function MultiDesign() {

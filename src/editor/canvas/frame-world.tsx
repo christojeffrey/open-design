@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { useStylesheetSwap } from "../FrameView";
+import { useStylesheetSwap } from "../frame-view";
 import { type View, bumpLayout } from "../store";
 
 const WORLD_STYLE = ".frame-world{position:absolute;left:0;top:0;transform-origin:0 0}.frame-host{position:absolute;overflow:hidden;container-type:size;contain:layout paint style;color:var(--foreground,currentColor)}";

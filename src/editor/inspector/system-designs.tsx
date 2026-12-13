@@ -5,7 +5,7 @@ import { usePalette } from "../palette";
 import { select, toast, useStore } from "../store";
 import { TOKEN_NAME_RULE, addMode, addVariable, removeMode, setVariable } from "../system";
 import { Icon, PanelSection, Select, Swatch, TextInput } from "../ui";
-import { Attributes, OtherClasses, TypographySection } from "./DesignSections";
+import { Attributes, OtherClasses, TypographySection } from "./design-sections";
 import { Labeled, Row, setOrRemove } from "./fields";
 
 function ValueInput({ type, value, onCommit, label }: { type: VariableType; value: string; onCommit: (value: string) => void; label: string }) {

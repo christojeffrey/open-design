@@ -5,18 +5,18 @@ import { type ElementNode, type Path, stringAttribute, elements, isComponentTag,
 import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
-import { FrameLayer } from "./canvas/FrameLayer";
-import { FrameWorld } from "./canvas/FrameWorld";
+import { FrameLayer } from "./canvas/frame-layer";
+import { FrameWorld } from "./canvas/frame-world";
 import { useHeldKeys, useWheelNavigation } from "./canvas/input";
 import { type Measure, measureLines } from "./canvas/measure";
-import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/Overlays";
+import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/overlays";
 import { deeperPath, pickPath } from "./canvas/picking";
 import { NO_SNAP, type Guide, type Snap, snapRect } from "./canvas/snap";
-import { COMMENT_CURSOR, CommentLayer, startCommentAt } from "./Comments";
+import { COMMENT_CURSOR, CommentLayer, startCommentAt } from "./comments";
 import { type Item, bounds, layoutPage } from "./layout";
-import { canvasMenu } from "./Menus";
-import { TextEditor, isStyledElement } from "./canvas/TextEditor";
-import { Rulers } from "./Rulers";
+import { canvasMenu } from "./menus";
+import { TextEditor, isStyledElement } from "./canvas/text-editor";
+import { Rulers } from "./rulers";
 import { currentPage, edit, getState, makePrimary, primarySelection, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
 import { eventElement } from "./ui";
 

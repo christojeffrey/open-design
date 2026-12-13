@@ -7,8 +7,8 @@ import { COMPONENTS_PAGE, PAGE_SUFFIX, instanceCounts, isLibraryPage } from "../
 import { LAYER_ATTRIBUTES } from "../core/render";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, canHaveChildren, insertComponent, insertMarkup, insertTarget, newComponent, toggleAttribute } from "./actions";
-import { CommentsPanel, useOpenCommentCount } from "./Comments";
-import { canvasMenu } from "./Menus";
+import { CommentsPanel, useOpenCommentCount } from "./comments";
+import { canvasMenu } from "./menus";
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { usePalette } from "./palette";
 import { openSystem } from "./system";
