@@ -41,11 +41,14 @@ export function FrameContent({ root, html, x, y, width, height, showsContent, on
 			if (content && measure.current) measure.current(Math.ceil(content.scrollWidth), Math.ceil(content.scrollHeight));
 			bumpLayout();
 		};
-		reportSize();
-		// The layout that reportSize forces starts the font downloads, and text in a fallback font has another size.
-		host.ownerDocument.fonts.ready.then(reportSize);
-		host.ownerDocument.addEventListener("restyle", reportSize);
-		return () => host.ownerDocument.removeEventListener("restyle", reportSize);
+		const measureContent = () => {
+			reportSize();
+			// The layout that reportSize forces starts the font downloads, and text in a fallback font has another size.
+			host.ownerDocument.fonts.ready.then(reportSize);
+		};
+		measureContent();
+		host.ownerDocument.addEventListener("restyle", measureContent);
+		return () => host.ownerDocument.removeEventListener("restyle", measureContent);
 	}, [html]);
 
 	return <div ref={ref} data-root={root} style={{ left: x, top: y, width, height, contentVisibility: showsContent ? "visible" : "hidden" }} />;
