@@ -84,9 +84,9 @@ function MenuList({ items, x, y, onDone }: { items: MenuItem[]; x: number; y: nu
 	const [open, setOpen] = useState<number | null>(null);
 	const [pos, setPos] = useState({ x, y });
 	useEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const rect = el.getBoundingClientRect();
+		const element = ref.current;
+		if (!element) return;
+		const rect = element.getBoundingClientRect();
 		setPos({ x: Math.min(x, window.innerWidth - rect.width - 6), y: Math.max(6, Math.min(y, window.innerHeight - rect.height - 6)) });
 	}, [x, y]);
 	return (
@@ -291,7 +291,7 @@ export function CommandPalette() {
 							className={`palette-item${index === active ? " active" : ""}`}
 							onPointerEnter={() => setActive(index)}
 							onClick={() => run(paletteEntry)}
-							ref={index === active ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+							ref={index === active ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
 						>
 							<span>{paletteEntry.label}</span>
 							<span className="palette-hint">{paletteEntry.hint}</span>
@@ -323,7 +323,7 @@ export function Shortcuts() {
 	];
 	return (
 		<div className="modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()} onKeyDown={(event) => event.key === "Escape" && close()}>
-			<div className="shortcuts" tabIndex={-1} ref={(el) => el?.focus()}>
+			<div className="shortcuts" tabIndex={-1} ref={(element) => element?.focus()}>
 				<div className="shortcuts-head">
 					<span className="modal-title">Keyboard shortcuts</span>
 					<button type="button" className="icon-btn" onClick={close} aria-label="Close">

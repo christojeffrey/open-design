@@ -298,8 +298,8 @@ export function selectChildren(): void {
 	const selection = store.get(primarySelectionAtom);
 	const node = pageNode(selection);
 	if (!node || !selection) return;
-	const kids = elements(node.children).map((_, index) => childPath(selection, index));
-	if (kids.length) store.set(selectedAtom, kids);
+	const childPaths = elements(node.children).map((_, index) => childPath(selection, index));
+	if (childPaths.length) store.set(selectedAtom, childPaths);
 }
 
 export function selectParent(): void {
@@ -387,17 +387,17 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 		: sections.find((sectionBox) => selection && isWithin(selection, sectionBox.path));
 	const section = inside && pageNode(inside.path, page);
 	if (inside && section) {
-		const sx = numberAttribute(section, "x");
-		const sy = numberAttribute(section, "y");
+		const sectionX = numberAttribute(section, "x");
+		const sectionY = numberAttribute(section, "y");
 		let x: number;
 		let y: number;
 		if (at) {
-			x = at.x - sx;
-			y = at.y - sy;
+			x = at.x - sectionX;
+			y = at.y - sectionY;
 		} else {
 			const frames = page.frames.filter((frame) => frame.sectionPath === inside.path);
-			x = frames.reduce((right, frame) => Math.max(right, frame.x - sx + frame.w + 80), 0);
-			y = frames.length ? Math.min(...frames.map((frame) => frame.y - sy)) : 0;
+			x = frames.reduce((right, frame) => Math.max(right, frame.x - sectionX + frame.w + 80), 0);
+			y = frames.length ? Math.min(...frames.map((frame) => frame.y - sectionY)) : 0;
 		}
 		edit((source) => insertNode(source, inside.path, elements(section.children).length, frameText(x, y)));
 		return;
@@ -492,7 +492,7 @@ function positionedSelection(): { path: Path; rect: Rect; node: ElementNode }[] 
 	const page = store.get(currentPageAtom);
 	return topSelection()
 		.map((path) => ({ path, rect: worldRect(path), node: pageNode(path, page) }))
-		.filter((index): index is { path: Path; rect: Rect; node: ElementNode } => !!index.rect && isPositioned(index.node));
+		.filter((item): item is { path: Path; rect: Rect; node: ElementNode } => !!item.rect && isPositioned(item.node));
 }
 
 export function alignSelection(edge: AlignEdge): void {
@@ -517,7 +517,7 @@ export function distributeSelection(axis: "x" | "y"): void {
 	const size = axis === "x" ? "w" : "h";
 	const first = items[0].rect;
 	const last = items[items.length - 1].rect;
-	const total = items.reduce((sum, index) => sum + index.rect[size], 0);
+	const total = items.reduce((sum, item) => sum + item.rect[size], 0);
 	const gap = (last[axis] + last[size] - first[axis] - total) / (items.length - 1);
 	edit((text) => {
 		let next = text;

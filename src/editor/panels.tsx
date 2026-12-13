@@ -296,23 +296,23 @@ export function Play() {
 							width={frame.w}
 							height={frame.h}
 							interactive
-							onReady={(designTree) => {
-								if (hints) for (const el of designTree.querySelectorAll<HTMLElement>("[data-goto]")) el.style.outline = "2px solid rgb(13 153 255 / 0.6)";
+							onReady={(frameDocument) => {
+								if (hints) for (const element of frameDocument.querySelectorAll<HTMLElement>("[data-goto]")) element.style.outline = "2px solid rgb(13 153 255 / 0.6)";
 							}}
-							onClick={(event, designTree) => {
-								const view = designTree.defaultView;
+							onClick={(event, frameDocument) => {
+								const view = frameDocument.defaultView;
 								const link = view && event.target instanceof view.Element ? event.target.closest("[data-goto]") : null;
 								if (link) {
 									const target = link.getAttribute("data-goto");
 									if (target && findFrame(project, target)) setStack([...stack, target]);
 									return;
 								}
-								for (const el of designTree.querySelectorAll<HTMLElement>("[data-goto]")) {
-									el.style.outline = "2px solid rgb(13 153 255 / 0.8)";
-									el.style.outlineOffset = "2px";
+								for (const element of frameDocument.querySelectorAll<HTMLElement>("[data-goto]")) {
+									element.style.outline = "2px solid rgb(13 153 255 / 0.8)";
+									element.style.outlineOffset = "2px";
 									setTimeout(() => {
-										el.style.outline = hints ? "2px solid rgb(13 153 255 / 0.6)" : "";
-										el.style.outlineOffset = "";
+										element.style.outline = hints ? "2px solid rgb(13 153 255 / 0.6)" : "";
+										element.style.outlineOffset = "";
 									}, 500);
 								}
 							}}

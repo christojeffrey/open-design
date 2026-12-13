@@ -215,13 +215,13 @@ function LayerTree() {
 	const visit = (nodes: ElementNode[], base: Path | null, depth: number, hiddenParent: boolean) => {
 		nodes.forEach((node, index) => {
 			const path = childPath(base, index);
-			const kids = elements(node.children);
+			const childNodes = elements(node.children);
 			const open = normalizedQuery ? true : !collapsed.has(path);
 			const subtreeMatches = (candidate: ElementNode): boolean => layerMatchesQuery(candidate, normalizedQuery) || elements(candidate.children).some(subtreeMatches);
 			if (normalizedQuery && !subtreeMatches(node)) return;
-			rows.push({ path, node, depth, hiddenParent, open, hasChildren: kids.length > 0 });
+			rows.push({ path, node, depth, hiddenParent, open, hasChildren: childNodes.length > 0 });
 			const hidden = hasAttribute(node, "hidden");
-			if (open && kids.length) visit(kids, path, depth + 1, hidden || hiddenParent);
+			if (open && childNodes.length) visit(childNodes, path, depth + 1, hidden || hiddenParent);
 		});
 	};
 	if (page?.designTree) visit(elements(page.designTree.children), null, 0, false);

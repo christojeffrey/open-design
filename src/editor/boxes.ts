@@ -57,14 +57,14 @@ export function worldRect(path: Path): Rect | null {
 }
 
 /** The deepest node with a path under a canvas point, or null. */
-export function hitNode(wx: number, wy: number): { path: Path; box: Box } | null {
-	const hits = boxes.filter((box) => containsPoint(box, wx, wy));
+export function hitNode(x: number, y: number): { path: Path; box: Box } | null {
+	const hits = boxes.filter((box) => containsPoint(box, x, y));
 	const box = hits[hits.length - 1];
 	if (!box) return null;
 	const host = hosts.get(box.root);
 	const hostRect = host?.getBoundingClientRect();
 	const zoom = hostRect ? hostRect.width / box.w : 1;
-	const found = hostRect ? host?.ownerDocument.elementFromPoint(hostRect.left + (wx - box.x) * zoom, hostRect.top + (wy - box.y) * zoom) : null;
+	const found = hostRect ? host?.ownerDocument.elementFromPoint(hostRect.left + (x - box.x) * zoom, hostRect.top + (y - box.y) * zoom) : null;
 	const element = found && host?.contains(found) ? found : null;
 	// A locked layer is not picked on the canvas: its nearest unlocked parent is.
 	let node = element?.closest("[data-node]") ?? null;

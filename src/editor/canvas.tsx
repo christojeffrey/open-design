@@ -30,12 +30,12 @@ import { eventElement } from "./ui";
 type Start = { path: Path; x: number; y: number };
 
 type Drag =
-	| { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
-	| { kind: "marquee"; wx: number; wy: number; sx: number; sy: number; base: Path[] }
-	| { kind: "move"; starts: Start[]; rect: Rect; sx: number; sy: number; moved: boolean; duplicate: boolean }
-	| { kind: "reorder"; path: Path; sx: number; sy: number; active: boolean }
-	| { kind: "resize"; path: Path; edge: Edge; sx: number; sy: number; rect: Rect; frame: boolean; origin: { x: number; y: number } }
-	| { kind: "create"; wx: number; wy: number; sx: number; sy: number; moved: boolean };
+	| { kind: "pan"; pressX: number; pressY: number; viewX: number; viewY: number }
+	| { kind: "marquee"; worldX: number; worldY: number; pressX: number; pressY: number; base: Path[] }
+	| { kind: "move"; starts: Start[]; rect: Rect; pressX: number; pressY: number; moved: boolean; duplicate: boolean }
+	| { kind: "reorder"; path: Path; pressX: number; pressY: number; active: boolean }
+	| { kind: "resize"; path: Path; edge: Edge; pressX: number; pressY: number; rect: Rect; frame: boolean; origin: { x: number; y: number } }
+	| { kind: "create"; worldX: number; worldY: number; pressX: number; pressY: number; moved: boolean };
 
 const MIN_DRAG = 3;
 const SNAP_PX = 6;
@@ -90,10 +90,10 @@ export function Canvas() {
 	);
 
 	useEffect(() => {
-		const el = canvasRef.current;
-		if (!el) return;
-		const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
-		observer.observe(el);
+		const element = canvasRef.current;
+		if (!element) return;
+		const observer = new ResizeObserver(() => setSize({ w: element.clientWidth, h: element.clientHeight }));
+		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
 
@@ -122,7 +122,6 @@ export function Canvas() {
 
 	useWheelNavigation(canvasRef, currentView, setView);
 
-
 	const findItem = (path: Path): Item | undefined => items.find((item) => item.root === path);
 
 	/** Snaps a rectangle to the frames and sections that do not move with it, when snapping is on. */
@@ -133,15 +132,14 @@ export function Canvas() {
 		return snapRect(rect, targets, lines, SNAP_PX / currentView.zoom);
 	};
 
-
 	// ── Hit helpers ─────────────────────────────────────────────
-	const sectionAt = (wx: number, wy: number) => [...sections].reverse().find((sectionBox) => containsPoint(sectionBox, wx, wy));
+	const sectionAt = (x: number, y: number) => [...sections].reverse().find((sectionBox) => containsPoint(sectionBox, x, y));
 
 	/** The container under a point that takes new layers, with the index at its end. */
-	const containerAt = (wx: number, wy: number) => {
-		const hit = hitNode(wx, wy);
+	const containerAt = (x: number, y: number) => {
+		const hit = hitNode(x, y);
 		if (!hit || findItem(hit.box.root)?.kind !== "frame") return null;
-		return containerOf(page, hit.path, { x: wx, y: wy });
+		return containerOf(page, hit.path, { x, y });
 	};
 
 	const startMove = (event: React.PointerEvent, paths: Path[]) => {
@@ -152,7 +150,7 @@ export function Canvas() {
 		const rect = bounds(positioned.map(({ path }) => sections.find((section) => section.path === path) ?? worldRect(path)).filter((rect): rect is Rect => !!rect));
 		if (!rect) return;
 		const starts = positioned.map(({ path, node }) => ({ path, ...nodePosition(path, node) }));
-		setDrag({ kind: "move", starts, rect, sx: event.clientX, sy: event.clientY, moved: false, duplicate: event.altKey });
+		setDrag({ kind: "move", starts, rect, pressX: event.clientX, pressY: event.clientY, moved: false, duplicate: event.altKey });
 	};
 
 	const clickSelect = (event: React.PointerEvent | React.MouseEvent, path: Path): Path[] => {
@@ -162,12 +160,12 @@ export function Canvas() {
 		return getDefaultStore().get(selectedAtom);
 	};
 
-	const hoverPathAt = (event: React.MouseEvent, wx: number, wy: number): Path | null => {
+	const hoverPathAt = (event: React.MouseEvent, x: number, y: number): Path | null => {
 		const label = eventElement(event.target)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) return label;
-		const hit = hitNode(wx, wy);
+		const hit = hitNode(x, y);
 		if (hit) return findItem(hit.box.root)?.kind === "board" ? hit.path : pickPath(hit.path, hit.box.root, event.metaKey || event.ctrlKey);
-		return sectionAt(wx, wy)?.path ?? null;
+		return sectionAt(x, y)?.path ?? null;
 	};
 
 	const onPointerDown = (event: React.PointerEvent) => {
@@ -180,7 +178,7 @@ export function Canvas() {
 		getDefaultStore().set(menuAtom, null);
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		if (event.button === 1 || space || tool === "hand") {
-			setDrag({ kind: "pan", sx: event.clientX, sy: event.clientY, vx: currentView.x, vy: currentView.y });
+			setDrag({ kind: "pan", pressX: event.clientX, pressY: event.clientY, viewX: currentView.x, viewY: currentView.y });
 			return;
 		}
 		if (tool === "comment") {
@@ -190,7 +188,7 @@ export function Canvas() {
 			return;
 		}
 		if (tool !== "move") {
-			setDrag({ kind: "create", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, moved: false });
+			setDrag({ kind: "create", worldX: worldPoint.x, worldY: worldPoint.y, pressX: event.clientX, pressY: event.clientY, moved: false });
 			return;
 		}
 		const handleName = target.closest("[data-handle]")?.getAttribute("data-handle");
@@ -199,7 +197,7 @@ export function Canvas() {
 		if (handle && selection && node) {
 			const rect = worldRect(selection);
 			if (rect) {
-				setDrag({ kind: "resize", path: selection, edge: handle, sx: event.clientX, sy: event.clientY, rect, frame: node.tag === "Frame", origin: nodePosition(selection, node) });
+				setDrag({ kind: "resize", path: selection, edge: handle, pressX: event.clientX, pressY: event.clientY, rect, frame: node.tag === "Frame", origin: nodePosition(selection, node) });
 				return;
 			}
 		}
@@ -218,7 +216,7 @@ export function Canvas() {
 				return;
 			}
 			if (!event.shiftKey) select(null);
-			setDrag({ kind: "marquee", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getDefaultStore().get(selectedAtom) : [] });
+			setDrag({ kind: "marquee", worldX: worldPoint.x, worldY: worldPoint.y, pressX: event.clientX, pressY: event.clientY, base: event.shiftKey ? getDefaultStore().get(selectedAtom) : [] });
 			return;
 		}
 		if (findItem(hit.box.root)?.kind === "board") {
@@ -229,7 +227,7 @@ export function Canvas() {
 		const paths = clickSelect(event, path);
 		if (event.shiftKey) return;
 		if (isPositioned(pageNode(path, page))) startMove(event, paths);
-		else setDrag({ kind: "reorder", path, sx: event.clientX, sy: event.clientY, active: false });
+		else setDrag({ kind: "reorder", path, pressX: event.clientX, pressY: event.clientY, active: false });
 	};
 
 	const onPointerMove = (event: React.PointerEvent) => {
@@ -241,13 +239,13 @@ export function Canvas() {
 			if (next !== store.get(hoverAtom)) store.set(hoverAtom, next);
 			return;
 		}
-		const dx = event.clientX - drag.sx;
-		const dy = event.clientY - drag.sy;
+		const dx = event.clientX - drag.pressX;
+		const dy = event.clientY - drag.pressY;
 		const far = Math.abs(dx) > MIN_DRAG || Math.abs(dy) > MIN_DRAG;
 		if (drag.kind === "pan") {
-			setView({ zoom: currentView.zoom, x: drag.vx + dx, y: drag.vy + dy });
+			setView({ zoom: currentView.zoom, x: drag.viewX + dx, y: drag.viewY + dy });
 		} else if (drag.kind === "marquee") {
-			const rect = { x: Math.min(drag.wx, worldPoint.x), y: Math.min(drag.wy, worldPoint.y), w: Math.abs(worldPoint.x - drag.wx), h: Math.abs(worldPoint.y - drag.wy) };
+			const rect = { x: Math.min(drag.worldX, worldPoint.x), y: Math.min(drag.worldY, worldPoint.y), w: Math.abs(worldPoint.x - drag.worldX), h: Math.abs(worldPoint.y - drag.worldY) };
 			setMarquee(rect);
 			const hits = items.filter((item) => item.kind !== "board" && overlaps(item, rect)).map((item) => item.root);
 			const next = [...drag.base, ...hits.filter((hitPath) => !drag.base.includes(hitPath))];
@@ -256,18 +254,18 @@ export function Canvas() {
 		} else if (drag.kind === "move") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
-			let mx = dx / currentView.zoom;
-			let my = dy / currentView.zoom;
+			let moveX = dx / currentView.zoom;
+			let moveY = dy / currentView.zoom;
 			if (event.shiftKey) {
-				if (Math.abs(mx) > Math.abs(my)) my = 0;
-				else mx = 0;
+				if (Math.abs(moveX) > Math.abs(moveY)) moveY = 0;
+				else moveX = 0;
 			}
-			const movedRect = { ...drag.rect, x: drag.rect.x + mx, y: drag.rect.y + my };
+			const movedRect = { ...drag.rect, x: drag.rect.x + moveX, y: drag.rect.y + moveY };
 			const snap = event.metaKey
 				? { dx: 0, dy: 0, guides: [] }
-				: snapToTargets(movedRect, drag.starts.map((start) => start.path), { x: event.shiftKey && mx === 0 ? [] : [movedRect.x, movedRect.x + movedRect.w / 2, movedRect.x + movedRect.w], y: event.shiftKey && my === 0 ? [] : [movedRect.y, movedRect.y + movedRect.h / 2, movedRect.y + movedRect.h] });
+				: snapToTargets(movedRect, drag.starts.map((start) => start.path), { x: event.shiftKey && moveX === 0 ? [] : [movedRect.x, movedRect.x + movedRect.w / 2, movedRect.x + movedRect.w], y: event.shiftKey && moveY === 0 ? [] : [movedRect.y, movedRect.y + movedRect.h / 2, movedRect.y + movedRect.h] });
 			setGuides(snap.guides);
-			setOffset({ paths: drag.starts.map((start) => start.path), dx: Math.round(mx + snap.dx), dy: Math.round(my + snap.dy) });
+			setOffset({ paths: drag.starts.map((start) => start.path), dx: Math.round(moveX + snap.dx), dy: Math.round(moveY + snap.dy) });
 		} else if (drag.kind === "reorder") {
 			if (!far && !drag.active) return;
 			if (!drag.active) setDrag({ ...drag, active: true });
@@ -286,31 +284,31 @@ export function Canvas() {
 			let x2 = worldPoint.x;
 			let y2 = worldPoint.y;
 			if (event.shiftKey) {
-				const side = Math.max(Math.abs(x2 - drag.wx), Math.abs(y2 - drag.wy));
-				x2 = drag.wx + Math.sign(x2 - drag.wx || 1) * side;
-				y2 = drag.wy + Math.sign(y2 - drag.wy || 1) * side;
+				const side = Math.max(Math.abs(x2 - drag.worldX), Math.abs(y2 - drag.worldY));
+				x2 = drag.worldX + Math.sign(x2 - drag.worldX || 1) * side;
+				y2 = drag.worldY + Math.sign(y2 - drag.worldY || 1) * side;
 			}
 			const snap = tool === "frame" || tool === "section" ? snapToTargets({ x: x2, y: y2, w: 0, h: 0 }, [], { x: [x2], y: [y2] }) : NO_SNAP;
 			x2 += snap.dx;
 			y2 += snap.dy;
 			setGuides(snap.guides);
 			setCreateRect({
-				x: Math.round(Math.min(drag.wx, x2)),
-				y: Math.round(Math.min(drag.wy, y2)),
-				w: Math.round(Math.abs(x2 - drag.wx)),
-				h: Math.round(Math.abs(y2 - drag.wy)),
+				x: Math.round(Math.min(drag.worldX, x2)),
+				y: Math.round(Math.min(drag.worldY, y2)),
+				w: Math.round(Math.abs(x2 - drag.worldX)),
+				h: Math.round(Math.abs(y2 - drag.worldY)),
 			});
 		}
 	};
 
 	const finishCreate = (createDrag: Extract<Drag, { kind: "create" }>) => {
 		const rect = createDrag.moved && createRect && createRect.w > 2 && createRect.h > 2 ? createRect : null;
-		const container = containerAt(createDrag.wx, createDrag.wy);
+		const container = containerAt(createDrag.worldX, createDrag.worldY);
 		if (tool === "frame") {
 			if (container) insertMarkup(TEMPLATES.frame(rect?.w, rect?.h), container);
-			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(createDrag.wx), y: Math.round(createDrag.wy) });
+			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(createDrag.worldX), y: Math.round(createDrag.worldY) });
 		} else if (tool === "section") {
-			addSection({ x: rect?.x ?? createDrag.wx, y: rect?.y ?? createDrag.wy });
+			addSection({ x: rect?.x ?? createDrag.worldX, y: rect?.y ?? createDrag.worldY });
 		} else if (!container) {
 			toast(`Draw the ${tool === "text" ? "text" : "rectangle"} inside a frame`, "error");
 		} else if (tool === "rect") {
