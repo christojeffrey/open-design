@@ -284,6 +284,7 @@ code { font-family: var(--mono); font-size: 10.5px; background: var(--ui-bg-2); 
 .measure.v span { transform: translateX(18px); }
 .drop-line { position: absolute; background: var(--ui-accent); pointer-events: none; }
 .inline-edit { position: absolute; font: 13px Inter, sans-serif; border: 1.5px solid var(--ui-accent); border-radius: 2px; padding: 0 4px; min-width: 120px; outline: none; z-index: 3; }
+.inline-edit.inline-text { box-sizing: border-box; min-width: 2px; border-style: solid; border-color: transparent; border-radius: 0; outline: solid var(--ui-accent); transform-origin: 0 0; user-select: text; cursor: text; }
 .canvas-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--ui-text-2); pointer-events: none; font-size: 12px; }
 .canvas-empty p { margin: 2px; }
 .ruler { position: absolute; z-index: 2; pointer-events: none; }

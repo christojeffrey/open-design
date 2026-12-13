@@ -15,6 +15,7 @@ import { NO_SNAP, type Guide, type Snap, snapRect } from "./canvas/snap";
 import { CommentLayer, startCommentAt } from "./Comments";
 import { type Item, bounds, layoutPage } from "./layout";
 import { canvasMenu } from "./Menus";
+import { TextEditor, isStyledElement } from "./canvas/TextEditor";
 import { Rulers } from "./Rulers";
 import { currentPage, edit, getState, makePrimary, primarySelection, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
 import { eventElement } from "./ui";
@@ -487,6 +488,11 @@ export function Canvas() {
 		edit((text) => (attribute === "text" ? setText(text, path, value) : value ? setAttribute(text, path, "name", value) : text), undefined, { joinLastUndoStep: fresh });
 	};
 
+	const cancelEditing = () => {
+		if (editing?.fresh && !editing.value.trim()) undo();
+		setEditing(null);
+	};
+
 	// ── Overlay geometry, in screen pixels ───────────────────────
 	const toScreen = (rect: Rect): Rect => ({ x: rect.x * currentView.zoom + currentView.x, y: rect.y * currentView.zoom + currentView.y, w: rect.w * currentView.zoom, h: rect.h * currentView.zoom });
 	const liveWorldRect = (path: Path | null): Rect | null => {
@@ -518,6 +524,7 @@ export function Canvas() {
 	}
 
 	const editRect = editing?.attribute === "text" ? worldRect(editing.path) : null;
+	const editElement = editing?.attribute === "text" ? elementFor(editing.path) : null;
 	const editLabel = editing?.attribute === "name" ? (findItem(editing.path) ?? sections.find((sectionBox) => sectionBox.path === editing.path)) : null;
 	const editLabelScreen = editLabel ? toScreen(editLabel) : null;
 
@@ -599,29 +606,34 @@ export function Canvas() {
 			<Distances measures={measures} toScreen={toScreen} />
 			{alt && hoverRect && !drag && <div className="outline measure-target" style={box(toScreen(hoverRect))} />}
 			{drop && <div className="drop-line" style={box(toScreen(drop.line))} />}
-			{editing && (editRect || editLabelScreen) && (
+			{editing && editRect && isStyledElement(editElement) && (
+				<TextEditor
+					key={editing.path}
+					element={editElement}
+					screenRect={toScreen(editRect)}
+					zoom={currentView.zoom}
+					value={editing.value}
+					onChange={(value) => setEditing({ ...editing, value })}
+					onCommit={commitEditing}
+					onCancel={cancelEditing}
+				/>
+			)}
+			{editing && editLabelScreen && (
 				<input
 					className="inline-edit"
 					autoFocus
 					onFocus={(event) => event.currentTarget.select()}
 					value={editing.value}
-					style={box(
-						editRect
-							? toScreen(editRect)
-							: {
-									x: editLabelScreen?.x ?? 0,
-									y: (editLabelScreen?.y ?? 0) - (sections.some((sectionBox) => sectionBox.path === editing.path) ? 26 : 22),
-									w: Math.max(200, Math.min(editLabelScreen?.w ?? 0, 400)),
-									h: 22,
-								},
-					)}
+					style={box({
+						x: editLabelScreen.x,
+						y: editLabelScreen.y - (sections.some((sectionBox) => sectionBox.path === editing.path) ? 26 : 22),
+						w: Math.max(200, Math.min(editLabelScreen.w, 400)),
+						h: 22,
+					})}
 					onChange={(event) => setEditing({ ...editing, value: event.target.value })}
 					onKeyDown={(event) => {
 						if (event.key === "Enter") commitEditing();
-						if (event.key === "Escape") {
-							if (editing.fresh && !editing.value.trim()) undo();
-							setEditing(null);
-						}
+						if (event.key === "Escape") cancelEditing();
 						event.stopPropagation();
 					}}
 					onBlur={commitEditing}
