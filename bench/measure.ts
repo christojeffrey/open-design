@@ -75,7 +75,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	await page.waitForFunction(framesInViewShown, MIN_CONTENT_SIZE, { polling: 100 });
 	const loadMillis = performance.now() - loadStartedAt;
 	const framesOnPage = await page.locator(".world > .frame").count();
-	const iframesRendered = await page.locator(".world iframe").count();
+	const framesRendered = await page.evaluate(countDrawnFrames);
 	const longestLoadTaskMillis = Number(await page.evaluate(() => Math.max(0, ...Reflect.get(window, "longTaskMillis"))));
 
 	await cdp.send("HeapProfiler.collectGarbage");
@@ -99,7 +99,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	await page.waitForFunction((before) => document.querySelector(".world")?.getAttribute("style") !== before, fitTransform, { polling: 10 });
 	await page.waitForFunction(framesInViewShown, MIN_CONTENT_SIZE, { polling: 20 });
 	const zoomInContentMillis = performance.now() - zoomedInAt;
-	const framesWithContentZoomedIn = await page.locator(".world iframe").count();
+	const framesWithContentZoomedIn = await page.evaluate(countDrawnFrames);
 	await page.waitForTimeout(1000);
 	const panZoomedIn = await measureFrames(page, async (step) => page.mouse.wheel(step < 30 ? 15 : -15, step < 30 ? 10 : -10));
 	await page.keyboard.press("Shift+1");
@@ -142,7 +142,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 		"canvas drawn s": seconds(canvasDrawnMillis),
 		"frames in view s": seconds(loadMillis),
 		"longest task in load ms": Math.round(longestLoadTaskMillis),
-		iframes: iframesRendered,
+		"drawn frames": framesRendered,
 		"heap MB": Math.round(metric("JSHeapUsedSize") / 1e6),
 		documents: metric("Documents"),
 		"DOM nodes": metric("Nodes"),
@@ -151,7 +151,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 		"pan fps": pan.fps,
 		"zoom fps": zoom.fps,
 		"content after zoom to a frame ms": Math.round(zoomInContentMillis),
-		"iframes zoomed in": framesWithContentZoomedIn,
+		"drawn frames zoomed in": framesWithContentZoomedIn,
 		"pan fps zoomed in": panZoomedIn.fps,
 		"drag fps": drag.fps,
 		"longest frame ms": Math.max(pan.longestFrameMillis, zoom.longestFrameMillis, panZoomedIn.longestFrameMillis, drag.longestFrameMillis),
@@ -254,11 +254,13 @@ function framesInViewShown(minContentSize: number): boolean {
 		const rect = frame.getBoundingClientRect();
 		return Math.max(rect.width, rect.height) >= minContentSize && rect.right > canvas.left && rect.left < canvas.right && rect.bottom > canvas.top && rect.top < canvas.bottom;
 	});
-	return frames.every((frame) => {
-		const frameDocument = frame.querySelector("iframe")?.contentDocument;
-		const link = frameDocument?.querySelector<HTMLLinkElement>("link[rel=stylesheet]");
-		return !!frameDocument?.body?.firstElementChild && !!link?.sheet;
-	});
+	const frameDocument = document.querySelector<HTMLIFrameElement>(".frame-world-iframe")?.contentDocument;
+	const stylesheet = frameDocument?.querySelector<HTMLLinkElement>('link[href*="frameUnits"]');
+	return !!stylesheet?.sheet && frames.every((frame) => !!frameDocument?.querySelector(`[data-root="${frame.getAttribute("data-root")}"]`)?.firstElementChild);
+}
+
+function countDrawnFrames(): number {
+	return document.querySelector<HTMLIFrameElement>(".frame-world-iframe")?.contentDocument?.querySelectorAll(".frame-host").length ?? 0;
 }
 
 function recordLongTasks(): void {
@@ -282,5 +284,5 @@ function recordPointerUpToPaint(): void {
 }
 
 function frameShows(marker: string): boolean {
-	return [...document.querySelectorAll<HTMLIFrameElement>(".world iframe")].some((iframe) => iframe.contentDocument?.body?.textContent?.includes(marker));
+	return !!document.querySelector<HTMLIFrameElement>(".frame-world-iframe")?.contentDocument?.body?.textContent?.includes(marker);
 }

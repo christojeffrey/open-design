@@ -36,7 +36,7 @@ import {
 	zoomTo,
 } from "./actions";
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
-import { type Prefs, currentPage, getState, redo, setPrefs, setState, toast, undo } from "./store";
+import { type Prefs, currentPage, getState, primarySelection, redo, setPrefs, setState, toast, undo } from "./store";
 
 export type Command = {
 	id: string;
@@ -97,7 +97,7 @@ export const COMMANDS: Command[] = [
 		enabled: single,
 		run: () => {
 			const page = currentPage();
-			const { selection } = getState();
+			const selection = primarySelection();
 			if (!page || !selection) return;
 			navigator.clipboard.writeText(nodeSource(page.text, selection));
 			toast("Copied the markup");
@@ -115,7 +115,7 @@ export const COMMANDS: Command[] = [
 		group: "Object",
 		run: goToMainComponent,
 		enabled: () => {
-			const node = pageNode(getState().selection);
+			const node = pageNode(primarySelection());
 			return !!node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
 		},
 	},

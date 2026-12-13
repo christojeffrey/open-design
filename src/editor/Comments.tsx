@@ -236,7 +236,7 @@ function openThread(page: string, comment: Comment): void {
 	const target = state.pages.find((candidatePage) => candidatePage.name === page);
 	const { items } = layoutPage(target, state.project, new Map());
 	const point = worldPoint(comment, frameItemsById(page, items));
-	setState({ page, selection: null, commentThread: { page, id: comment.id } });
+	setState({ page, selected: [], commentThread: { page, id: comment.id } });
 	// The pin goes left of the center, so that the thread fits on its right.
 	const zoom = getState().views[page]?.zoom ?? 1;
 	if (point) centerView(point.x + POPOVER_WIDTH / 2 / zoom, point.y);

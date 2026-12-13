@@ -8,15 +8,16 @@ if (!tag || !signatureFolder) {
 	console.error("usage: bun scripts/update-manifest.ts <tag> <folder of .sig files>");
 	process.exit(2);
 }
-const platform = (arch: string) => {
-	const archive = `open-design-macos-${arch}.app.tar.gz`;
-	return {
-		url: `${REPOSITORY}/releases/download/${tag}/${archive}`,
-		signature: readFileSync(join(signatureFolder, `${archive}.sig`), "utf8"),
-	};
-};
+const platform = (file: string) => ({
+	url: `${REPOSITORY}/releases/download/${tag}/${file}`,
+	signature: readFileSync(join(signatureFolder, `${file}.sig`), "utf8"),
+});
 const manifest = {
 	version: tag.replace(/^v/, ""),
-	platforms: { "darwin-aarch64": platform("arm64"), "darwin-x86_64": platform("x64") },
+	platforms: {
+		"darwin-aarch64": platform("open-design-macos-arm64.app.tar.gz"),
+		"darwin-x86_64": platform("open-design-macos-x64.app.tar.gz"),
+		"windows-x86_64": platform("open-design-windows-x64-setup.exe"),
+	},
 };
 console.log(JSON.stringify(manifest, null, 2));

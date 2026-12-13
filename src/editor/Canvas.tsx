@@ -6,6 +6,7 @@ import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
 import { FrameLayer } from "./canvas/FrameLayer";
+import { FrameWorld } from "./canvas/FrameWorld";
 import { useHeldKeys, useWheelNavigation } from "./canvas/input";
 import { type Measure, measureLines } from "./canvas/measure";
 import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/Overlays";
@@ -15,7 +16,7 @@ import { COMMENT_CURSOR, CommentLayer, startCommentAt } from "./Comments";
 import { type Item, bounds, layoutPage } from "./layout";
 import { canvasMenu } from "./Menus";
 import { Rulers } from "./Rulers";
-import { currentPage, edit, getState, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
+import { currentPage, edit, getState, makePrimary, primarySelection, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
 import { eventElement } from "./ui";
 
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -39,7 +40,7 @@ export function Canvas() {
 	const page = useStore(currentPage);
 	const project = useStore((state) => state.project);
 	const cssVersion = useStore((state) => state.cssVersion);
-	const selection = useStore((state) => state.selection);
+	const selection = useStore(primarySelection);
 	const selected = useStore((state) => state.selected);
 	const hover = useStore((state) => state.hover);
 	const view = useStore((state) => state.views[state.page]);
@@ -59,6 +60,7 @@ export function Canvas() {
 	const [createRect, setCreateRect] = useState<Rect | null>(null);
 	const [guides, setGuides] = useState<Guide[]>([]);
 	const [drop, setDrop] = useState<Drop>(null);
+	const [frameWorld, setFrameWorld] = useState<HTMLElement | null>(null);
 	/** The inline editor. `fresh` marks text that a tool just placed: its edit joins the insert in one undo step. */
 	const [editing, setEditing] = useState<{ path: Path; value: string; attribute: "text" | "name"; fresh?: boolean } | null>(null);
 	const { space, alt } = useHeldKeys();
@@ -196,7 +198,7 @@ export function Canvas() {
 	const clickSelect = (event: React.PointerEvent | React.MouseEvent, path: Path): Path[] => {
 		if (event.shiftKey) toggleSelect(path);
 		else if (!getState().selected.includes(path)) select(path);
-		else setState({ selection: path, selected: getState().selected });
+		else makePrimary(path);
 		return getState().selected;
 	};
 
@@ -437,7 +439,7 @@ export function Canvas() {
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const hit = hitNode(worldPoint.x, worldPoint.y);
 		if (!hit || findItem(hit.box.root)?.kind === "board") return;
-		const current = getState().selection;
+		const current = primarySelection();
 		const currentNode = pageNode(current, page);
 		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);
@@ -567,8 +569,9 @@ export function Canvas() {
 						/>
 					);
 				})}
-				<FrameLayer key={pageName} items={items} cssVersion={cssVersion} view={currentView} canvasSize={size} offsetOf={moved} pinnedRoots={pinnedRoots} onMeasure={measureFrame} />
+				<FrameLayer key={pageName} items={items} world={frameWorld} view={currentView} canvasSize={size} offsetOf={moved} pinnedRoots={pinnedRoots} onMeasure={measureFrame} />
 			</div>
+			<FrameWorld cssVersion={cssVersion} view={currentView} onWorldReady={setFrameWorld} />
 
 			{currentView.zoom >= 8 && prefs.pixelGrid && <div className="pixel-grid" style={{ backgroundSize: `${currentView.zoom}px ${currentView.zoom}px`, backgroundPosition: `${currentView.x}px ${currentView.y}px` }} />}
 
