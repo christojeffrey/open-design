@@ -431,7 +431,8 @@ export function Canvas() {
 
 	const onDoubleClick = (event: React.MouseEvent) => {
 		if (tool !== "move") return;
-		const label = eventElement(event.target)?.closest("[data-label]")?.getAttribute("data-label");
+		// The pointer capture of the press makes the canvas the target of a double-click.
+		const label = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) {
 			const node = pageNode(label, page);
 			if (node && node.tag !== "Component") setEditing({ path: label, attribute: "name", value: stringAttribute(node, "name") ?? "" });
