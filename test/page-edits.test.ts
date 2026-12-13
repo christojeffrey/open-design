@@ -1,8 +1,7 @@
 import { getDefaultStore } from "jotai";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { loadPage } from "../src/core/project";
-import { edit, externalPageChange, undo } from "../src/editor/page-edits";
-import { pageNameAtom, pagesAtom, selectedAtom } from "../src/editor/project.atoms";
+import { edit, externalPageChange, loadProject, undo } from "../src/editor/page-edits";
+import { pagesAtom, selectedAtom } from "../src/editor/project.atoms";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
@@ -13,12 +12,11 @@ afterAll(() => {
 	globalThis.fetch = realFetch;
 });
 
+// Loading also empties the undo history and the saves that wait for their echo.
 beforeEach(() => {
 	globalThis.fetch = Object.assign(async () => new Response(), { preconnect: () => {} });
-	const pages = [loadPage("first", SOURCE), loadPage("second", SOURCE)];
-	store.set(pagesAtom, pages);
-	store.set(pageNameAtom, "first");
-	store.set(selectedAtom, []);
+	const pages = ["first", "second"].map((name) => ({ name, text: SOURCE }));
+	loadProject({ root: "", cssError: null, cssVersion: 0, author: "", pages, comments: [] });
 });
 
 describe("a change made outside the editor", () => {
@@ -54,5 +52,18 @@ describe("the server sending a save back", () => {
 		externalPageChange("first", firstSave);
 
 		expect(firstPageText()).toBe(secondSave);
+	});
+
+	test("applies a later outside change whose text equals that save", () => {
+		const firstSave = SOURCE.replace("One", "1");
+		const secondSave = SOURCE.replace("One", "11");
+		edit(() => firstSave);
+		externalPageChange("first", firstSave);
+		edit(() => secondSave);
+		externalPageChange("first", secondSave);
+
+		externalPageChange("first", firstSave);
+
+		expect(firstPageText()).toBe(firstSave);
 	});
 });

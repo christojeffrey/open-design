@@ -65,6 +65,7 @@ function removePage(name: string): void {
 	const store = getDefaultStore();
 	undoStacks.delete(name);
 	redoStacks.delete(name);
+	unechoed.delete(name);
 	const pages = store.get(pagesAtom).filter((page) => page.name !== name);
 	store.set(pagesAtom, pages);
 	if (store.get(pageNameAtom) !== name) return;
@@ -76,8 +77,6 @@ function removePage(name: string): void {
 export function externalPageChange(name: string, text: string | null): void {
 	if (text === null) return removePage(name);
 	const store = getDefaultStore();
-	const previous = store.get(pagesAtom).find((page) => page.name === name);
-	if (previous?.text === text) return;
 	const sent = unechoed.get(name);
 	const echoed = sent?.indexOf(text) ?? -1;
 	// The server sends each save back. An echo of an earlier save must not revert the edits made after it.
@@ -85,6 +84,8 @@ export function externalPageChange(name: string, text: string | null): void {
 		sent.splice(0, echoed + 1);
 		return;
 	}
+	const previous = store.get(pagesAtom).find((page) => page.name === name);
+	if (previous?.text === text) return;
 	unechoed.delete(name);
 	// The outside change is one undo step, so that undo does not remove it together with the edit before it.
 	if (previous && !previous.error) recordUndoStep(name, previous.text);
