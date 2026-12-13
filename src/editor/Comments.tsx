@@ -9,6 +9,10 @@ import { Icon, IconButton } from "./ui";
 
 type Point = { x: number; y: number };
 
+// The MessageCircle icon of the toolbar. The click point is the tip of its tail.
+const CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg>`;
+export const COMMENT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(CURSOR_SVG)}") 3 21, crosshair`;
+
 function parseComments(source: string | undefined): Comment[] {
 	return source ? readComments(source).comments : [];
 }
@@ -96,7 +100,7 @@ export function CommentLayer({ items, toScreen, size }: { items: Item[]; toScree
 			{draft && draftAt && (
 				<>
 					<span className="comment-pin draft" style={{ left: draftAt.x, top: draftAt.y }} />
-					<NewComment at={popoverPosition(draftAt, size)} onPost={(text) => post(page, draft, text)} />
+					<NewComment key={`${draft.x},${draft.y}`} at={popoverPosition(draftAt, size)} onPost={(text) => post(page, draft, text)} />
 				</>
 			)}
 			{open && <Thread page={page} comment={open.comment} at={popoverPosition(open.at, size)} />}
