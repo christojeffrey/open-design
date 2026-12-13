@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Rect } from "../boxes";
+import type { useInlineEditor } from "./inline-edit";
 
 const COPIED_STYLES = [
 	"fontFamily", "fontSize", "fontStyle", "fontWeight", "fontStretch", "fontVariantNumeric", "lineHeight", "letterSpacing", "wordSpacing",
@@ -17,14 +18,13 @@ type TextEditorProps = {
 	element: HTMLElement | SVGElement;
 	screenRect: Rect;
 	zoom: number;
-	value: string;
-	onChange: (value: string) => void;
-	onCommit: () => void;
-	onCancel: () => void;
+	inlineEditor: ReturnType<typeof useInlineEditor>;
 };
 
 /** Edits the text of a layer with the look that the text has in its frame. */
-export function TextEditor({ element, screenRect, zoom, value, onChange, onCommit, onCancel }: TextEditorProps) {
+export function TextEditor({ element, screenRect, zoom, inlineEditor }: TextEditorProps) {
+	const { editing, setEditing, commit, cancel } = inlineEditor;
+	const value = editing?.value ?? "";
 	const editorRef = useRef<HTMLDivElement>(null);
 
 	useLayoutEffect(() => {
@@ -61,16 +61,19 @@ export function TextEditor({ element, screenRect, zoom, value, onChange, onCommi
 			contentEditable="plaintext-only"
 			suppressContentEditableWarning
 			style={{ ...copiedStyle, ...size, left: screenRect.x, top: screenRect.y, minHeight: screenRect.h / zoom, transform: `scale(${zoom})`, outlineWidth: 1.5 / zoom }}
-			onInput={(event) => onChange((event.currentTarget.textContent ?? "").replaceAll("\n", " "))}
+			onInput={(event) => {
+				const typed = (event.currentTarget.textContent ?? "").replaceAll("\n", " ");
+				if (editing) setEditing({ ...editing, value: typed });
+			}}
 			onKeyDown={(event) => {
 				if (event.key === "Enter") {
 					event.preventDefault();
-					onCommit();
+					commit();
 				}
-				if (event.key === "Escape") onCancel();
+				if (event.key === "Escape") cancel();
 				event.stopPropagation();
 			}}
-			onBlur={onCommit}
+			onBlur={commit}
 			onPointerDown={(event) => event.stopPropagation()}
 		/>
 	);

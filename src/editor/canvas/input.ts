@@ -1,8 +1,7 @@
+import { getDefaultStore } from "jotai";
 import { type RefObject, useEffect, useState } from "react";
-import { getState } from "../store";
+import { type View, viewAtom } from "../project.atoms";
 import { isTyping } from "../ui";
-
-type View = { x: number; y: number; zoom: number };
 
 /** Wheel pans the view; pinch or ⌘/Ctrl + wheel zooms at the pointer; Shift + wheel pans sideways. */
 export function useWheelNavigation(canvasRef: RefObject<HTMLDivElement | null>, fallbackView: View, setView: (next: View) => void): void {
@@ -11,8 +10,7 @@ export function useWheelNavigation(canvasRef: RefObject<HTMLDivElement | null>, 
 		if (!canvasElement) return;
 		const onWheel = (event: WheelEvent) => {
 			event.preventDefault();
-			const state = getState();
-			const latestView = state.views[state.page] ?? fallbackView;
+			const latestView = getDefaultStore().get(viewAtom) ?? fallbackView;
 			if (event.ctrlKey || event.metaKey) {
 				const rect = canvasElement.getBoundingClientRect();
 				const pointerX = event.clientX - rect.left;

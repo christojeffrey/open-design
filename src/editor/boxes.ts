@@ -1,8 +1,17 @@
 /** Where each rendered box (frame or component set) is on the canvas, and the element that holds its content. */
+import { isWithin } from "../core/parse";
 import type { Path } from "../core/parse";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Box = Rect & { root: Path; members?: Path[] };
+
+export function containsPoint(rect: Rect, x: number, y: number): boolean {
+	return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
+}
+
+export function overlaps(rect: Rect, other: Rect): boolean {
+	return rect.x < other.x + other.w && rect.x + rect.w > other.x && rect.y < other.y + other.h && rect.y + rect.h > other.y;
+}
 
 let boxes: Box[] = [];
 const hosts = new Map<Path, HTMLElement>();
@@ -19,7 +28,7 @@ export function setHost(root: Path, host: HTMLElement | null): void {
 function boxFor(path: Path): Box | undefined {
 	let best: Box | undefined;
 	for (const box of boxes) {
-		if (path === box.root || path.startsWith(`${box.root}.`) || box.members?.some((mode) => path === mode || path.startsWith(`${mode}.`))) {
+		if (isWithin(path, box.root) || box.members?.some((member) => isWithin(path, member))) {
 			if (!best || box.root.length > best.root.length) best = box;
 		}
 	}
@@ -48,14 +57,14 @@ export function worldRect(path: Path): Rect | null {
 }
 
 /** The deepest node with a path under a canvas point, or null. */
-export function hitNode(wx: number, wy: number): { path: Path; box: Box } | null {
-	const hits = boxes.filter((box) => wx >= box.x && wy >= box.y && wx < box.x + box.w && wy < box.y + box.h);
+export function hitNode(x: number, y: number): { path: Path; box: Box } | null {
+	const hits = boxes.filter((box) => containsPoint(box, x, y));
 	const box = hits[hits.length - 1];
 	if (!box) return null;
 	const host = hosts.get(box.root);
 	const hostRect = host?.getBoundingClientRect();
 	const zoom = hostRect ? hostRect.width / box.w : 1;
-	const found = hostRect ? host?.ownerDocument.elementFromPoint(hostRect.left + (wx - box.x) * zoom, hostRect.top + (wy - box.y) * zoom) : null;
+	const found = hostRect ? host?.ownerDocument.elementFromPoint(hostRect.left + (x - box.x) * zoom, hostRect.top + (y - box.y) * zoom) : null;
 	const element = found && host?.contains(found) ? found : null;
 	// A locked layer is not picked on the canvas: its nearest unlocked parent is.
 	let node = element?.closest("[data-node]") ?? null;

@@ -1,11 +1,13 @@
+import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
-import { FONT_SIZES, FONT_WEIGHTS, LEADINGS, type PropertyId, RADII, SHADOWS, type SizeMode, TRACKINGS, otherClasses, readProperty, sizeClass, readSize, spacingClass, spacingPx, writeProperty } from "../../core/classes";
+import { FONT_SIZES, FONT_WEIGHTS, LEADINGS, type PropertyId, RADII, SHADOWS, type SizeMode, TRACKINGS, otherClasses, readProperty, sizeClass, readSize, spacingClass, spacingPx, writeProperties, writeProperty } from "../../core/classes";
 import { nodeClasses, setAttribute, setClasses } from "../../core/edit";
-import { type ElementNode, type Path, isComponentTag, parentPath, elementText } from "../../core/parse";
+import { type ElementNode, type Path, isComponentTag, parentPath, elementText, hasAttribute } from "../../core/parse";
 import { LAYER_ATTRIBUTES } from "../../core/render";
 import { pageNode } from "../actions";
 import { type ColorToken, usePalette } from "../palette";
-import { edit, useStore } from "../store";
+import { edit } from "../page-edits";
+import { projectAtom } from "../project.atoms";
 import { Icon, IconButton, NumberInput, PanelSection, Segmented, TextInput } from "../ui";
 import { type Choice, ChoiceField, ColorField, Row, SpacingField, capitalized, editClasses, setOrRemove, setProperty } from "./fields";
 
@@ -81,10 +83,14 @@ function layoutKind(classes: string[]): LayoutKind {
 
 function setLayoutKind(paths: Path[], kind: LayoutKind): void {
 	editClasses(paths, (layerClasses) => {
-		if (kind === "block") return LAYOUT_PROPERTIES.reduce((acc, id) => writeProperty(acc, id, null), layerClasses);
-		if (kind === "grid") return writeProperty(writeProperty(writeProperty(writeProperty(layerClasses, "display", "grid"), "direction", null), "wrap", null), "gridCols", readProperty(layerClasses, "gridCols") ?? "grid-cols-2");
+		if (kind === "block") return writeProperties(layerClasses, LAYOUT_PROPERTIES.map((id) => [id, null]));
+		if (kind === "grid") {
+			const gridColumns = readProperty(layerClasses, "gridCols") ?? "grid-cols-2";
+			return writeProperties(layerClasses, [["display", "grid"], ["direction", null], ["wrap", null], ["gridCols", gridColumns]]);
+		}
 		const display = readProperty(layerClasses, "display") === "inline-flex" ? "inline-flex" : "flex";
-		return writeProperty(writeProperty(writeProperty(layerClasses, "display", display), "direction", kind === "col" ? "flex-col" : null), "gridCols", null);
+		const direction = kind === "col" ? "flex-col" : null;
+		return writeProperties(layerClasses, [["display", display], ["direction", direction], ["gridCols", null]]);
 	});
 }
 
@@ -199,9 +205,11 @@ function PaddingSection({ classes, paths }: { classes: string[]; paths: Path[] }
 	const y = spacingPx(readProperty(classes, "paddingY")) ?? all ?? 0;
 	const setPadding = (nextX: number, nextY: number) =>
 		editClasses(paths, (layerClasses) => {
-			const cleared = writeProperty(writeProperty(writeProperty(layerClasses, "padding", null), "paddingX", null), "paddingY", null);
+			const cleared = writeProperties(layerClasses, [["padding", null], ["paddingX", null], ["paddingY", null]]);
 			if (nextX === nextY) return writeProperty(cleared, "padding", nextX ? spacingClass("p", nextX) : null);
-			return writeProperty(writeProperty(cleared, "paddingX", nextX ? spacingClass("px", nextX) : null), "paddingY", nextY ? spacingClass("py", nextY) : null);
+			const horizontal = nextX ? spacingClass("px", nextX) : null;
+			const vertical = nextY ? spacingClass("py", nextY) : null;
+			return writeProperties(cleared, [["paddingX", horizontal], ["paddingY", vertical]]);
 		});
 	const title = (axis: "paddingX" | "paddingY") => readProperty(classes, axis) ?? readProperty(classes, "padding") ?? `${axis === "paddingX" ? "px" : "py"}-0`;
 	return (
@@ -292,7 +300,11 @@ const BORDER_SIDES: Choice[] = [
 function BorderSection({ classes, paths, palette }: { classes: string[]; paths: Path[]; palette: ColorToken[] }) {
 	const width = readProperty(classes, "borderWidth");
 	const pickSides = (value: string) =>
-		editClasses(paths, (layerClasses) => (value ? writeProperty(readProperty(layerClasses, "borderColor") ? layerClasses : writeProperty(layerClasses, "borderColor", "border-border"), "borderWidth", value) : writeProperty(writeProperty(layerClasses, "borderWidth", null), "borderColor", null)));
+		editClasses(paths, (layerClasses) => {
+			if (!value) return writeProperties(layerClasses, [["borderWidth", null], ["borderColor", null]]);
+			const colored = readProperty(layerClasses, "borderColor") ? layerClasses : writeProperty(layerClasses, "borderColor", "border-border");
+			return writeProperty(colored, "borderWidth", value);
+		});
 	return (
 		<PanelSection title="Border" id="border">
 			<Row className="two">
@@ -414,7 +426,8 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				onKeyDown={(event) => {
-					if (event.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name)) {
+					const taken = hasAttribute(node, name);
+					if (event.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name) && !taken) {
 						edit((text) => setAttribute(text, path, name, ""));
 						setName("");
 					}
@@ -426,7 +439,7 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 
 export function DesignSections({ paths, node, frame }: { paths: Path[]; node: ElementNode; frame?: boolean }) {
 	const palette = usePalette();
-	const textStyles = useStore((state) => state.project.system.textStyles);
+	const { textStyles } = useAtomValue(projectAtom).system;
 	const styles = useMemo(() => textStyles.map((textStyle) => textStyle.name), [textStyles]);
 	const classes = nodeClasses(node);
 	return (

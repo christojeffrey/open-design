@@ -224,6 +224,10 @@ export function attributeValue(node: ElementNode, name: string): AttributeValue 
 	return node.attributes.find((attribute) => attribute.name === name)?.value;
 }
 
+export function hasAttribute(node: ElementNode, name: string): boolean {
+	return node.attributes.some((attribute) => attribute.name === name);
+}
+
 export function stringAttribute(node: ElementNode, name: string): string | undefined {
 	const value = attributeValue(node, name);
 	return value === undefined || value === true ? undefined : String(value);
@@ -257,6 +261,15 @@ export function childPath(path: Path | null, index: number): Path {
 	return path === null ? String(index) : `${path}.${index}`;
 }
 
+/** Whether `path` is `root` or a node inside it. */
+export function isWithin(path: Path, root: Path): boolean {
+	return path === root || path.startsWith(`${root}.`);
+}
+
+export function childIndex(path: Path): number {
+	return Number(path.slice(path.lastIndexOf(".") + 1));
+}
+
 export function walk(
 	nodes: Node[],
 	visit: (node: ElementNode, path: Path) => void,
@@ -273,11 +286,16 @@ export function isComponentTag(tag: string): boolean {
 	return /^[A-Z]/.test(tag);
 }
 
+export function escapeElementText(text: string): string {
+	// The parser reads `<` as a tag and rejects `{` in text, so text holds them as entities.
+	return text.replaceAll("<", "&lt;").replaceAll("{", "&#123;");
+}
+
 /** Plain text of an element whose children are only text. */
 export function elementText(node: ElementNode): string | undefined {
 	if (node.children.length === 0) return "";
 	if (node.children.every((child) => child.type === "text")) {
-		return node.children.map((child) => (child.type === "text" ? child.value : "")).join(" ");
+		return node.children.map((child) => (child.type === "text" ? child.value.replaceAll("&lt;", "<").replaceAll("&#123;", "{") : "")).join(" ");
 	}
 	return undefined;
 }

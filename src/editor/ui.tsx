@@ -310,6 +310,6 @@ export function plural(count: number, word: string): string {
 }
 
 export function isTyping(): boolean {
-	const el = document.activeElement;
-	return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el instanceof HTMLElement && el.isContentEditable));
+	const element = document.activeElement;
+	return !!element && (element.tagName === "INPUT" || element.tagName === "TEXTAREA" || element.tagName === "SELECT" || (element instanceof HTMLElement && element.isContentEditable));
 }

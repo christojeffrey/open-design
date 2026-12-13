@@ -1,10 +1,10 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Path } from "../../core/parse";
-import type { Rect } from "../boxes";
-import { FrameContent } from "./FrameContent";
+import { type Rect, overlaps } from "../boxes";
+import { FrameContent } from "./frame-content";
 import type { Item } from "../layout";
-import type { View } from "../store";
+import type { View } from "../project.atoms";
 
 /** At most this many frames mount in one animation frame; each one parses its HTML on the main thread. */
 const MOUNT_LIMIT = 6;
@@ -150,9 +150,4 @@ const CanvasFrame = memo(function CanvasFrame({ item, order, x, y, mounted, show
 
 function grow(rect: Rect, margin: number): Rect {
 	return { x: rect.x - rect.w * margin, y: rect.y - rect.h * margin, w: rect.w * (1 + 2 * margin), h: rect.h * (1 + 2 * margin) };
-}
-
-function overlaps(item: Rect | undefined, rect: Rect): boolean {
-	if (!item) return false;
-	return item.x < rect.x + rect.w && item.x + item.w > rect.x && item.y < rect.y + rect.h && item.y + item.h > rect.y;
 }

@@ -1,13 +1,15 @@
 /** The color tokens of the project, with their values, for the fill, stroke and text pickers. */
+import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
-import { useStore } from "./store";
+import { cssVersionAtom } from "./project.atoms";
+import { toastFailure } from "./ui.atoms";
 
 export type ColorToken = { name: string; value: string };
 
 let cache: { version: number; tokens: ColorToken[] } | null = null;
 
 export function usePalette(): ColorToken[] {
-	const version = useStore((state) => state.cssVersion);
+	const version = useAtomValue(cssVersionAtom);
 	const [tokens, setTokens] = useState(cache?.tokens ?? []);
 	useEffect(() => {
 		if (cache?.version === version) return setTokens(cache.tokens);
@@ -17,7 +19,8 @@ export function usePalette(): ColorToken[] {
 			.then((list: ColorToken[]) => {
 				cache = { version, tokens: list };
 				if (alive) setTokens(list);
-			});
+			})
+			.catch(toastFailure);
 		return () => {
 			alive = false;
 		};

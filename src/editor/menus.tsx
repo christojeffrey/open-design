@@ -1,11 +1,13 @@
 /** Context menu, main menu, modal dialogs, command palette, shortcut list and toast. */
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isComponentTag } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, pageNode } from "./actions";
 import { COMMANDS, type Command, command, keyLabel } from "./commands";
 import { importSystem } from "./system";
-import { type MenuItem, type Modal, getState, primarySelection, select, setState, useStore } from "./store";
+import { pageNameAtom, primarySelectionAtom, projectAtom, select, selectedPathsAtom } from "./project.atoms";
+import { type MenuItem, type Modal, menuAtom, modalAtom, paletteOpenAtom, shortcutsOpenAtom, toastAtom, toastFailure } from "./ui.atoms";
 import { Icon } from "./ui";
 
 /** The menu item of a command, with its first key, its enabled state and, for a view toggle, its check mark. */
@@ -15,9 +17,9 @@ export function commandItem(id: string, label?: string): MenuItem {
 }
 
 export function canvasMenu(): MenuItem[] {
-	const { selected, page } = getState();
-	const selection = primarySelection();
-	if (selected.length === 0) {
+	const store = getDefaultStore();
+	const page = store.get(pageNameAtom);
+	if (store.get(selectedPathsAtom).length === 0) {
 		return [
 			commandItem("edit.paste", "Paste here"),
 			"separator",
@@ -31,8 +33,8 @@ export function canvasMenu(): MenuItem[] {
 			commandItem("view.snap"),
 		];
 	}
-	const node = pageNode(selection);
-	const instance = node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
+	const node = pageNode(store.get(primarySelectionAtom));
+	const instance = node && isComponentTag(node.tag) && store.get(projectAtom).components.has(node.tag);
 	return [
 		commandItem("edit.copy"),
 		commandItem("edit.cut"),
@@ -65,7 +67,7 @@ export function canvasMenu(): MenuItem[] {
 export function mainMenu(): MenuItem[] {
 	const group = (name: Command["group"]) => COMMANDS.filter((entry) => entry.group === name).map((entry) => commandItem(entry.id));
 	return [
-		{ label: "Page", items: [...group("Page"), "separator", { label: "Import variables from the project CSS", run: importSystem }] },
+		{ label: "Page", items: [...group("Page"), "separator", { label: "Import variables from the project CSS", run: () => importSystem().catch(toastFailure) }] },
 		{ label: "Edit", items: group("Edit") },
 		{ label: "View", items: group("View") },
 		{ label: "Object", items: group("Object") },
@@ -82,9 +84,9 @@ function MenuList({ items, x, y, onDone }: { items: MenuItem[]; x: number; y: nu
 	const [open, setOpen] = useState<number | null>(null);
 	const [pos, setPos] = useState({ x, y });
 	useEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const rect = el.getBoundingClientRect();
+		const element = ref.current;
+		if (!element) return;
+		const rect = element.getBoundingClientRect();
 		setPos({ x: Math.min(x, window.innerWidth - rect.width - 6), y: Math.max(6, Math.min(y, window.innerHeight - rect.height - 6)) });
 	}, [x, y]);
 	return (
@@ -129,29 +131,25 @@ function SubMenu({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
 }
 
 export function ContextMenu() {
-	const menu = useStore((state) => state.menu);
+	const menu = useAtomValue(menuAtom);
+	const store = getDefaultStore();
 	useEffect(() => {
 		if (!menu) return;
 		const close = (event: PointerEvent) => {
-			if (!(event.target instanceof Element && event.target.closest(".menu"))) setState({ menu: null });
+			if (!(event.target instanceof Element && event.target.closest(".menu"))) getDefaultStore().set(menuAtom, null);
 		};
-		const key = (event: KeyboardEvent) => event.key === "Escape" && setState({ menu: null });
 		window.addEventListener("pointerdown", close, true);
-		window.addEventListener("keydown", key, true);
-		return () => {
-			window.removeEventListener("pointerdown", close, true);
-			window.removeEventListener("keydown", key, true);
-		};
+		return () => window.removeEventListener("pointerdown", close, true);
 	}, [menu]);
 	if (!menu) return null;
-	return <MenuList items={menu.items} x={menu.x} y={menu.y} onDone={() => setState({ menu: null })} />;
+	return <MenuList items={menu.items} x={menu.x} y={menu.y} onDone={() => store.set(menuAtom, null)} />;
 }
 
 let modalCount = 0;
 const modalKeys = new WeakMap<object, number>();
 
 export function ModalHost() {
-	const modal = useStore((state) => state.modal);
+	const modal = useAtomValue(modalAtom);
 	if (!modal) return null;
 	if (!modalKeys.has(modal)) modalKeys.set(modal, ++modalCount);
 	return <ModalDialog key={modalKeys.get(modal)} modal={modal} />;
@@ -160,7 +158,7 @@ export function ModalHost() {
 function ModalDialog({ modal }: { modal: Modal }) {
 	const [value, setValue] = useState(modal.kind === "prompt" ? modal.value : "");
 	const [error, setError] = useState<string | null>(null);
-	const close = () => setState({ modal: null });
+	const close = () => getDefaultStore().set(modalAtom, null);
 	const submit = () => {
 		if (modal.kind === "confirm") {
 			close();
@@ -220,8 +218,8 @@ function ModalDialog({ modal }: { modal: Modal }) {
 type PaletteEntry = { id: string; label: string; hint: string; keys?: string; run: () => void };
 
 export function CommandPalette() {
-	const open = useStore((state) => state.palette);
-	const project = useStore((state) => state.project);
+	const open = useAtomValue(paletteOpenAtom);
+	const project = useAtomValue(projectAtom);
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState(0);
 	useEffect(() => {
@@ -247,8 +245,9 @@ export function CommandPalette() {
 		const text = `${paletteEntry.label} ${paletteEntry.hint}`.toLowerCase();
 		return words.every((word) => text.includes(word));
 	});
+	const shown = filtered.slice(0, 60);
 	if (!open) return null;
-	const close = () => setState({ palette: false });
+	const close = () => getDefaultStore().set(paletteOpenAtom, false);
 	const run = (entry: PaletteEntry | undefined) => {
 		if (!entry) return;
 		close();
@@ -273,26 +272,26 @@ export function CommandPalette() {
 							if (event.key === "Escape") close();
 							if (event.key === "ArrowDown") {
 								event.preventDefault();
-								setActive((activeIndex) => Math.min(filtered.length - 1, activeIndex + 1));
+								setActive((activeIndex) => Math.min(shown.length - 1, activeIndex + 1));
 							}
 							if (event.key === "ArrowUp") {
 								event.preventDefault();
 								setActive((activeIndex) => Math.max(0, activeIndex - 1));
 							}
-							if (event.key === "Enter") run(filtered[active]);
+							if (event.key === "Enter") run(shown[active]);
 						}}
 					/>
 				</div>
 				<div className="palette-list">
-					{filtered.length === 0 && <div className="palette-empty">Nothing matches “{query}”.</div>}
-					{filtered.slice(0, 60).map((paletteEntry, index) => (
+					{shown.length === 0 && <div className="palette-empty">Nothing matches “{query}”.</div>}
+					{shown.map((paletteEntry, index) => (
 						<button
 							key={paletteEntry.id}
 							type="button"
 							className={`palette-item${index === active ? " active" : ""}`}
 							onPointerEnter={() => setActive(index)}
 							onClick={() => run(paletteEntry)}
-							ref={index === active ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+							ref={index === active ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
 						>
 							<span>{paletteEntry.label}</span>
 							<span className="palette-hint">{paletteEntry.hint}</span>
@@ -306,10 +305,10 @@ export function CommandPalette() {
 }
 
 export function Shortcuts() {
-	const open = useStore((state) => state.shortcuts);
+	const open = useAtomValue(shortcutsOpenAtom);
 	if (!open) return null;
 	const groups = [...new Set(COMMANDS.map((command) => command.group))];
-	const close = () => setState({ shortcuts: false });
+	const close = () => getDefaultStore().set(shortcutsOpenAtom, false);
 	const extra: [string, string][] = [
 		["Pan", "Space + drag, or scroll"],
 		["Zoom", "⌘ + scroll, or pinch"],
@@ -324,7 +323,7 @@ export function Shortcuts() {
 	];
 	return (
 		<div className="modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()} onKeyDown={(event) => event.key === "Escape" && close()}>
-			<div className="shortcuts" tabIndex={-1} ref={(el) => el?.focus()}>
+			<div className="shortcuts" tabIndex={-1} ref={(element) => element?.focus()}>
 				<div className="shortcuts-head">
 					<span className="modal-title">Keyboard shortcuts</span>
 					<button type="button" className="icon-btn" onClick={close} aria-label="Close">
@@ -359,7 +358,7 @@ export function Shortcuts() {
 }
 
 export function Toast() {
-	const toast = useStore((state) => state.toast);
+	const toast = useAtomValue(toastAtom);
 	if (!toast) return null;
 	return (
 		<div className={`toast ${toast.tone}`} role="status">

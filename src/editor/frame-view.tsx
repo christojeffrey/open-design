@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { bumpLayout } from "./store";
+import { bumpLayout } from "./ui.atoms";
 
 type Props = {
 	html: string;
@@ -7,9 +7,9 @@ type Props = {
 	width: number;
 	height: number;
 	/** Called on a click in the frame, in play mode. */
-	onClick?: (event: MouseEvent, designTree: Document) => void;
+	onClick?: (event: MouseEvent, frameDocument: Document) => void;
 	/** Called after each render of the body. */
-	onReady?: (designTree: Document) => void;
+	onReady?: (frameDocument: Document) => void;
 	interactive?: boolean;
 };
 
@@ -33,25 +33,25 @@ export function useStylesheetSwap(frameDocument: Document | null, href: string, 
 /** One frame in its own document, for play mode. The iframe loads once; later renders replace only its body. */
 export function FrameView({ html, cssVersion, width, height, onClick, onReady, interactive }: Props) {
 	const ref = useRef<HTMLIFrameElement>(null);
-	const [designTree, setDoc] = useState<Document | null>(null);
+	const [frameDocument, setFrameDocument] = useState<Document | null>(null);
 	const click = useRef(onClick);
 	click.current = onClick;
 	useEffect(() => {
-		if (!designTree) return;
-		if (designTree.body.innerHTML !== html) designTree.body.innerHTML = html;
-		designTree.documentElement.className = designTree.body.firstElementChild?.getAttribute("data-theme") ?? "";
-		onReady?.(designTree);
+		if (!frameDocument) return;
+		if (frameDocument.body.innerHTML !== html) frameDocument.body.innerHTML = html;
+		frameDocument.documentElement.className = frameDocument.body.firstElementChild?.getAttribute("data-theme") ?? "";
+		onReady?.(frameDocument);
 		bumpLayout();
-	}, [designTree, html]);
+	}, [frameDocument, html]);
 
-	useStylesheetSwap(designTree, `/api/css?v=${cssVersion}`, bumpLayout);
+	useStylesheetSwap(frameDocument, `/api/css?v=${cssVersion}`, bumpLayout);
 
 	useEffect(() => {
-		if (!designTree) return;
-		const handler = (event: MouseEvent) => click.current?.(event, designTree);
-		designTree.addEventListener("click", handler);
-		return () => designTree.removeEventListener("click", handler);
-	}, [designTree]);
+		if (!frameDocument) return;
+		const handler = (event: MouseEvent) => click.current?.(event, frameDocument);
+		frameDocument.addEventListener("click", handler);
+		return () => frameDocument.removeEventListener("click", handler);
+	}, [frameDocument]);
 
 	return (
 		<iframe
@@ -60,7 +60,7 @@ export function FrameView({ html, cssVersion, width, height, onClick, onReady, i
 			src="/api/frame-shell"
 			className={interactive ? "frame-iframe interactive" : "frame-iframe"}
 			style={{ width, height }}
-			onLoad={() => setDoc(ref.current?.contentDocument ?? null)}
+			onLoad={() => setFrameDocument(ref.current?.contentDocument ?? null)}
 		/>
 	);
 }

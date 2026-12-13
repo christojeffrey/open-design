@@ -99,6 +99,10 @@ export function writeProperty(classes: string[], id: PropertyId, value: string |
 	return kept;
 }
 
+export function writeProperties(classes: string[], changes: [PropertyId, string | null][]): string[] {
+	return changes.reduce((written, [id, value]) => writeProperty(written, id, value), classes);
+}
+
 /** The classes that no property owns, in their order: classes with a variant prefix and classes that no pattern matches. */
 export function otherClasses(classes: string[]): string[] {
 	return classes.filter((className) => !PROPERTY_IDS.some((id) => propertyMatcher(id)(className)));

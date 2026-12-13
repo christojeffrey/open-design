@@ -1,11 +1,13 @@
+import { useAtomValue } from "jotai";
 import { nodeClasses } from "../../core/edit";
-import { type ElementNode, type Path, stringAttribute } from "../../core/parse";
+import { type ElementNode, type Path, stringAttribute, isWithin } from "../../core/parse";
 import { TOKEN_NAME, VARIABLE_TYPES, type VariableType, variableType } from "../../core/tokens";
 import { usePalette } from "../palette";
-import { select, toast, useStore } from "../store";
+import { projectAtom, select } from "../project.atoms";
+import { toast } from "../ui.atoms";
 import { TOKEN_NAME_RULE, addMode, addVariable, removeMode, setVariable } from "../system";
 import { Icon, PanelSection, Select, Swatch, TextInput } from "../ui";
-import { Attributes, OtherClasses, TypographySection } from "./DesignSections";
+import { Attributes, OtherClasses, TypographySection } from "./design-sections";
 import { Labeled, Row, setOrRemove } from "./fields";
 
 function ValueInput({ type, value, onCommit, label }: { type: VariableType; value: string; onCommit: (value: string) => void; label: string }) {
@@ -23,7 +25,7 @@ function ValueInput({ type, value, onCommit, label }: { type: VariableType; valu
 }
 
 export function CollectionDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const system = useStore((state) => state.project.system);
+	const { system } = useAtomValue(projectAtom);
 	const collection = system.collections.find((collection) => collection.path === path);
 	if (!collection) return null;
 	return (
@@ -74,8 +76,8 @@ export function CollectionDesign({ path, node }: { path: Path; node: ElementNode
 }
 
 export function VariableDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const system = useStore((state) => state.project.system);
-	const collection = system.collections.find((collection) => path.startsWith(`${collection.path}.`));
+	const { system } = useAtomValue(projectAtom);
+	const collection = system.collections.find((collection) => isWithin(path, collection.path));
 	const variable = collection?.variables.find((variable) => variable.path === path);
 	if (!collection || !variable) return null;
 	return (

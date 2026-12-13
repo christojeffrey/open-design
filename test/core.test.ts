@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setText, uniqueIds, unwrapNode, wrapNodes } from "../src/core/edit";
+import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, uniqueIds, unwrapNode, wrapNodes, swapComponent } from "../src/core/edit";
 import { ParseError, nodeAt, parse, elementText } from "../src/core/parse";
 import { buildProject, checkProject, loadPage, renderFrameHtml } from "../src/core/project";
 
@@ -109,6 +109,16 @@ describe("edit", () => {
 		expect(selfClosing).toContain('<Field label="Destination bin" placeholder="Select a storage bin">x</Field>');
 	});
 
+	test("setText keeps markup characters as text that reads back the same", () => {
+		const next = setText(PAGE, "0.0.0.0", "qty < 5 {max}");
+		const heading = nodeAt(parse(next), "0.0.0.0");
+		expect(heading && elementText(heading)).toBe("qty < 5 {max}");
+	});
+
+	test("setTag renames both tags and keeps the children", () => {
+		expect(setTag('<Card>\n\t<b>x</b>\n</Card>\n', "0", "Panel")).toBe('<Panel>\n\t<b>x</b>\n</Panel>\n');
+	});
+
 	test("removeNode removes its whole lines", () => {
 		const next = removeNode(PAGE, "0.0.0.0");
 		expect(next).not.toContain("<h1");
@@ -142,6 +152,12 @@ describe("edit", () => {
 		expect(source).toContain('<Field label="Destination bin" placeholder="Select a storage bin">\n\t\t\t\t<b>x</b>\n\t\t\t</Field>');
 	});
 
+	test("duplicateNode on a section gives each of its frames a new id", () => {
+		const { source } = duplicateNode(PAGE, "0");
+		const ids = [...source.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
+
 	test("duplicateNode on a frame gives a new id and moves it right", () => {
 		const { source, path } = duplicateNode(PAGE, "0.1");
 		expect(path).toBe("0.2");
@@ -169,6 +185,10 @@ describe("structure edits", () => {
 	test("unwrapNode puts the children in place of the parent", () => {
 		const { source } = unwrapNode(NESTED_PAGE, "0.0");
 		expect(source).toBe('<Frame id="a" x={0} y={0} w={100} h={100}>\n\t<p>One</p>\n\t<p>Two</p>\n\t<p>Three</p>\n</Frame>\n');
+	});
+
+	test("unwrapNode refuses a parent with its own text, which it cannot keep", () => {
+		expect(() => unwrapNode('<div>\n\tHello\n\t<b>x</b>\n</div>\n', "0")).toThrow("has its own text");
 	});
 
 	test("nodeSource and replaceNode", () => {
@@ -259,3 +279,10 @@ describe("render", () => {
 		expect(broken.frames.length).toBe(2);
 	});
 });
+
+test("swapComponent keeps the children and the layer attributes of the instance", () => {
+	const source = '<Button intent="primary" class="w-full">\n\t<b>Save</b>\n</Button>\n';
+
+	expect(swapComponent(source, "0", "Link", ["class"])).toBe('<Link class="w-full">\n\t<b>Save</b>\n</Link>\n');
+});
+

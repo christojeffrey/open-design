@@ -1,55 +1,61 @@
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { writeProperty } from "../core/classes";
-import { nodeClasses, duplicateNode, moveNode, setAttribute, setAttributes, setClasses, setText } from "../core/edit";
-import { type ElementNode, type Path, stringAttribute, elements, isComponentTag, parentPath, elementText } from "../core/parse";
+import { nodeClasses, duplicateNode, moveNode, setAttributes, setClasses } from "../core/edit";
+import { type ElementNode, type Path, stringAttribute, elements, isComponentTag, parentPath, elementText, isWithin } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
-import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
-import { FrameLayer } from "./canvas/FrameLayer";
-import { FrameWorld } from "./canvas/FrameWorld";
+import { TEMPLATES, addFrame, addSection, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition } from "./actions";
+import { type Rect, containsPoint, elementFor, hitNode, overlaps, setBoxes, worldRect } from "./boxes";
+import { type Drop, insertTargetAt, reorderDrop } from "./canvas/drop-target";
+import { FrameLayer } from "./canvas/frame-layer";
+import { FrameWorld } from "./canvas/frame-world";
+import { NameInput, useInlineEditor } from "./canvas/inline-edit";
 import { useHeldKeys, useWheelNavigation } from "./canvas/input";
 import { type Measure, measureLines } from "./canvas/measure";
-import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/Overlays";
+import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/overlays";
 import { deeperPath, pickPath } from "./canvas/picking";
+import { EDGES, type Edge, movingLines, resizeRect, snapEdge } from "./canvas/resize";
 import { NO_SNAP, type Guide, type Snap, snapRect } from "./canvas/snap";
-import { COMMENT_CURSOR, CommentLayer, startCommentAt } from "./Comments";
+import { COMMENT_CURSOR, CommentLayer, startCommentAt } from "./comments";
 import { type Item, bounds, layoutPage } from "./layout";
-import { canvasMenu } from "./Menus";
-import { TextEditor, isStyledElement } from "./canvas/TextEditor";
-import { Rulers } from "./Rulers";
-import { currentPage, edit, getState, makePrimary, primarySelection, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
+import { canvasMenu } from "./menus";
+import { TextEditor, isStyledElement } from "./canvas/text-editor";
+import { Rulers } from "./rulers";
+import { edit } from "./page-edits";
+import { prefsAtom } from "./prefs.atoms";
+import { cssVersionAtom, currentPageAtom, makePrimary, pageNameAtom, primarySelectionAtom, projectAtom, select, selectedPathsAtom, toggleSelect, viewAtom, viewsAtom } from "./project.atoms";
+import { textEditRequestAtom, hoverAtom, layoutVersionAtom, menuAtom, setTool, toast, toolAtom } from "./ui.atoms";
 import { eventElement } from "./ui";
 
-type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 type Start = { path: Path; x: number; y: number };
 
 type Drag =
-	| { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
-	| { kind: "marquee"; wx: number; wy: number; sx: number; sy: number; base: Path[] }
-	| { kind: "move"; starts: Start[]; rect: Rect; sx: number; sy: number; moved: boolean; duplicate: boolean }
-	| { kind: "reorder"; path: Path; sx: number; sy: number; active: boolean }
-	| { kind: "resize"; path: Path; edge: Edge; sx: number; sy: number; rect: Rect; frame: boolean; origin: { x: number; y: number } }
-	| { kind: "create"; wx: number; wy: number; sx: number; sy: number; moved: boolean };
-
-type Drop = { parent: Path; index: number; line: Rect } | null;
+	| { kind: "pan"; pressX: number; pressY: number; viewX: number; viewY: number }
+	| { kind: "marquee"; worldX: number; worldY: number; pressX: number; pressY: number; base: Path[] }
+	| { kind: "move"; starts: Start[]; rect: Rect; pressX: number; pressY: number; moved: boolean; duplicate: boolean }
+	| { kind: "reorder"; path: Path; pressX: number; pressY: number; active: boolean }
+	| { kind: "resize"; path: Path; edge: Edge; pressX: number; pressY: number; rect: Rect; frame: boolean; origin: { x: number; y: number } }
+	| { kind: "create"; worldX: number; worldY: number; pressX: number; pressY: number; moved: boolean };
 
 const MIN_DRAG = 3;
 const SNAP_PX = 6;
-const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
 export function Canvas() {
-	const page = useStore(currentPage);
-	const project = useStore((state) => state.project);
-	const cssVersion = useStore((state) => state.cssVersion);
-	const selection = useStore(primarySelection);
-	const selected = useStore((state) => state.selected);
-	const hover = useStore((state) => state.hover);
-	const view = useStore((state) => state.views[state.page]);
-	const layoutVersion = useStore((state) => state.layoutVersion);
-	const pageName = useStore((state) => state.page);
-	const tool = useStore((state) => state.tool);
-	const prefs = useStore((state) => state.prefs);
-	const editingText = useStore((state) => state.editingText);
+	const page = useAtomValue(currentPageAtom);
+	const project = useAtomValue(projectAtom);
+	const cssVersion = useAtomValue(cssVersionAtom);
+	const selection = useAtomValue(primarySelectionAtom);
+	const selected = useAtomValue(selectedPathsAtom);
+	const hover = useAtomValue(hoverAtom);
+	const view = useAtomValue(viewAtom);
+	const pageName = useAtomValue(pageNameAtom);
+	const tool = useAtomValue(toolAtom);
+	const prefs = useAtomValue(prefsAtom);
+	const textEditRequestPath = useAtomValue(textEditRequestAtom);
+	// The outlines measure the frames, so the canvas renders again when a frame has drawn.
+	const layoutVersion = useAtomValue(layoutVersionAtom);
+	const inlineEditor = useInlineEditor(page, layoutVersion);
+	const { editing, setEditing } = inlineEditor;
 
 	const canvasRef = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ w: 0, h: 0 });
@@ -60,20 +66,18 @@ export function Canvas() {
 	const [marquee, setMarquee] = useState<Rect | null>(null);
 	const [createRect, setCreateRect] = useState<Rect | null>(null);
 	const [guides, setGuides] = useState<Guide[]>([]);
-	const [drop, setDrop] = useState<Drop>(null);
+	const [drop, setDrop] = useState<Drop | null>(null);
 	const [frameWorld, setFrameWorld] = useState<HTMLElement | null>(null);
-	/** The inline editor. `fresh` marks text that a tool just placed: its edit joins the insert in one undo step. */
-	const [editing, setEditing] = useState<{ path: Path; value: string; attribute: "text" | "name"; fresh?: boolean } | null>(null);
 	const { space, alt } = useHeldKeys();
 
 	const { items, sections } = useMemo(() => layoutPage(page, project, sizes), [page, project, sizes]);
 
-	const moved = useCallback((root: string) => (offset?.paths.some((path) => root === path || root.startsWith(`${path}.`)) ? offset : null), [offset]);
+	const moved = useCallback((root: string) => (offset?.paths.some((path) => isWithin(root, path)) ? offset : null), [offset]);
 	const pinnedRoots = useMemo(() => {
-		const pinnedPaths = editingText ? [...selected, editingText] : selected;
-		const pinnedItems = items.filter((item) => pinnedPaths.some((path) => path === item.root || path.startsWith(`${item.root}.`) || item.members?.includes(path)));
+		const pinnedPaths = textEditRequestPath ? [...selected, textEditRequestPath] : selected;
+		const pinnedItems = items.filter((item) => pinnedPaths.some((path) => isWithin(path, item.root) || item.members?.includes(path)));
 		return new Set(pinnedItems.map((item) => item.root));
-	}, [items, selected, editingText]);
+	}, [items, selected, textEditRequestPath]);
 	const measureFrame = useCallback((root: string, width: number, height: number) => {
 		setSizes((current) => {
 			const size = current.get(root);
@@ -88,10 +92,10 @@ export function Canvas() {
 	);
 
 	useEffect(() => {
-		const el = canvasRef.current;
-		if (!el) return;
-		const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
-		observer.observe(el);
+		const element = canvasRef.current;
+		if (!element) return;
+		const observer = new ResizeObserver(() => setSize({ w: element.clientWidth, h: element.clientHeight }));
+		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
 
@@ -99,7 +103,7 @@ export function Canvas() {
 	const autoFit = useRef(new Set<string>());
 	useEffect(() => {
 		if (items.length === 0 || size.w === 0) return;
-		if (!getState().views[pageName]) autoFit.current.add(pageName);
+		if (!getDefaultStore().get(viewsAtom)[pageName]) autoFit.current.add(pageName);
 		if (autoFit.current.has(pageName)) fitView();
 	}, [items.length > 0, pageName, size.w, size.h]);
 
@@ -114,75 +118,30 @@ export function Canvas() {
 	);
 
 	const setView = (next: { x: number; y: number; zoom: number }) => {
-		const state = getState();
-		autoFit.current.delete(state.page);
-		setState({ views: { ...state.views, [state.page]: next } });
+		autoFit.current.delete(pageName);
+		getDefaultStore().set(viewAtom, next);
 	};
 
 	useWheelNavigation(canvasRef, currentView, setView);
 
-
 	const findItem = (path: Path): Item | undefined => items.find((item) => item.root === path);
-
-	// Start inline text editing for a layer that a tool just made.
-	useEffect(() => {
-		if (!editingText) return;
-		const node = pageNode(editingText, page);
-		const text = node ? elementText(node) : undefined;
-		if (text !== undefined && worldRect(editingText)) {
-			setEditing({ path: editingText, value: text, attribute: "text", fresh: true });
-			setState({ editingText: null });
-		}
-	}, [editingText, layoutVersion]);
 
 	/** Snaps a rectangle to the frames and sections that do not move with it, when snapping is on. */
 	const snapToTargets = (rect: Rect, moving: Path[], lines: { x: number[]; y: number[] }): Snap => {
 		if (!prefs.snap) return NO_SNAP;
-		const related = (root: string) => moving.some((path) => root === path || root.startsWith(`${path}.`) || path.startsWith(`${root}.`));
+		const related = (root: string) => moving.some((path) => isWithin(root, path) || isWithin(path, root));
 		const targets = [...items.filter((item) => !related(item.root)), ...sections.filter((sectionBox) => !related(sectionBox.path))];
 		return snapRect(rect, targets, lines, SNAP_PX / currentView.zoom);
 	};
 
-
 	// ── Hit helpers ─────────────────────────────────────────────
-	const sectionAt = (wx: number, wy: number) => [...sections].reverse().find((sectionBox) => wx >= sectionBox.x && wy >= sectionBox.y && wx < sectionBox.x + sectionBox.w && wy < sectionBox.y + sectionBox.h);
+	const sectionAt = (x: number, y: number) => [...sections].reverse().find((sectionBox) => containsPoint(sectionBox, x, y));
 
-	/** The container under a point that takes new layers, with the index at its end. */
-	const containerAt = (wx: number, wy: number): { parent: Path; index: number } | null => {
-		const hit = hitNode(wx, wy);
+	/** The container under a point that takes new layers, with the index for that point. */
+	const insertTargetAtPoint = (x: number, y: number) => {
+		const hit = hitNode(x, y);
 		if (!hit || findItem(hit.box.root)?.kind !== "frame") return null;
-		for (let ancestor: Path | null = hit.path; ancestor !== null; ancestor = parentPath(ancestor)) {
-			const node = pageNode(ancestor, page);
-			if (node && canHaveChildren(node) && node.tag !== "Section") return { parent: ancestor, index: indexAt(ancestor, wx, wy).index };
-		}
-		return null;
-	};
-
-	/** The child index of `parent` that a point falls before, along the parent's flow direction. */
-	const indexAt = (parent: Path, wx: number, wy: number): { index: number; row: boolean; rects: (Rect | null)[] } => {
-		const parentNode = pageNode(parent, page);
-		const parentEl = elementFor(parent);
-		const win = parentEl?.ownerDocument.defaultView;
-		const style = parentEl && win ? win.getComputedStyle(parentEl) : null;
-		const row = style ? style.display.includes("flex") && style.flexDirection.startsWith("row") : false;
-		const rects = parentNode ? elements(parentNode.children).map((_, index) => worldRect(`${parent}.${index}`)) : [];
-		const index = rects.findIndex((rect) => rect !== null && (row ? wx < rect.x + rect.w / 2 : wy < rect.y + rect.h / 2));
-		return { index: index === -1 ? rects.length : index, row, rects };
-	};
-
-	/** Where an element dragged to this point goes among its siblings. */
-	const dropTarget = (path: Path, wx: number, wy: number): Drop => {
-		const parent = parentPath(path);
-		if (!parent) return null;
-		const { index, row, rects } = indexAt(parent, wx, wy);
-		const ref = rects[Math.min(index, rects.length - 1)];
-		if (!ref) return null;
-		const before = index < rects.length;
-		const thick = 2 / currentView.zoom;
-		const line: Rect = row
-			? { x: before ? ref.x - thick / 2 : ref.x + ref.w - thick / 2, y: ref.y, w: thick, h: ref.h }
-			: { x: ref.x, y: before ? ref.y - thick / 2 : ref.y + ref.h - thick / 2, w: ref.w, h: thick };
-		return { parent, index, line };
+		return insertTargetAt(page, hit.path, { x, y });
 	};
 
 	const startMove = (event: React.PointerEvent, paths: Path[]) => {
@@ -193,33 +152,35 @@ export function Canvas() {
 		const rect = bounds(positioned.map(({ path }) => sections.find((section) => section.path === path) ?? worldRect(path)).filter((rect): rect is Rect => !!rect));
 		if (!rect) return;
 		const starts = positioned.map(({ path, node }) => ({ path, ...nodePosition(path, node) }));
-		setDrag({ kind: "move", starts, rect, sx: event.clientX, sy: event.clientY, moved: false, duplicate: event.altKey });
+		setDrag({ kind: "move", starts, rect, pressX: event.clientX, pressY: event.clientY, moved: false, duplicate: event.altKey });
 	};
 
 	const clickSelect = (event: React.PointerEvent | React.MouseEvent, path: Path): Path[] => {
 		if (event.shiftKey) toggleSelect(path);
-		else if (!getState().selected.includes(path)) select(path);
+		else if (!getDefaultStore().get(selectedPathsAtom).includes(path)) select(path);
 		else makePrimary(path);
-		return getState().selected;
+		return getDefaultStore().get(selectedPathsAtom);
 	};
 
-	const hoverPathAt = (event: React.MouseEvent, wx: number, wy: number): Path | null => {
+	const hoverPathAt = (event: React.MouseEvent, x: number, y: number): Path | null => {
 		const label = eventElement(event.target)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) return label;
-		const hit = hitNode(wx, wy);
+		const hit = hitNode(x, y);
 		if (hit) return findItem(hit.box.root)?.kind === "board" ? hit.path : pickPath(hit.path, hit.box.root, event.metaKey || event.ctrlKey);
-		return sectionAt(wx, wy)?.path ?? null;
+		return sectionAt(x, y)?.path ?? null;
 	};
 
 	const onPointerDown = (event: React.PointerEvent) => {
 		if (editing || event.button === 2) return;
 		const target = eventElement(event.target);
 		if (!target || target.closest(".inline-edit")) return;
+		// An inspector field saves on blur, and it must save to the layer that is selected before this press selects another.
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 		canvasRef.current?.setPointerCapture(event.pointerId);
-		setState({ menu: null });
+		getDefaultStore().set(menuAtom, null);
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		if (event.button === 1 || space || tool === "hand") {
-			setDrag({ kind: "pan", sx: event.clientX, sy: event.clientY, vx: currentView.x, vy: currentView.y });
+			setDrag({ kind: "pan", pressX: event.clientX, pressY: event.clientY, viewX: currentView.x, viewY: currentView.y });
 			return;
 		}
 		if (tool === "comment") {
@@ -229,7 +190,7 @@ export function Canvas() {
 			return;
 		}
 		if (tool !== "move") {
-			setDrag({ kind: "create", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, moved: false });
+			setDrag({ kind: "create", worldX: worldPoint.x, worldY: worldPoint.y, pressX: event.clientX, pressY: event.clientY, moved: false });
 			return;
 		}
 		const handleName = target.closest("[data-handle]")?.getAttribute("data-handle");
@@ -238,7 +199,7 @@ export function Canvas() {
 		if (handle && selection && node) {
 			const rect = worldRect(selection);
 			if (rect) {
-				setDrag({ kind: "resize", path: selection, edge: handle, sx: event.clientX, sy: event.clientY, rect, frame: node.tag === "Frame", origin: nodePosition(selection, node) });
+				setDrag({ kind: "resize", path: selection, edge: handle, pressX: event.clientX, pressY: event.clientY, rect, frame: node.tag === "Frame", origin: nodePosition(selection, node) });
 				return;
 			}
 		}
@@ -257,7 +218,7 @@ export function Canvas() {
 				return;
 			}
 			if (!event.shiftKey) select(null);
-			setDrag({ kind: "marquee", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getState().selected : [] });
+			setDrag({ kind: "marquee", worldX: worldPoint.x, worldY: worldPoint.y, pressX: event.clientX, pressY: event.clientY, base: event.shiftKey ? getDefaultStore().get(selectedPathsAtom) : [] });
 			return;
 		}
 		if (findItem(hit.box.root)?.kind === "board") {
@@ -268,7 +229,7 @@ export function Canvas() {
 		const paths = clickSelect(event, path);
 		if (event.shiftKey) return;
 		if (isPositioned(pageNode(path, page))) startMove(event, paths);
-		else setDrag({ kind: "reorder", path, sx: event.clientX, sy: event.clientY, active: false });
+		else setDrag({ kind: "reorder", path, pressX: event.clientX, pressY: event.clientY, active: false });
 	};
 
 	const onPointerMove = (event: React.PointerEvent) => {
@@ -276,106 +237,80 @@ export function Canvas() {
 		if (!drag) {
 			if (editing) return;
 			const next = tool === "move" ? hoverPathAt(event, worldPoint.x, worldPoint.y) : null;
-			if (next !== getState().hover) setState({ hover: next });
+			const store = getDefaultStore();
+			if (next !== store.get(hoverAtom)) store.set(hoverAtom, next);
 			return;
 		}
-		const dx = event.clientX - drag.sx;
-		const dy = event.clientY - drag.sy;
+		const dx = event.clientX - drag.pressX;
+		const dy = event.clientY - drag.pressY;
 		const far = Math.abs(dx) > MIN_DRAG || Math.abs(dy) > MIN_DRAG;
 		if (drag.kind === "pan") {
-			setView({ zoom: currentView.zoom, x: drag.vx + dx, y: drag.vy + dy });
+			setView({ zoom: currentView.zoom, x: drag.viewX + dx, y: drag.viewY + dy });
 		} else if (drag.kind === "marquee") {
-			const rect = { x: Math.min(drag.wx, worldPoint.x), y: Math.min(drag.wy, worldPoint.y), w: Math.abs(worldPoint.x - drag.wx), h: Math.abs(worldPoint.y - drag.wy) };
+			const rect = { x: Math.min(drag.worldX, worldPoint.x), y: Math.min(drag.worldY, worldPoint.y), w: Math.abs(worldPoint.x - drag.worldX), h: Math.abs(worldPoint.y - drag.worldY) };
 			setMarquee(rect);
-			const hits = items.filter((item) => item.kind !== "board" && item.x < rect.x + rect.w && item.x + item.w > rect.x && item.y < rect.y + rect.h && item.y + item.h > rect.y).map((item) => item.root);
+			const hits = items.filter((item) => item.kind !== "board" && overlaps(item, rect)).map((item) => item.root);
 			const next = [...drag.base, ...hits.filter((hitPath) => !drag.base.includes(hitPath))];
-			if (next.join() !== getState().selected.join()) selectMany(next);
+			const store = getDefaultStore();
+			if (next.join() !== store.get(selectedPathsAtom).join()) store.set(selectedPathsAtom, next);
 		} else if (drag.kind === "move") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
-			let mx = dx / currentView.zoom;
-			let my = dy / currentView.zoom;
+			let moveX = dx / currentView.zoom;
+			let moveY = dy / currentView.zoom;
 			if (event.shiftKey) {
-				if (Math.abs(mx) > Math.abs(my)) my = 0;
-				else mx = 0;
+				if (Math.abs(moveX) > Math.abs(moveY)) moveY = 0;
+				else moveX = 0;
 			}
-			const movedRect = { ...drag.rect, x: drag.rect.x + mx, y: drag.rect.y + my };
+			const movedRect = { ...drag.rect, x: drag.rect.x + moveX, y: drag.rect.y + moveY };
 			const snap = event.metaKey
 				? { dx: 0, dy: 0, guides: [] }
-				: snapToTargets(movedRect, drag.starts.map((start) => start.path), { x: event.shiftKey && mx === 0 ? [] : [movedRect.x, movedRect.x + movedRect.w / 2, movedRect.x + movedRect.w], y: event.shiftKey && my === 0 ? [] : [movedRect.y, movedRect.y + movedRect.h / 2, movedRect.y + movedRect.h] });
+				: snapToTargets(movedRect, drag.starts.map((start) => start.path), { x: event.shiftKey && moveX === 0 ? [] : [movedRect.x, movedRect.x + movedRect.w / 2, movedRect.x + movedRect.w], y: event.shiftKey && moveY === 0 ? [] : [movedRect.y, movedRect.y + movedRect.h / 2, movedRect.y + movedRect.h] });
 			setGuides(snap.guides);
-			setOffset({ paths: drag.starts.map((start) => start.path), dx: Math.round(mx + snap.dx), dy: Math.round(my + snap.dy) });
+			setOffset({ paths: drag.starts.map((start) => start.path), dx: Math.round(moveX + snap.dx), dy: Math.round(moveY + snap.dy) });
 		} else if (drag.kind === "reorder") {
 			if (!far && !drag.active) return;
 			if (!drag.active) setDrag({ ...drag, active: true });
-			setDrop(dropTarget(drag.path, worldPoint.x, worldPoint.y));
+			setDrop(reorderDrop(page, drag.path, worldPoint, 2 / currentView.zoom));
 		} else if (drag.kind === "resize") {
-			const resizedRect = { ...drag.rect };
-			const ddx = dx / currentView.zoom;
-			const ddy = dy / currentView.zoom;
-			if (drag.edge.includes("e")) resizedRect.w = drag.rect.w + ddx;
-			if (drag.edge.includes("s")) resizedRect.h = drag.rect.h + ddy;
-			if (drag.edge.includes("w")) {
-				resizedRect.x = drag.rect.x + ddx;
-				resizedRect.w = drag.rect.w - ddx;
-			}
-			if (drag.edge.includes("n")) {
-				resizedRect.y = drag.rect.y + ddy;
-				resizedRect.h = drag.rect.h - ddy;
-			}
-			if (event.shiftKey && drag.edge.length === 2) {
-				const ratio = drag.rect.w / drag.rect.h;
-				if (resizedRect.w / resizedRect.h > ratio) resizedRect.w = resizedRect.h * ratio;
-				else resizedRect.h = resizedRect.w / ratio;
-				if (drag.edge.includes("w")) resizedRect.x = drag.rect.x + drag.rect.w - resizedRect.w;
-				if (drag.edge.includes("n")) resizedRect.y = drag.rect.y + drag.rect.h - resizedRect.h;
-			}
-			const xs = drag.edge.includes("e") ? [resizedRect.x + resizedRect.w] : drag.edge.includes("w") ? [resizedRect.x] : [];
-			const ys = drag.edge.includes("s") ? [resizedRect.y + resizedRect.h] : drag.edge.includes("n") ? [resizedRect.y] : [];
-			const snap = drag.frame && !event.metaKey ? snapToTargets(resizedRect, [drag.path], { x: xs, y: ys }) : NO_SNAP;
-			if (drag.edge.includes("e")) resizedRect.w += snap.dx;
-			if (drag.edge.includes("w")) {
-				resizedRect.x += snap.dx;
-				resizedRect.w -= snap.dx;
-			}
-			if (drag.edge.includes("s")) resizedRect.h += snap.dy;
-			if (drag.edge.includes("n")) {
-				resizedRect.y += snap.dy;
-				resizedRect.h -= snap.dy;
-			}
+			const distance = { x: dx / currentView.zoom, y: dy / currentView.zoom };
+			const resized = resizeRect(drag.rect, drag.edge, distance, event.shiftKey);
+			const lines = movingLines(resized, drag.edge);
+			const snap = drag.frame && !event.metaKey ? snapToTargets(resized, [drag.path], lines) : NO_SNAP;
+			const rect = snapEdge(resized, drag.edge, snap);
 			setGuides(snap.guides);
-			setResize({ path: drag.path, rect: { x: Math.round(resizedRect.x), y: Math.round(resizedRect.y), w: Math.max(1, Math.round(resizedRect.w)), h: Math.max(1, Math.round(resizedRect.h)) } });
+			setResize({ path: drag.path, rect });
 		} else if (drag.kind === "create") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
 			let x2 = worldPoint.x;
 			let y2 = worldPoint.y;
 			if (event.shiftKey) {
-				const side = Math.max(Math.abs(x2 - drag.wx), Math.abs(y2 - drag.wy));
-				x2 = drag.wx + Math.sign(x2 - drag.wx || 1) * side;
-				y2 = drag.wy + Math.sign(y2 - drag.wy || 1) * side;
+				const side = Math.max(Math.abs(x2 - drag.worldX), Math.abs(y2 - drag.worldY));
+				x2 = drag.worldX + Math.sign(x2 - drag.worldX || 1) * side;
+				y2 = drag.worldY + Math.sign(y2 - drag.worldY || 1) * side;
 			}
 			const snap = tool === "frame" || tool === "section" ? snapToTargets({ x: x2, y: y2, w: 0, h: 0 }, [], { x: [x2], y: [y2] }) : NO_SNAP;
 			x2 += snap.dx;
 			y2 += snap.dy;
 			setGuides(snap.guides);
 			setCreateRect({
-				x: Math.round(Math.min(drag.wx, x2)),
-				y: Math.round(Math.min(drag.wy, y2)),
-				w: Math.round(Math.abs(x2 - drag.wx)),
-				h: Math.round(Math.abs(y2 - drag.wy)),
+				x: Math.round(Math.min(drag.worldX, x2)),
+				y: Math.round(Math.min(drag.worldY, y2)),
+				w: Math.round(Math.abs(x2 - drag.worldX)),
+				h: Math.round(Math.abs(y2 - drag.worldY)),
 			});
 		}
 	};
 
 	const finishCreate = (createDrag: Extract<Drag, { kind: "create" }>) => {
 		const rect = createDrag.moved && createRect && createRect.w > 2 && createRect.h > 2 ? createRect : null;
-		const container = containerAt(createDrag.wx, createDrag.wy);
+		const container = insertTargetAtPoint(createDrag.worldX, createDrag.worldY);
 		if (tool === "frame") {
 			if (container) insertMarkup(TEMPLATES.frame(rect?.w, rect?.h), container);
-			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(createDrag.wx), y: Math.round(createDrag.wy) });
+			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(createDrag.worldX), y: Math.round(createDrag.worldY) });
 		} else if (tool === "section") {
-			addSection({ x: rect?.x ?? createDrag.wx, y: rect?.y ?? createDrag.wy });
+			addSection({ x: rect?.x ?? createDrag.worldX, y: rect?.y ?? createDrag.worldY });
 		} else if (!container) {
 			toast(`Draw the ${tool === "text" ? "text" : "rectangle"} inside a frame`, "error");
 		} else if (tool === "rect") {
@@ -435,25 +370,25 @@ export function Canvas() {
 		const label = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) {
 			const node = pageNode(label, page);
-			if (node && node.tag !== "Component") setEditing({ path: label, attribute: "name", value: stringAttribute(node, "name") ?? "" });
+			if (node && node.tag !== "Component") setEditing({ path: label, field: "name", value: stringAttribute(node, "name") ?? "" });
 			return;
 		}
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const hit = hitNode(worldPoint.x, worldPoint.y);
 		if (!hit || findItem(hit.box.root)?.kind === "board") return;
-		const current = primarySelection();
+		const current = getDefaultStore().get(primarySelectionAtom);
 		const currentNode = pageNode(current, page);
 		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);
-		if (current && text !== undefined && (hit.path === current || hit.path.startsWith(`${current}.`))) {
-			setEditing({ path: current, attribute: "text", value: text });
+		if (current && text !== undefined && isWithin(hit.path, current)) {
+			setEditing({ path: current, field: "text", value: text });
 			return;
 		}
 		const deeper = deeperPath(hit.path, hit.box.root);
 		if (!deeper) return;
 		select(deeper);
 		const deeperText = leafText(pageNode(deeper, page));
-		if (deeperText !== undefined) setEditing({ path: deeper, attribute: "text", value: deeperText });
+		if (deeperText !== undefined) setEditing({ path: deeper, field: "text", value: deeperText });
 	};
 
 	const onContextMenu = (event: React.MouseEvent) => {
@@ -461,8 +396,8 @@ export function Canvas() {
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const path = hoverPathAt(event, worldPoint.x, worldPoint.y);
 		if (!path) select(null);
-		else if (!getState().selected.includes(path)) select(path);
-		setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
+		else if (!getDefaultStore().get(selectedPathsAtom).includes(path)) select(path);
+		getDefaultStore().set(menuAtom, { x: event.clientX, y: event.clientY, items: canvasMenu() });
 	};
 
 	const onDrop = (event: React.DragEvent) => {
@@ -470,7 +405,7 @@ export function Canvas() {
 		if (!data) return;
 		event.preventDefault();
 		const worldPoint = toWorld(event.clientX, event.clientY);
-		const container = containerAt(worldPoint.x, worldPoint.y);
+		const container = insertTargetAtPoint(worldPoint.x, worldPoint.y);
 		if (!container) return toast("Drop it on a frame", "error");
 		const dropped: unknown = JSON.parse(data);
 		const kind = typeof dropped === "object" && dropped !== null ? Reflect.get(dropped, "kind") : undefined;
@@ -478,22 +413,6 @@ export function Canvas() {
 		if (typeof name !== "string") return;
 		if (kind === "component") insertComponent(name, container);
 		else if (kind === "icon") insertMarkup(TEMPLATES.icon(name), container);
-	};
-
-	const commitEditing = () => {
-		if (!editing) return;
-		const { path, value, attribute, fresh } = editing;
-		setEditing(null);
-		if (fresh && !value.trim()) {
-			undo();
-			return;
-		}
-		edit((text) => (attribute === "text" ? setText(text, path, value) : value ? setAttribute(text, path, "name", value) : text), undefined, { joinLastUndoStep: fresh });
-	};
-
-	const cancelEditing = () => {
-		if (editing?.fresh && !editing.value.trim()) undo();
-		setEditing(null);
 	};
 
 	// ── Overlay geometry, in screen pixels ───────────────────────
@@ -526,9 +445,9 @@ export function Canvas() {
 		}
 	}
 
-	const editRect = editing?.attribute === "text" ? worldRect(editing.path) : null;
-	const editElement = editing?.attribute === "text" ? elementFor(editing.path) : null;
-	const editLabel = editing?.attribute === "name" ? (findItem(editing.path) ?? sections.find((sectionBox) => sectionBox.path === editing.path)) : null;
+	const editRect = editing?.field === "text" ? worldRect(editing.path) : null;
+	const editElement = editing?.field === "text" ? elementFor(editing.path) : null;
+	const editLabel = editing?.field === "name" ? (findItem(editing.path) ?? sections.find((sectionBox) => sectionBox.path === editing.path)) : null;
 	const editLabelScreen = editLabel ? toScreen(editLabel) : null;
 
 	const dragging = !!drag && (drag.kind === "resize" || drag.kind === "create" || (drag.kind === "move" && drag.moved) || (drag.kind === "reorder" && drag.active));
@@ -558,7 +477,7 @@ export function Canvas() {
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}
 			onPointerUp={onPointerUp}
-			onPointerLeave={() => !drag && setState({ hover: null })}
+			onPointerLeave={() => !drag && getDefaultStore().set(hoverAtom, null)}
 			onDoubleClick={onDoubleClick}
 			onContextMenu={onContextMenu}
 			onDragOver={(event) => {
@@ -615,34 +534,10 @@ export function Canvas() {
 					element={editElement}
 					screenRect={toScreen(editRect)}
 					zoom={currentView.zoom}
-					value={editing.value}
-					onChange={(value) => setEditing({ ...editing, value })}
-					onCommit={commitEditing}
-					onCancel={cancelEditing}
+					inlineEditor={inlineEditor}
 				/>
 			)}
-			{editing && editLabelScreen && (
-				<input
-					className="inline-edit"
-					autoFocus
-					onFocus={(event) => event.currentTarget.select()}
-					value={editing.value}
-					style={box({
-						x: editLabelScreen.x,
-						y: editLabelScreen.y - (sections.some((sectionBox) => sectionBox.path === editing.path) ? 26 : 22),
-						w: Math.max(200, Math.min(editLabelScreen.w, 400)),
-						h: 22,
-					})}
-					onChange={(event) => setEditing({ ...editing, value: event.target.value })}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") commitEditing();
-						if (event.key === "Escape") cancelEditing();
-						event.stopPropagation();
-					}}
-					onBlur={commitEditing}
-					onPointerDown={(event) => event.stopPropagation()}
-				/>
-			)}
+			{editLabelScreen && <NameInput inlineEditor={inlineEditor} screenRect={editLabelScreen} labelHeight={sections.some((sectionBox) => sectionBox.path === editing?.path) ? 26 : 22} />}
 			<CommentLayer items={items} toScreen={toScreen} size={size} />
 			{prefs.rulers && <Rulers view={currentView} width={size.w} height={size.h} selection={selectionBounds} />}
 			{items.length === 0 && page && !page.error && (

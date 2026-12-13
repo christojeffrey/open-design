@@ -2,17 +2,7 @@
  * Text edits on a `.design.jsx` source. Each edit splices only the text it changes,
  * so the lines that an edit does not touch stay as they are.
  */
-import {
-	type AttributeValue,
-	type DesignTree,
-	type ElementNode,
-	type Path,
-	childPath,
-	elements,
-	nodeAt,
-	parentPath,
-	parse,
-} from "./parse";
+import { type AttributeValue, type DesignTree, type ElementNode, type Path, childPath, elements, nodeAt, parentPath, parse, isWithin, childIndex, escapeElementText } from "./parse";
 
 const ATTR_ORDER = ["id", "name", "src", "active", "label"];
 const ATTR_ORDER_LAST = ["goto", "x", "y", "w", "h", "class"];
@@ -105,7 +95,8 @@ export function setAttributes(source: string, path: Path, values: Record<string,
 	return next;
 }
 
-export function setText(source: string, path: Path, text: string): string {
+export function setText(source: string, path: Path, plainText: string): string {
+	const text = escapeElementText(plainText);
 	const node = mustFind(parse(source), path);
 	if (node.selfClosing) return splice(source, selfClosingTagEnd(source, node), node.end, `>${text}</${node.tag}>`);
 	const texts = node.children.filter((child) => child.type === "text");
@@ -196,8 +187,8 @@ export function moveNode(source: string, from: Path, toParent: Path | null, inde
 	const designTree = parse(source);
 	const node = mustFind(designTree, from);
 	const fromParent = parentPath(from);
-	const fromIndex = Number(from.split(".").pop());
-	if (toParent !== null && (toParent === from || toParent.startsWith(`${from}.`))) {
+	const fromIndex = childIndex(from);
+	if (toParent !== null && isWithin(toParent, from)) {
 		throw new Error("cannot move an element into itself");
 	}
 	const text = nodeText(source, node);
@@ -224,14 +215,8 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 	const node = mustFind(designTree, path);
 	let text = nodeText(source, node);
 	if (node.tag === "Frame" || node.tag === "Section") {
-		const id = node.attributes.find((attribute) => attribute.name === "id");
-		if (id && typeof id.value === "string") {
-			const taken = new Set<string>();
-			for (const match of source.matchAll(/\bid="([^"]+)"/g)) taken.add(match[1]);
-			let suffix = 2;
-			while (taken.has(`${id.value}-${suffix}`)) suffix++;
-			text = text.replace(`id="${id.value}"`, `id="${id.value}-${suffix}"`);
-		}
+		const taken = new Set([...source.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+		text = uniqueIds(text, taken);
 		const x = node.attributes.find((attribute) => attribute.name === "x");
 		const widthAttribute = node.attributes.find((attribute) => attribute.name === "w");
 		if (node.tag === "Frame" && typeof x?.value === "number" && typeof widthAttribute?.value === "number") {
@@ -239,8 +224,22 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 		}
 	}
 	const parent = parentPath(path);
-	const index = Number(path.split(".").pop()) + 1;
+	const index = childIndex(path) + 1;
 	return insertNode(source, parent, index, text);
+}
+
+/** Changes the component of an instance. The props of the old component go; the children and `keptAttributes` stay. */
+export function swapComponent(source: string, path: Path, component: string, keptAttributes: string[]): string {
+	const node = mustFind(parse(source), path);
+	const props = node.attributes.filter((attribute) => !keptAttributes.includes(attribute.name));
+	const withoutProps = props.reduce((text, attribute) => removeAttribute(text, path, attribute.name), source);
+	return setTag(withoutProps, path, component);
+}
+
+export function setTag(source: string, path: Path, tag: string): string {
+	const node = mustFind(parse(source), path);
+	const closed = node.selfClosing ? source : splice(source, node.closeStart + 2, node.closeStart + 2 + node.tag.length, tag);
+	return splice(closed, node.start + 1, node.start + 1 + node.tag.length, tag);
 }
 
 // ── Classes ─────────────────────────────────────────────────────
@@ -291,7 +290,7 @@ export function wrapNodes(source: string, paths: Path[], open: string): { source
 	if (paths.some((path) => parentPath(path) !== parent)) throw new Error("select siblings to group them");
 	const sorted = removalOrder(paths).reverse();
 	const texts = sorted.map((sortedPath) => nodeSource(source, sortedPath));
-	const first = Number(sorted[0].split(".").pop());
+	const first = childIndex(sorted[0]);
 	let next = source;
 	for (const removedPath of removalOrder(paths)) next = removeNode(next, removedPath);
 	const tag = /^<([\w.-]+)/.exec(open)?.[1] ?? "div";
@@ -303,11 +302,12 @@ export function wrapNodes(source: string, paths: Path[], open: string): { source
 export function unwrapNode(source: string, path: Path): { source: string; path: Path } {
 	const designTree = parse(source);
 	const node = mustFind(designTree, path);
+	if (node.children.some((child) => child.type === "text")) throw new Error(`<${node.tag}> has its own text; move the text into a layer first`);
 	const children = elements(node.children);
 	if (children.length === 0) return { source: removeNode(source, path), path: parentPath(path) ?? "0" };
 	const texts = children.map((child) => nodeText(source, child));
 	const parent = parentPath(path);
-	const index = Number(path.split(".").pop());
+	const index = childIndex(path);
 	let next = removeNode(source, path);
 	for (let textIndex = texts.length - 1; textIndex >= 0; textIndex--) next = insertNode(next, parent, index, texts[textIndex]).source;
 	return { source: next, path: childPath(parent, index) };
@@ -332,6 +332,6 @@ export function uniqueIds(text: string, taken: Set<string>): string {
 export function insertMany(source: string, parent: Path | null, index: number, text: string): { source: string; paths: Path[] } {
 	const count = elements(parse(text).children).length;
 	const { source: next, path } = insertNode(source, parent, index, text.trim());
-	const first = Number(path.split(".").pop());
+	const first = childIndex(path);
 	return { source: next, paths: Array.from({ length: count }, (_, index) => childPath(parent, first + index)) };
 }

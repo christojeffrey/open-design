@@ -1,15 +1,16 @@
+import { useAtomValue } from "jotai";
 import { type ElementNode, type Path, stringAttribute, elementText, walk } from "../../core/parse";
 import { findFrame } from "../../core/project";
 import { resolveGoto } from "../../core/render";
 import { startPlay } from "../actions";
-import { select, useStore } from "../store";
+import { pageNameAtom, pagesAtom, projectAtom, select } from "../project.atoms";
 import { Icon, PanelSection, Select } from "../ui";
 import { Labeled, setOrRemove } from "./fields";
 
 export function PrototypeTab({ path, node }: { path: Path; node: ElementNode }) {
-	const pages = useStore((state) => state.pages);
-	const pageName = useStore((state) => state.page);
-	const project = useStore((state) => state.project);
+	const pages = useAtomValue(pagesAtom);
+	const pageName = useAtomValue(pageNameAtom);
+	const project = useAtomValue(projectAtom);
 	if (node.tag === "Frame") {
 		const key = `${pageName}#${stringAttribute(node, "id")}`;
 		const incoming: { page: string; path: Path; line: number; label: string }[] = [];

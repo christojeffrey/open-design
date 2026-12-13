@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { setHost } from "../boxes";
-import { bumpLayout } from "../store";
+import { bumpLayout } from "../ui.atoms";
 
 type Props = {
 	/** The root path of this box, to find its content from the overlay. */
