@@ -215,6 +215,8 @@ export function Canvas() {
 		if (editing || event.button === 2) return;
 		const target = eventElement(event.target);
 		if (!target || target.closest(".inline-edit")) return;
+		// An inspector field saves on blur, and it must save to the layer that is selected before this press selects another.
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 		canvasRef.current?.setPointerCapture(event.pointerId);
 		setState({ menu: null });
 		const worldPoint = toWorld(event.clientX, event.clientY);
