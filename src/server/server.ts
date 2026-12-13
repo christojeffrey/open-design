@@ -10,7 +10,7 @@ import { SYSTEM_PAGE, type Variable, colorVariables, systemCss } from "../core/t
 import { type CssCompiler, createCssCompiler } from "./css";
 import { colorTokens, importSystemFromCss } from "./import-tokens";
 
-export type ServerOptions = { root: string; port?: number; watchFiles?: boolean };
+export type ServerOptions = { root: string; host?: string; port?: number; watchFiles?: boolean };
 
 type Config = { css: string | null };
 
@@ -259,9 +259,10 @@ export async function startServer(options: ServerOptions) {
 	const poll = watching ? setInterval(rescan, 500) : null;
 
 	enterCheckout();
+	const host = options.host ?? "127.0.0.1";
 	const server = Bun.serve({
-		// Bun listens on every network by default, which lets other devices read and write the design files.
-		hostname: "127.0.0.1",
+		// The server has no login, so other devices reach it only when the user names a host.
+		hostname: host,
 		port: options.port ?? 4400,
 		development: { hmr: false, console: false },
 		routes: {
@@ -394,7 +395,8 @@ export async function startServer(options: ServerOptions) {
 	});
 
 	return {
-		url: `http://localhost:${server.port}`,
+		// `0.0.0.0` listens on every address, so it is not one that a browser can open.
+		url: `http://${host === "127.0.0.1" || host === "0.0.0.0" ? "localhost" : host}:${server.port}`,
 		project,
 		/** Resolves when the CSS has the classes of every rendered frame, not only those of the files. */
 		framesScanned: () => framesScanned,

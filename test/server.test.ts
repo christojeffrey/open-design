@@ -53,7 +53,7 @@ describe("editor page", () => {
 	test("loads its script and style when the CLI runs outside the checkout", async () => {
 		const folder = mkdtempSync(join(tmpdir(), "open-design-"));
 		writeFileSync(join(folder, "home.design.jsx"), pageWithBox(13));
-		const cli = Bun.spawn([process.execPath, CLI, "dev", "."], { cwd: folder, env: { ...process.env, PORT: "0" }, stdout: "pipe", stderr: "ignore" });
+		const cli = Bun.spawn([process.execPath, CLI, "dev", ".", "--port", "0"], { cwd: folder, stdout: "pipe", stderr: "ignore" });
 		stop = () => cli.kill();
 		const reader = cli.stdout.getReader();
 		const url = /http:\S+/.exec(new TextDecoder().decode((await reader.read()).value))?.[0] ?? "";
