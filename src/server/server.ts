@@ -53,6 +53,14 @@ function frameDocument(body: string, cssVersion: number, theme = ""): string {
 	return `<!doctype html><html class="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/api/css?v=${cssVersion}"><style>${FRAME_STYLE}</style></head><body>${body}</body></html>`;
 }
 
+/** All frames share one canvas document, so width queries and viewport units must follow each frame's container. */
+export function containerCss(css: string): string {
+	return css
+		.replace(/@media \((width [<>]=? [^)]+)\)/g, "@container ($1)")
+		// Declarations only: a selector such as `.h-\[50vh\]` must keep its name.
+		.replace(/^\s*[\w-]+: [^{}]*;$/gm, (declaration) => declaration.replace(/(\d)[dsl]?v([wh])\b/g, "$1cq$2"));
+}
+
 /**
  * Bun bundles the editor on its first request and puts the working directory into the script and style URLs, which
  * gives a blank page from a folder outside the checkout. The `open-design` executable has the editor bundled already.
@@ -269,8 +277,10 @@ export async function startServer(options: ServerOptions) {
 				}),
 			// Each frame is an iframe that loads this CSS. The current version can be cached, so the browser fetches it once.
 			"/api/css": (request) => {
-				const current = new URL(request.url).searchParams.get("v") === String(cssVersion);
-				return new Response(css, { headers: { "content-type": "text/css", "cache-control": current ? "private, max-age=31536000, immutable" : "no-store" } });
+				const { searchParams } = new URL(request.url);
+				const current = searchParams.get("v") === String(cssVersion);
+				const body = searchParams.has("frameUnits") ? containerCss(css) : css;
+				return new Response(body, { headers: { "content-type": "text/css", "cache-control": current ? "private, max-age=31536000, immutable" : "no-store" } });
 			},
 			"/api/frame-shell": () => new Response(frameDocument("", cssVersion), { headers: { "content-type": "text/html" } }),
 			"/api/page/:name": {

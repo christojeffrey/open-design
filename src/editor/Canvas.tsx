@@ -6,6 +6,7 @@ import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
 import { FrameLayer } from "./canvas/FrameLayer";
+import { FrameWorld } from "./canvas/FrameWorld";
 import { useHeldKeys, useWheelNavigation } from "./canvas/input";
 import { type Measure, measureLines } from "./canvas/measure";
 import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/Overlays";
@@ -59,6 +60,7 @@ export function Canvas() {
 	const [createRect, setCreateRect] = useState<Rect | null>(null);
 	const [guides, setGuides] = useState<Guide[]>([]);
 	const [drop, setDrop] = useState<Drop>(null);
+	const [frameWorld, setFrameWorld] = useState<HTMLElement | null>(null);
 	/** The inline editor. `fresh` marks text that a tool just placed: its edit joins the insert in one undo step. */
 	const [editing, setEditing] = useState<{ path: Path; value: string; attribute: "text" | "name"; fresh?: boolean } | null>(null);
 	const { space, alt } = useHeldKeys();
@@ -565,8 +567,9 @@ export function Canvas() {
 						/>
 					);
 				})}
-				<FrameLayer key={pageName} items={items} cssVersion={cssVersion} view={currentView} canvasSize={size} offsetOf={moved} pinnedRoots={pinnedRoots} onMeasure={measureFrame} />
+				<FrameLayer key={pageName} items={items} world={frameWorld} view={currentView} canvasSize={size} offsetOf={moved} pinnedRoots={pinnedRoots} onMeasure={measureFrame} />
 			</div>
+			<FrameWorld cssVersion={cssVersion} view={currentView} onWorldReady={setFrameWorld} />
 
 			{currentView.zoom >= 8 && prefs.pixelGrid && <div className="pixel-grid" style={{ backgroundSize: `${currentView.zoom}px ${currentView.zoom}px`, backgroundPosition: `${currentView.x}px ${currentView.y}px` }} />}
 
