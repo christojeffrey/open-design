@@ -102,6 +102,14 @@ describe("edit", () => {
 		expect(next).toContain('<Button goto="#done">Receive</Button>');
 	});
 
+	test("a valueless attribute can be replaced and removed without joining its neighbors", () => {
+		const source = `<h1 hidden locked class="a">Title</h1>\n`;
+		const replaced = setAttribute(source, "0", "hidden", "until-found");
+		const removed = removeAttribute(source, "0", "hidden");
+		expect(replaced).toBe(`<h1 hidden="until-found" locked class="a">Title</h1>\n`);
+		expect(removed).toBe(`<h1 locked class="a">Title</h1>\n`);
+	});
+
 	test("setText changes the text only", () => {
 		const next = setText(PAGE, "0.0.0.0", "Receive TO-0042");
 		expect(next).toBe(PAGE.replace("Receive Transfer Order", "Receive TO-0042"));

@@ -146,14 +146,16 @@ export function parse(source: string): DesignTree {
 			const attributeStart = pos;
 			const name = readName();
 			let value: AttributeValue = true;
+			let attributeEnd = pos;
 			skipSpace();
 			if (source[pos] === "=") {
 				pos++;
 				skipSpace();
 				value = readAttributeValue();
+				attributeEnd = pos;
 			}
 			if (attributes.some((attribute) => attribute.name === name)) fail(`attribute ${name} is set twice`, attributeStart);
-			attributes.push({ name, value, start: attributeStart, end: pos });
+			attributes.push({ name, value, start: attributeStart, end: attributeEnd });
 		}
 		const openTagClose = pos;
 		pos++; // >
