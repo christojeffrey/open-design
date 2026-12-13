@@ -171,7 +171,12 @@ fn open_from_menu(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    let runtime = tauri_runtime_cef::Cef::default();
+    #[cfg(not(target_os = "macos"))]
+    let runtime = tauri_runtime_wry::Wry::default();
     let app = tauri::Builder::default()
+        .runtime(runtime)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
