@@ -21,7 +21,7 @@ import {
 import { type ElementNode, type Path, ParseError, numberAttribute, stringAttribute, childPath, elements, isComponentTag, nodeAt, parentPath, parse, isWithin, hasAttribute, childIndex } from "../core/parse";
 import { COMPONENTS_PAGE, PAGE_SUFFIX, type Page } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { type Rect, worldRect } from "./boxes";
+import { type Rect, containsPoint, worldRect } from "./boxes";
 import { type SectionBox, bounds, layoutPage } from "./layout";
 import { createPage } from "./pages";
 import { edit } from "./page-edits";
@@ -383,7 +383,7 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 	const { sections } = layoutPage(page, store.get(projectAtom), new Map());
 	const selection = store.get(primarySelectionAtom);
 	const inside = at
-		? sections.find((sectionBox) => at.x >= sectionBox.x && at.y >= sectionBox.y && at.x < sectionBox.x + sectionBox.w && at.y < sectionBox.y + sectionBox.h)
+		? sections.find((sectionBox) => containsPoint(sectionBox, at.x, at.y))
 		: sections.find((sectionBox) => selection && isWithin(selection, sectionBox.path));
 	const section = inside && pageNode(inside.path, page);
 	if (inside && section) {
