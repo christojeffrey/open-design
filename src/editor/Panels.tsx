@@ -1,7 +1,6 @@
-/** Top bar, floating toolbar, problems, source panel, play mode and panel resizers. */
+/** Top bar, floating toolbar, problems, play mode and panel resizers. */
 import { useEffect, useRef, useState } from "react";
-import { nodeAt } from "../core/parse";
-import { PAGE_SUFFIX, type Page, findFrame, renderFrameHtml } from "../core/project";
+import { PAGE_SUFFIX, findFrame, renderFrameHtml } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { fitView, insertComponent, insertTarget, selectionBounds, setTool, startPlay, zoomBy, zoomTo } from "./actions";
 import { keyLabel, command } from "./commands";
@@ -9,7 +8,7 @@ import { FrameView } from "./FrameView";
 import { goToLine } from "./Layers";
 import { commandItem, mainMenu } from "./Menus";
 import { useProblems } from "./problems";
-import { type Tool, DEFAULT_PREFS, currentPage, getState, primarySelection, setPrefs, setState, useStore } from "./store";
+import { type Tool, DEFAULT_PREFS, getState, setPrefs, setState, useStore } from "./store";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
 
@@ -77,8 +76,6 @@ export function TopBar() {
 						commandItem("view.layoutGrids"),
 						commandItem("view.dotGrid"),
 						commandItem("view.snap"),
-						"separator",
-						commandItem("view.source"),
 					])
 				}
 			>
@@ -205,18 +202,18 @@ export function ProblemsPanel() {
 }
 
 /** A drag handle that changes one panel size. */
-export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: "leftWidth" | "rightWidth" | "sourceHeight"; axis: "x" | "y"; invert?: boolean; min: number; max: number }) {
+export function Resizer({ prefKey, invert, min, max }: { prefKey: "leftWidth" | "rightWidth"; invert?: boolean; min: number; max: number }) {
 	const start = useRef<{ at: number; value: number } | null>(null);
 	return (
 		<div
-			className={`resizer ${axis}`}
+			className="resizer"
 			onPointerDown={(event) => {
 				event.currentTarget.setPointerCapture(event.pointerId);
-				start.current = { at: axis === "x" ? event.clientX : event.clientY, value: getState().prefs[prefKey] };
+				start.current = { at: event.clientX, value: getState().prefs[prefKey] };
 			}}
 			onPointerMove={(event) => {
 				if (!start.current) return;
-				const delta = (axis === "x" ? event.clientX : event.clientY) - start.current.at;
+				const delta = event.clientX - start.current.at;
 				const value = Math.round(Math.min(max, Math.max(min, start.current.value + (invert ? -delta : delta))));
 				setPrefs({ [prefKey]: value });
 			}}
@@ -225,92 +222,6 @@ export function Resizer({ prefKey, axis, invert, min, max }: { prefKey: "leftWid
 			}}
 			onDoubleClick={() => setPrefs({ [prefKey]: DEFAULT_PREFS[prefKey] })}
 		/>
-	);
-}
-
-const SOURCE_LINE_HEIGHT = 18;
-const LINE_OVERSCAN = 20;
-
-export function SourcePanel() {
-	const page = useStore(currentPage);
-	const selection = useStore(primarySelection);
-	const open = useStore((state) => state.prefs.showSource);
-	const height = useStore((state) => state.prefs.sourceHeight);
-	const node = page?.designTree && selection ? nodeAt(page.designTree, selection) : undefined;
-	const from = node?.line ?? 0;
-	const to = node?.endLine ?? 0;
-
-	if (!page) return null;
-	const { error } = page;
-	const lines = page.text.split("\n");
-	return (
-		<div className={`source${open ? "" : " closed"}`} style={open ? { height } : undefined}>
-			{open && <Resizer prefKey="sourceHeight" axis="y" invert min={80} max={600} />}
-			<div className="source-head">
-				<button type="button" className="source-toggle" onClick={() => setPrefs({ showSource: !open })} title="Source (⌘J)">
-					<Icon name={open ? "ChevronDown" : "ChevronUp"} size={12} />
-					<Icon name="Code" size={12} />
-					<span className="mono">
-						{page.name}
-						{PAGE_SUFFIX}
-						{node ? `:${from}` : ""}
-					</span>
-				</button>
-				{error && (
-					<button
-						type="button"
-						className="parse-error"
-						onClick={() => {
-							setPrefs({ showSource: true });
-							requestAnimationFrame(() => {
-								const body = document.querySelector(".source-body");
-								if (body) body.scrollTop = (error.line - 1) * SOURCE_LINE_HEIGHT - body.clientHeight / 2;
-							});
-						}}
-					>
-						<Icon name="CircleX" size={12} />
-						Line {error.line}: {error.message}. The canvas shows the last good version.
-					</button>
-				)}
-				<span className="spacer" />
-				{open && <span className="muted">{plural(lines.length, "line")} · edits here come from the file; edit it in any editor</span>}
-			</div>
-			{open && <SourceLines page={page} lines={lines} from={from} to={to} height={height} />}
-		</div>
-	);
-}
-
-/** A page file has thousands of lines, and rendering them all takes half a second on each edit. */
-function SourceLines({ page, lines, from, to, height }: { page: Page; lines: string[]; from: number; to: number; height: number }) {
-	const ref = useRef<HTMLDivElement>(null);
-	const [scrollTop, setScrollTop] = useState(0);
-	const firstIndex = Math.max(0, Math.floor(scrollTop / SOURCE_LINE_HEIGHT) - LINE_OVERSCAN);
-	const endIndex = Math.min(lines.length, Math.ceil((scrollTop + height) / SOURCE_LINE_HEIGHT) + LINE_OVERSCAN);
-
-	useEffect(() => {
-		const body = ref.current;
-		if (!body || !from) return;
-		const top = (from - 1) * SOURCE_LINE_HEIGHT;
-		if (top < body.scrollTop) body.scrollTop = top;
-		else if (top + SOURCE_LINE_HEIGHT > body.scrollTop + body.clientHeight) body.scrollTop = top + SOURCE_LINE_HEIGHT - body.clientHeight;
-	}, [from, page.name]);
-
-	return (
-		<div className="source-body" ref={ref} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
-			<div style={{ height: firstIndex * SOURCE_LINE_HEIGHT }} />
-			{lines.slice(firstIndex, endIndex).map((line, offset) => {
-				const lineNumber = firstIndex + offset + 1;
-				const on = lineNumber >= from && lineNumber <= to;
-				const bad = page.error?.line === lineNumber;
-				return (
-					<div key={lineNumber} data-line={lineNumber} className={`src-line${on ? " on" : ""}${bad ? " bad" : ""}`} style={{ height: SOURCE_LINE_HEIGHT }} onClick={() => goToLine(page.name, lineNumber)}>
-						<span className="ln">{lineNumber}</span>
-						<span className="code">{line || " "}</span>
-					</div>
-				);
-			})}
-			<div style={{ height: (lines.length - endIndex) * SOURCE_LINE_HEIGHT }} />
-		</div>
 	);
 }
 

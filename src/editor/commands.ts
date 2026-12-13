@@ -161,7 +161,6 @@ export const COMMANDS: Command[] = [
 	},
 	{ id: "view.left", label: "Left panel", group: "View", keys: ["alt+mod+1"], ...togglePref("showLeft") },
 	{ id: "view.right", label: "Right panel", group: "View", keys: ["alt+mod+2"], ...togglePref("showRight") },
-	{ id: "view.source", label: "Source panel", group: "View", keys: ["mod+j"], ...togglePref("showSource") },
 	{ id: "view.problems", label: "Problems", group: "View", keys: ["shift+mod+m"], run: () => setState({ showProblems: !getState().showProblems }) },
 	{ id: "view.play", label: "Play prototype", group: "View", keys: ["p"], run: startPlay },
 
