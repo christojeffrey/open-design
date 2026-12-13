@@ -1,24 +1,17 @@
-/** The URL hash names the page and the primary selection, so a reload or a shared link shows the same layer. */
 import { getDefaultStore } from "jotai";
 import type { Path } from "../core/parse";
-import { pageNameAtom, pagesAtom, primarySelectionAtom, selectedPathsAtom } from "./project.atoms";
+import { findPage, pageNameAtom, primarySelectionAtom, selectedPathsAtom } from "./project.atoms";
 
-export function readHash(): { page: string | null; selection: Path | null } {
+export function readHash(): { pageName: string | null; path: Path | null } {
 	// The tests run without a browser, which has no location.
-	if (typeof location === "undefined") return { page: null, selection: null };
-	const params = new URLSearchParams(location.hash.slice(1));
-	return { page: params.get("page"), selection: params.get("node") };
+	if (typeof location === "undefined") return { pageName: null, path: null };
+	const hashText = location.hash.slice(1);
+	const params = new URLSearchParams(hashText);
+	return { pageName: params.get("page"), path: params.get("node") };
 }
 
-function writeHash(): void {
-	const store = getDefaultStore();
-	const params = new URLSearchParams({ page: store.get(pageNameAtom) });
-	const selection = store.get(primarySelectionAtom);
-	if (selection) params.set("node", selection);
-	history.replaceState(null, "", `#${params}`);
-}
-
-export function writeHashOnPageOrSelectionChange(): void {
+/** The URL hash names the page and the primary selection, so a reload or a shared link shows the same layer. */
+export function followSelectionInHash(): void {
 	const store = getDefaultStore();
 	store.sub(pageNameAtom, writeHash);
 	store.sub(primarySelectionAtom, writeHash);
@@ -26,9 +19,19 @@ export function writeHashOnPageOrSelectionChange(): void {
 
 export function followHash(): void {
 	const store = getDefaultStore();
-	const { page, selection } = readHash();
-	if (!page || !store.get(pagesAtom).some((candidatePage) => candidatePage.name === page)) return;
-	if (page === store.get(pageNameAtom) && selection === store.get(primarySelectionAtom)) return;
-	store.set(pageNameAtom, page);
-	store.set(selectedPathsAtom, selection ? [selection] : []);
+	const { pageName, path } = readHash();
+	if (!pageName || !findPage(pageName)) return;
+	if (pageName === store.get(pageNameAtom) && path === store.get(primarySelectionAtom)) return;
+	store.set(pageNameAtom, pageName);
+	const selectedPaths = path ? [path] : [];
+	store.set(selectedPathsAtom, selectedPaths);
+}
+
+function writeHash(): void {
+	const store = getDefaultStore();
+	const pageName = store.get(pageNameAtom);
+	const params = new URLSearchParams({ page: pageName });
+	const path = store.get(primarySelectionAtom);
+	if (path) params.set("node", path);
+	history.replaceState(null, "", `#${params}`);
 }

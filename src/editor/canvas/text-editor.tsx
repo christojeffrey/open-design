@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Rect } from "../boxes";
-import type { useInlineEditor } from "./inline-edit";
+import type { TextEditorProps } from "./text-editor.types";
 
 const COPIED_STYLES = [
 	"fontFamily", "fontSize", "fontStyle", "fontWeight", "fontStretch", "fontVariantNumeric", "lineHeight", "letterSpacing", "wordSpacing",
@@ -13,15 +12,6 @@ export function isStyledElement(element: Element | null): element is HTMLElement
 	return element !== null && "style" in element;
 }
 
-type TextEditorProps = {
-	/** The element whose text is edited. Its own text is hidden while the editor is open. */
-	element: HTMLElement | SVGElement;
-	screenRect: Rect;
-	zoom: number;
-	inlineEditor: ReturnType<typeof useInlineEditor>;
-};
-
-/** Edits the text of a layer with the look that the text has in its frame. */
 export function TextEditor({ element, screenRect, zoom, inlineEditor }: TextEditorProps) {
 	const { editing, setEditing, commit, cancel } = inlineEditor;
 	const value = editing?.value ?? "";
@@ -53,6 +43,7 @@ export function TextEditor({ element, screenRect, zoom, inlineEditor }: TextEdit
 	const isSingleLine = textRange.getClientRects().length <= 1;
 	const width = screenRect.w / zoom;
 	const size = isSingleLine ? { minWidth: width, whiteSpace: "nowrap" as const } : { width };
+	const style = { ...copiedStyle, ...size, left: screenRect.x, top: screenRect.y, minHeight: screenRect.h / zoom, transform: `scale(${zoom})`, outlineWidth: 1.5 / zoom };
 
 	return (
 		<div
@@ -60,7 +51,7 @@ export function TextEditor({ element, screenRect, zoom, inlineEditor }: TextEdit
 			className="inline-edit inline-text"
 			contentEditable="plaintext-only"
 			suppressContentEditableWarning
-			style={{ ...copiedStyle, ...size, left: screenRect.x, top: screenRect.y, minHeight: screenRect.h / zoom, transform: `scale(${zoom})`, outlineWidth: 1.5 / zoom }}
+			style={style}
 			onInput={(event) => {
 				const typed = (event.currentTarget.textContent ?? "").replaceAll("\n", " ");
 				if (editing) setEditing({ ...editing, value: typed });

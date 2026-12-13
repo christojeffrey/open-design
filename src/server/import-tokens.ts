@@ -1,40 +1,104 @@
-/** Builds a system page from the variables of the project CSS. Server only: it reads files. */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { VariableType } from "../core/tokens";
+import type { ColorToken, VariableType } from "../core/tokens";
 
-function readCssWithImports(path: string, seen = new Set<string>()): string {
-	if (seen.has(path) || !existsSync(path)) return "";
-	seen.add(path);
+export function importSystemFromCss(cssPath: string): string {
+	const css = readCssWithImports(cssPath);
+	const rootBody = selectorBodies(css, /:root/);
+	const darkBody = selectorBodies(css, /\.dark/);
+	const light = cssVariables(rootBody);
+	const dark = cssVariables(darkBody);
+	const lightDarkVariableLines: string[] = [];
+	const otherVariableLines: string[] = [];
+	for (const [name, value] of light) {
+		const type = guessType(name, value);
+		const darkValue = dark.get(name);
+		if (type === "color") {
+			lightDarkVariableLines.push(`\t<Variable name="${name}" type="color" light="${value}" dark="${darkValue ?? value}" />`);
+		} else if (darkValue && darkValue !== value) {
+			lightDarkVariableLines.push(`\t<Variable name="${name}" type="${type}" light="${value}" dark="${darkValue}" />`);
+		} else {
+			const singleQuotedValue = value.replace(/"/g, "'");
+			otherVariableLines.push(`\t<Variable name="${name}" type="${type}" value="${singleQuotedValue}" />`);
+		}
+	}
+	const parts = [`{/* Imported from ${cssPath}. These values override the project CSS in every frame. */}`];
+	const lightDarkLines = lightDarkVariableLines.join("\n");
+	parts.push(`<Collection name="Color" modes="light dark">\n${lightDarkLines}\n</Collection>`);
+	if (otherVariableLines.length) {
+		const otherLines = otherVariableLines.join("\n");
+		parts.push(`<Collection name="Other">\n${otherLines}\n</Collection>`);
+	}
+	return `${parts.join("\n\n")}\n`;
+}
+
+/**
+ * The color tokens a frame can use. Light values only.
+ * A system page variable wins over a project CSS token.
+ */
+export function colorTokens(cssPath: string | null, systemColors: ColorToken[]): ColorToken[] {
+	const tokens = new Map<string, string>();
+	if (cssPath) {
+		const css = readCssWithImports(cssPath);
+		const rootBody = selectorBodies(css, /:root/);
+		const themeBody = selectorBodies(css, /@theme(\s+inline)?/);
+		const root = cssVariables(rootBody);
+		const theme = cssVariables(themeBody);
+		const followCssVariable = (value: string, depth = 0): string => {
+			const reference = /^var\(--([\w-]+)\)$/.exec(value);
+			if (!reference || depth > 8) return value;
+			const referenced = root.get(reference[1]) ?? theme.get(reference[1]) ?? value;
+			return followCssVariable(referenced, depth + 1);
+		};
+		for (const [name, value] of theme) {
+			if (!name.startsWith("color-") || /-\d{2,3}$/.test(name)) continue;
+			const tokenName = name.slice("color-".length);
+			const tokenValue = followCssVariable(value);
+			tokens.set(tokenName, tokenValue);
+		}
+	}
+	for (const variable of systemColors) tokens.set(variable.name, variable.value);
+	return [...tokens].map(([name, value]) => ({ name, value })).sort((first, second) => first.name.localeCompare(second.name));
+}
+
+function readCssWithImports(path: string, seenPaths = new Set<string>()): string {
+	if (seenPaths.has(path) || !existsSync(path)) return "";
+	seenPaths.add(path);
 	const css = readFileSync(path, "utf8");
-	return css.replace(/@import\s+["']([^"']+)["'][^;]*;/g, (all, target: string) => {
-		if (!target.startsWith(".")) return "";
-		return readCssWithImports(resolve(dirname(path), target), seen);
+	return css.replace(/@import\s+["']([^"']+)["'][^;]*;/g, (_importStatement, importPath: string) => {
+		if (!importPath.startsWith(".")) return "";
+		const folder = dirname(path);
+		const resolvedPath = resolve(folder, importPath);
+		return readCssWithImports(resolvedPath, seenPaths);
 	});
 }
 
-function declarations(block: string): Map<string, string> {
-	const vars = new Map<string, string>();
-	const clean = block.replace(/\/\*[\s\S]*?\*\//g, "");
-	for (const match of clean.matchAll(/--([a-z][\w-]*)\s*:\s*([^;]+);/g)) vars.set(match[1], match[2].replace(/\s+/g, " ").trim());
-	return vars;
+function cssVariables(block: string): Map<string, string> {
+	const variables = new Map<string, string>();
+	const withoutComments = block.replace(/\/\*[\s\S]*?\*\//g, "");
+	for (const match of withoutComments.matchAll(/--([a-z][\w-]*)\s*:\s*([^;]+);/g)) {
+		const value = match[2].replace(/\s+/g, " ").trim();
+		variables.set(match[1], value);
+	}
+	return variables;
 }
 
-function blocks(css: string, selector: RegExp): string {
-	let out = "";
-	const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
-	for (const match of clean.matchAll(new RegExp(`(^|[}\\s])${selector.source}\\s*\\{`, "g"))) {
+function selectorBodies(css: string, selector: RegExp): string {
+	let bodies = "";
+	const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+	const blockOpening = new RegExp(`(^|[}\\s])${selector.source}\\s*\\{`, "g");
+	for (const match of withoutComments.matchAll(blockOpening)) {
 		let depth = 1;
-		let position = (match.index ?? 0) + match[0].length;
+		let position = match.index + match[0].length;
 		const start = position;
-		while (position < clean.length && depth > 0) {
-			if (clean[position] === "{") depth++;
-			if (clean[position] === "}") depth--;
+		while (position < withoutComments.length && depth > 0) {
+			if (withoutComments[position] === "{") depth++;
+			if (withoutComments[position] === "}") depth--;
 			position++;
 		}
-		out += clean.slice(start, position - 1);
+		bodies += withoutComments.slice(start, position - 1);
 	}
-	return out;
+	return bodies;
 }
 
 function guessType(name: string, value: string): VariableType {
@@ -43,51 +107,4 @@ function guessType(name: string, value: string): VariableType {
 	if (name.startsWith("font") || /,/.test(value)) return "font";
 	if (/^-?[\d.]+$/.test(value)) return "number";
 	return "string";
-}
-
-/** A system page made from the `:root` and `.dark` variables of a CSS file and its local imports. */
-export function importSystemFromCss(cssPath: string): string {
-	const css = readCssWithImports(cssPath);
-	const light = declarations(blocks(css, /:root/));
-	const dark = declarations(blocks(css, /\.dark/));
-	const colors: string[] = [];
-	const other: string[] = [];
-	for (const [name, value] of light) {
-		const type = guessType(name, value);
-		const darkValue = dark.get(name);
-		if (type === "color") {
-			colors.push(`\t<Variable name="${name}" type="color" light="${value}" dark="${darkValue ?? value}" />`);
-		} else if (darkValue && darkValue !== value) {
-			colors.push(`\t<Variable name="${name}" type="${type}" light="${value}" dark="${darkValue}" />`);
-		} else {
-			other.push(`\t<Variable name="${name}" type="${type}" value="${value.replace(/"/g, "'")}" />`);
-		}
-	}
-	const parts = [`{/* Imported from ${cssPath}. These values override the project CSS in every frame. */}`];
-	parts.push(`<Collection name="Color" modes="light dark">\n${colors.join("\n")}\n</Collection>`);
-	if (other.length) parts.push(`<Collection name="Other">\n${other.join("\n")}\n</Collection>`);
-	return `${parts.join("\n\n")}\n`;
-}
-
-/**
- * The color tokens a frame can use, with their light values: `--color-*` of the project CSS `@theme` blocks
- * (and their `:root` values), then the color variables of the system page, which win.
- */
-export function colorTokens(cssPath: string | null, system: { name: string; value: string }[]): { name: string; value: string }[] {
-	const tokens = new Map<string, string>();
-	if (cssPath) {
-		const css = readCssWithImports(cssPath);
-		const root = declarations(blocks(css, /:root/));
-		const theme = declarations(blocks(css, /@theme(\s+inline)?/));
-		const resolveVar = (value: string, depth = 0): string => {
-			const reference = /^var\(--([\w-]+)\)$/.exec(value);
-			if (!reference || depth > 8) return value;
-			return resolveVar(root.get(reference[1]) ?? theme.get(reference[1]) ?? value, depth + 1);
-		};
-		for (const [name, value] of theme) {
-			if (name.startsWith("color-") && !/-\d{2,3}$/.test(name)) tokens.set(name.slice("color-".length), resolveVar(value));
-		}
-	}
-	for (const variable of system) tokens.set(variable.name, variable.value);
-	return [...tokens].map(([name, value]) => ({ name, value })).sort((first, second) => first.name.localeCompare(second.name));
 }

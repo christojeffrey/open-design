@@ -1,142 +1,135 @@
-/** The canvas layout of one page: its sections, frames and component sets. */
+import { framesRightEdge } from "../core/frames";
 import { numberAttribute, stringAttribute, elements, isWithin, hasAttribute } from "../core/parse";
-import { type Page, type Project, componentsSource, renderComponentHtml, renderFrameHtml } from "../core/project";
-import type { FrameInfo } from "../core/render";
-import { SYSTEM_PAGE, renderCollectionBoard, renderTextStylesBoard } from "../core/tokens";
-import type { Rect } from "./boxes";
+import type { ElementNode, Path } from "../core/parse";
+import { type Page, type Project, componentsText, renderComponentHtml, renderFrameHtml } from "../core/project";
+import { type Frame, frameMarkup, variantPropNames } from "../core/render";
+import { TEXT_STYLES_BOARD_PATH, renderCollectionBoard, renderTextStylesBoard } from "../core/boards";
+import { SYSTEM_PAGE } from "../core/tokens";
+import type { Size } from "../core/geometry";
+import { bounds } from "./boxes";
+import type { LayoutBox, LayoutGrid, SectionBox } from "./layout.types";
 
-export type Item = Rect & {
-	root: string;
-	kind: "frame" | "component" | "board";
-	/** Other top-level nodes drawn in this box: the text styles of the system page. */
-	members?: string[];
-	label: string;
-	sub: string;
-	/** Rendering a frame of a large page takes long, so the canvas calls this only for the frames that it shows. */
-	renderHtml: () => string;
-	/** Frame position is set by attributes; a component set without x/y is placed automatically. */
-	autoSize: boolean;
-};
-
-export type SectionBox = Rect & { path: string; name: string };
-
-const SECTION_PAD = 120;
+const SECTION_PADDING = 120;
 const COMPONENT_GAP = 96;
+const BOARD_GAP = 64;
 
-export function layoutPage(page: Page | undefined, project: Project, sizes: Map<string, { w: number; h: number }>): { items: Item[]; sections: SectionBox[] } {
-	if (!page?.designTree) return { items: [], sections: [] };
-	if (page.name === SYSTEM_PAGE) return { items: systemBoards(project, sizes), sections: [] };
-	const items: Item[] = page.frames.map((frame) => ({
-		root: frame.path,
+let htmlProject: Project | null = null;
+let htmlComponentsText = "";
+let htmlByKey = new Map<string, string>();
+/** The HTML of the frames rendered for an earlier project with the same components. */
+let earlierHtmlByKey = new Map<string, string>();
+
+export function layoutPage(page: Page | undefined, project: Project, sizes: Map<Path, Size> = new Map()): { boxes: LayoutBox[]; sections: SectionBox[] } {
+	if (!page?.designTree) return { boxes: [], sections: [] };
+	if (page.name === SYSTEM_PAGE) return { boxes: systemBoards(project, sizes), sections: [] };
+	const frames = frameBoxes(page, project);
+	const topLevelNodes = elements(page.designTree.children);
+	const componentSets = componentSetBoxes(topLevelNodes, frames, project, sizes);
+	const boxes = [...frames, ...componentSets];
+	return { boxes, sections: sectionBoxes(page, boxes) };
+}
+
+/** The layout grid of a frame: `grid="columns:12 gutter:24 margin:80"`. */
+export function readLayoutGrid(value: string | undefined): LayoutGrid | null {
+	if (!value) return null;
+	const readNumber = (key: string, fallback: number) => {
+		const pattern = new RegExp(`${key}:(\\d+)`);
+		const match = pattern.exec(value);
+		return Number(match?.[1] ?? fallback);
+	};
+	const columnCount = readNumber("columns", 12);
+	const columns = Math.max(1, columnCount);
+	const gutter = readNumber("gutter", 24);
+	const margin = readNumber("margin", 0);
+	return { columns, gutter, margin };
+}
+
+function frameBoxes(page: Page, project: Project): LayoutBox[] {
+	return page.frames.map((frame) => ({
+		boxPath: frame.path,
 		kind: "frame",
 		x: frame.x,
 		y: frame.y,
 		w: frame.w,
 		h: frame.h,
 		label: frame.name,
-		sub: `#${frame.id}`,
+		subtitle: `#${frame.id}`,
 		renderHtml: () => cachedFrameHtml(project, page.text, frame),
-		autoSize: false,
 	}));
+}
 
-	const right = items.reduce((max, item) => Math.max(max, item.x + item.w), Number.NEGATIVE_INFINITY);
-	let cursorY = 0;
-	const startX = Number.isFinite(right) ? right + 240 : 0;
-	elements(page.designTree.children).forEach((node, index) => {
+/** A component set without x/y goes in a column to the right of the frames. */
+function componentSetBoxes(topLevelNodes: ElementNode[], frames: LayoutBox[], project: Project, sizes: Map<Path, Size>): LayoutBox[] {
+	const framesRight = framesRightEdge(frames, 0);
+	const columnX = Number.isFinite(framesRight) ? framesRight + 240 : 0;
+	let nextY = 0;
+	const componentSets: LayoutBox[] = [];
+	topLevelNodes.forEach((node, index) => {
 		if (node.tag !== "Component") return;
-		const name = stringAttribute(node, "name") ?? "";
-		const root = String(index);
-		const size = sizes.get(root) ?? { w: 320, h: 120 };
+		const componentName = stringAttribute(node, "name") ?? "";
+		const boxPath = String(index);
+		const size = sizes.get(boxPath) ?? { w: 320, h: 120 };
 		const hasPosition = hasAttribute(node, "x");
-		const x = hasPosition ? numberAttribute(node, "x") : startX;
-		const y = hasPosition ? numberAttribute(node, "y") : cursorY;
-		if (!hasPosition) cursorY += size.h + COMPONENT_GAP;
-		const componentDefinition = project.components.get(name);
-		items.push({
-			root,
-			kind: "component",
-			x,
-			y,
-			w: size.w,
-			h: size.h,
-			label: name,
-			sub: componentDefinition ? componentDefinition.props.filter((prop) => prop.values).map((prop) => prop.name).join(" · ") : "",
-			renderHtml: () => renderComponentHtml(project, name),
-			autoSize: true,
-		});
+		const x = hasPosition ? numberAttribute(node, "x") : columnX;
+		const y = hasPosition ? numberAttribute(node, "y") : nextY;
+		if (!hasPosition) nextY += size.h + COMPONENT_GAP;
+		const componentDefinition = project.components.get(componentName);
+		const propNames = componentDefinition ? variantPropNames(componentDefinition) : [];
+		const subtitle = propNames.join(" · ");
+		const renderHtml = () => renderComponentHtml(project, componentName);
+		componentSets.push({ boxPath, kind: "component", x, y, w: size.w, h: size.h, label: componentName, subtitle, renderHtml });
 	});
+	return componentSets;
+}
 
-	const sections: SectionBox[] = page.sections.map((section) => {
-		const framesBounds = bounds(items.filter((item) => isWithin(item.root, section.path)));
-		if (!framesBounds) return { path: section.path, name: section.name, x: section.x, y: section.y, w: 400, h: 300 };
+function sectionBoxes(page: Page, boxes: LayoutBox[]): SectionBox[] {
+	return page.sections.map((section) => {
+		const boxesInSection = boxes.filter((layoutBox) => isWithin(layoutBox.boxPath, section.path));
+		const contentBounds = bounds(boxesInSection);
+		if (!contentBounds) return { path: section.path, name: section.name, x: section.x, y: section.y, w: 400, h: 300 };
 		return {
 			path: section.path,
 			name: section.name,
-			x: framesBounds.x - SECTION_PAD,
-			y: framesBounds.y - SECTION_PAD,
-			w: framesBounds.w + 2 * SECTION_PAD,
-			h: framesBounds.h + 2 * SECTION_PAD,
+			x: contentBounds.x - SECTION_PADDING,
+			y: contentBounds.y - SECTION_PADDING,
+			w: contentBounds.w + 2 * SECTION_PADDING,
+			h: contentBounds.h + 2 * SECTION_PADDING,
 		};
 	});
-	return { items, sections };
 }
 
-let htmlProject: Project | null = null;
-let htmlComponents = "";
-/** The HTML of the frames rendered for `htmlProject`, by frame key. */
-let htmlByKey = new Map<string, string>();
-/** The HTML of the frames rendered for an earlier project with the same components. */
-let earlierHtmlByKey = new Map<string, string>();
+function systemBoards(project: Project, sizes: Map<Path, Size>): LayoutBox[] {
+	const { system } = project;
+	const boards: LayoutBox[] = [];
+	let y = 0;
+	const addBoard = (boxPath: Path, label: string, subtitle: string, renderHtml: () => string, extraRootPaths?: Path[]) => {
+		const size = sizes.get(boxPath) ?? { w: 600, h: 200 };
+		boards.push({ boxPath, kind: "board", x: 0, y, w: size.w, h: size.h, label, subtitle, renderHtml, extraRootPaths });
+		y += size.h + BOARD_GAP;
+	};
+	for (const collection of system.collections) {
+		const modeNames = collection.modes.join(" · ");
+		addBoard(collection.path, collection.name, modeNames, () => renderCollectionBoard(collection));
+	}
+	const textStylePaths = system.textStyles.map((textStyle) => textStyle.path);
+	const textStylesBoardPath = system.textStyles[0]?.path ?? TEXT_STYLES_BOARD_PATH;
+	addBoard(textStylesBoardPath, "Text styles", `${textStylePaths.length}`, () => renderTextStylesBoard(system), textStylePaths);
+	return boards;
+}
 
-/** An edit changes one frame, so the frames whose source and components stay the same keep their HTML. */
-function cachedFrameHtml(project: Project, pageText: string, frame: FrameInfo): string {
+/** An edit changes one frame, so the frames whose markup and components stay the same keep their HTML. */
+function cachedFrameHtml(project: Project, pageText: string, frame: Frame): string {
 	if (project !== htmlProject) {
-		const components = componentsSource(project);
-		if (components !== htmlComponents) earlierHtmlByKey = new Map();
+		const latestComponentsText = componentsText(project);
+		if (latestComponentsText !== htmlComponentsText) earlierHtmlByKey = new Map();
 		// A project that rendered no frame, such as one that only the problem check saw, keeps the earlier HTML.
 		else if (htmlByKey.size > 0) earlierHtmlByKey = htmlByKey;
 		htmlByKey = new Map();
 		htmlProject = project;
-		htmlComponents = components;
+		htmlComponentsText = latestComponentsText;
 	}
-	const key = `${frame.page}\n${frame.path}\n${pageText.slice(frame.node.start, frame.node.end)}`;
-	const html = htmlByKey.get(key) ?? earlierHtmlByKey.get(key) ?? renderFrameHtml(project, frame);
-	htmlByKey.set(key, html);
+	const htmlCacheKey = `${frame.pageName}\n${frame.path}\n${frameMarkup(pageText, frame)}`;
+	const html = htmlByKey.get(htmlCacheKey) ?? earlierHtmlByKey.get(htmlCacheKey) ?? renderFrameHtml(project, frame);
+	htmlByKey.set(htmlCacheKey, html);
 	return html;
-}
-
-export function bounds(rects: Rect[]): Rect | null {
-	if (rects.length === 0) return null;
-	const x1 = Math.min(...rects.map((rect) => rect.x));
-	const y1 = Math.min(...rects.map((rect) => rect.y));
-	const x2 = Math.max(...rects.map((rect) => rect.x + rect.w));
-	const y2 = Math.max(...rects.map((rect) => rect.y + rect.h));
-	return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
-}
-
-export type LayoutGrid = { columns: number; gutter: number; margin: number };
-
-/** The layout grid of a frame: `grid="columns:12 gutter:24 margin:80"`. */
-export function parseGrid(value: string | undefined): LayoutGrid | null {
-	if (!value) return null;
-	const field = (key: string, fallback: number) => Number(new RegExp(`${key}:(\\d+)`).exec(value)?.[1] ?? fallback);
-	return { columns: Math.max(1, field("columns", 12)), gutter: field("gutter", 24), margin: field("margin", 0) };
-}
-
-const BOARD_GAP = 64;
-
-/** The system page shows one board per collection, then one board with all text styles. */
-function systemBoards(project: Project, sizes: Map<string, { w: number; h: number }>): Item[] {
-	const { system } = project;
-	const items: Item[] = [];
-	let y = 0;
-	const add = (root: string, label: string, sub: string, renderHtml: () => string, members?: string[]) => {
-		const size = sizes.get(root) ?? { w: 600, h: 200 };
-		items.push({ root, kind: "board", x: 0, y, w: size.w, h: size.h, label, sub, renderHtml, autoSize: true, members });
-		y += size.h + BOARD_GAP;
-	};
-	for (const collection of system.collections) add(collection.path, collection.name, collection.modes.join(" · "), () => renderCollectionBoard(collection));
-	const styles = system.textStyles.map((textStyle) => textStyle.path);
-	add(system.textStylesPath ?? "text-styles", "Text styles", `${styles.length}`, () => renderTextStylesBoard(system), styles);
-	return items;
 }

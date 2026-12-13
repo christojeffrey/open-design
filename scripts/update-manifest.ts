@@ -8,10 +8,13 @@ if (!tag || !signatureFolder) {
 	console.error("usage: bun scripts/update-manifest.ts <tag> <folder of .sig files>");
 	process.exit(2);
 }
-const platform = (file: string) => ({
-	url: `${REPOSITORY}/releases/download/${tag}/${file}`,
-	signature: readFileSync(join(signatureFolder, `${file}.sig`), "utf8"),
-});
+const platform = (file: string) => {
+	const signaturePath = join(signatureFolder, `${file}.sig`);
+	return {
+		url: `${REPOSITORY}/releases/download/${tag}/${file}`,
+		signature: readFileSync(signaturePath, "utf8"),
+	};
+};
 const manifest = {
 	version: tag.replace(/^v/, ""),
 	platforms: {
@@ -20,4 +23,5 @@ const manifest = {
 		"windows-x86_64": platform("open-design-windows-x64-setup.exe"),
 	},
 };
-console.log(JSON.stringify(manifest, null, 2));
+const manifestText = JSON.stringify(manifest, null, 2);
+console.log(manifestText);

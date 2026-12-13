@@ -8,8 +8,12 @@ import { familySync, MUSL } from "detect-libc";
 
 const outfile = process.argv[2] ?? "dist/open-design";
 const parts: string[] = [process.platform, process.arch];
-if (process.platform === "linux") parts.push(familySync() === MUSL ? "musl" : "gnu");
-else if (process.platform === "win32") parts.push("msvc");
+if (process.platform === "linux") {
+	const libcFamily = familySync();
+	parts.push(libcFamily === MUSL ? "musl" : "gnu");
+} else if (process.platform === "win32") {
+	parts.push("msvc");
+}
 const lightningcssPackage = `lightningcss-${parts.join("-")}`;
 
 const result = await Bun.build({
@@ -24,7 +28,8 @@ const result = await Bun.build({
 			setup(build) {
 				build.onLoad({ filter: /lightningcss[\\/]node[\\/]index\.js$/ }, async (args) => {
 					const source = await Bun.file(args.path).text();
-					const contents = source.replace(/let native;[\s\S]*?\n}\n/, `const native = require(${JSON.stringify(lightningcssPackage)});\n`);
+					const packageLiteral = JSON.stringify(lightningcssPackage);
+					const contents = source.replace(/let native;[\s\S]*?\n}\n/, `const native = require(${packageLiteral});\n`);
 					if (contents === source) throw new Error("lightningcss/node/index.js changed: update scripts/build-cli.ts");
 					return { contents, loader: "js" };
 				});

@@ -1,46 +1,34 @@
 import { useEffect, useRef, useState } from "react";
+import type { FrameDocumentProps } from "./frame-view.types";
 import { bumpLayout } from "./ui.atoms";
-
-type Props = {
-	html: string;
-	cssVersion: number;
-	width: number;
-	height: number;
-	/** Called on a click in the frame, in play mode. */
-	onClick?: (event: MouseEvent, frameDocument: Document) => void;
-	/** Called after each render of the body. */
-	onReady?: (frameDocument: Document) => void;
-	interactive?: boolean;
-};
 
 export function useStylesheetSwap(frameDocument: Document | null, href: string, onSwap: (frameDocument: Document) => void) {
 	useEffect(() => {
 		if (!frameDocument) return;
 		const link = frameDocument.querySelector<HTMLLinkElement>("link[rel=stylesheet]");
-		if (link && !link.href.endsWith(href)) {
-			const next = frameDocument.createElement("link");
-			next.rel = "stylesheet";
-			next.href = href;
-			next.onload = () => {
-				link.remove();
-				onSwap(frameDocument);
-			};
-			link.after(next);
-		}
+		if (!link || link.href.endsWith(href)) return;
+		const nextLink = frameDocument.createElement("link");
+		nextLink.rel = "stylesheet";
+		nextLink.href = href;
+		nextLink.onload = () => {
+			link.remove();
+			onSwap(frameDocument);
+		};
+		link.after(nextLink);
 	}, [frameDocument, href]);
 }
 
-/** One frame in its own document, for play mode. The iframe loads once; later renders replace only its body. */
-export function FrameView({ html, cssVersion, width, height, onClick, onReady, interactive }: Props) {
+/** The iframe loads once; later renders replace only its body. */
+export function FrameDocument({ html, cssVersion, width, height, onClick, onReady }: FrameDocumentProps) {
 	const ref = useRef<HTMLIFrameElement>(null);
 	const [frameDocument, setFrameDocument] = useState<Document | null>(null);
-	const click = useRef(onClick);
-	click.current = onClick;
+	const clickRef = useRef(onClick);
+	clickRef.current = onClick;
 	useEffect(() => {
 		if (!frameDocument) return;
 		if (frameDocument.body.innerHTML !== html) frameDocument.body.innerHTML = html;
 		frameDocument.documentElement.className = frameDocument.body.firstElementChild?.getAttribute("data-theme") ?? "";
-		onReady?.(frameDocument);
+		onReady(frameDocument);
 		bumpLayout();
 	}, [frameDocument, html]);
 
@@ -48,9 +36,9 @@ export function FrameView({ html, cssVersion, width, height, onClick, onReady, i
 
 	useEffect(() => {
 		if (!frameDocument) return;
-		const handler = (event: MouseEvent) => click.current?.(event, frameDocument);
-		frameDocument.addEventListener("click", handler);
-		return () => frameDocument.removeEventListener("click", handler);
+		const forwardClick = (event: MouseEvent) => clickRef.current(event, frameDocument);
+		frameDocument.addEventListener("click", forwardClick);
+		return () => frameDocument.removeEventListener("click", forwardClick);
 	}, [frameDocument]);
 
 	return (
@@ -58,7 +46,7 @@ export function FrameView({ html, cssVersion, width, height, onClick, onReady, i
 			ref={ref}
 			title="frame"
 			src="/api/frame-shell"
-			className={interactive ? "frame-iframe interactive" : "frame-iframe"}
+			className="frame-iframe interactive"
 			style={{ width, height }}
 			onLoad={() => setFrameDocument(ref.current?.contentDocument ?? null)}
 		/>

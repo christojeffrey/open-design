@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, uniqueIds, unwrapNode, wrapNodes, swapComponent } from "../src/core/edit";
+import { duplicateNode, insertMany, insertNode, moveNode, unindentedNodeMarkup, sortForRemoval, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, renameTakenIds, unwrapNode, wrapNodes, swapComponent } from "../src/core/edit";
 import { ParseError, nodeAt, parse, elementText } from "../src/core/parse";
-import { buildProject, checkProject, loadPage, renderFrameHtml } from "../src/core/project";
+import { findProblems } from "../src/core/problems";
+import { buildProject, parsePage, renderFrameHtml } from "../src/core/project";
 
 const COMPONENTS = `<Component name="Button">
 	<Prop name="intent" values="primary secondary" default="secondary" />
@@ -135,13 +136,13 @@ describe("edit", () => {
 	});
 
 	test("moveNode reorders siblings and keeps indent", () => {
-		const { source, path } = moveNode(PAGE, "0.0.0.2.1", "0.0.0.2", 0);
+		const { text: source, path } = moveNode(PAGE, "0.0.0.2.1", "0.0.0.2", 0);
 		expect(path).toBe("0.0.0.2.0");
 		expect(source).toContain('\t\t\t\t<Button intent="primary" goto="#done">Receive</Button>\n\t\t\t\t<Button goto="#done">Cancel</Button>');
 	});
 
 	test("moveNode into another parent reindents", () => {
-		const { source, path } = moveNode(PAGE, "0.0.0.0", "0.0.0.2", 2);
+		const { text: source, path } = moveNode(PAGE, "0.0.0.0", "0.0.0.2", 2);
 		const designTree = parse(source);
 		expect(path).toBe("0.0.0.1.2");
 		expect(nodeAt(designTree, path)?.tag).toBe("h1");
@@ -149,25 +150,25 @@ describe("edit", () => {
 	});
 
 	test("moveNode to a later sibling counts the index before the move", () => {
-		const { source, path } = moveNode(PAGE, "0.0.0.0", "0.0.0", 3);
+		const { text: source, path } = moveNode(PAGE, "0.0.0.0", "0.0.0", 3);
 		const designTree = parse(source);
 		expect(nodeAt(designTree, path)?.tag).toBe("h1");
 		expect(path).toBe("0.0.0.2");
 	});
 
 	test("insertNode into a self-closing element opens it", () => {
-		const { source } = insertNode(PAGE, "0.0.0.1", 0, "<b>x</b>");
+		const { text: source } = insertNode(PAGE, "0.0.0.1", 0, "<b>x</b>");
 		expect(source).toContain('<Field label="Destination bin" placeholder="Select a storage bin">\n\t\t\t\t<b>x</b>\n\t\t\t</Field>');
 	});
 
 	test("duplicateNode on a section gives each of its frames a new id", () => {
-		const { source } = duplicateNode(PAGE, "0");
+		const { text: source } = duplicateNode(PAGE, "0");
 		const ids = [...source.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 
 	test("duplicateNode on a frame gives a new id and moves it right", () => {
-		const { source, path } = duplicateNode(PAGE, "0.1");
+		const { text: source, path } = duplicateNode(PAGE, "0.1");
 		expect(path).toBe("0.2");
 		expect(source).toContain('<Frame id="done-2" name="Done" x={1975} y={0} w={375} h={812}>');
 	});
@@ -185,13 +186,13 @@ describe("structure edits", () => {
 `;
 
 	test("wrapNodes groups siblings in order", () => {
-		const { source, path } = wrapNodes(NESTED_PAGE, ["0.0.2", "0.0.0"], '<div class="flex flex-col">');
+		const { text: source, path } = wrapNodes(NESTED_PAGE, ["0.0.2", "0.0.0"], '<div class="flex flex-col">');
 		expect(path).toBe("0.0.0");
 		expect(source).toContain('\t\t<div class="flex flex-col">\n\t\t\t<p>One</p>\n\t\t\t<p>Three</p>\n\t\t</div>\n\t\t<p>Two</p>');
 	});
 
 	test("unwrapNode puts the children in place of the parent", () => {
-		const { source } = unwrapNode(NESTED_PAGE, "0.0");
+		const { text: source } = unwrapNode(NESTED_PAGE, "0.0");
 		expect(source).toBe('<Frame id="a" x={0} y={0} w={100} h={100}>\n\t<p>One</p>\n\t<p>Two</p>\n\t<p>Three</p>\n</Frame>\n');
 	});
 
@@ -199,25 +200,25 @@ describe("structure edits", () => {
 		expect(() => unwrapNode('<div>\n\tHello\n\t<b>x</b>\n</div>\n', "0")).toThrow("has its own text");
 	});
 
-	test("nodeSource and replaceNode", () => {
-		expect(nodeSource(NESTED_PAGE, "0.0")).toBe('<div class="flex">\n\t<p>One</p>\n\t<p>Two</p>\n\t<p>Three</p>\n</div>');
+	test("unindentedNodeMarkup and replaceNode", () => {
+		expect(unindentedNodeMarkup(NESTED_PAGE, "0.0")).toBe('<div class="flex">\n\t<p>One</p>\n\t<p>Two</p>\n\t<p>Three</p>\n</div>');
 		const next = replaceNode(NESTED_PAGE, "0.0.1", "<Badge />");
 		expect(nodeAt(parse(next), "0.0.1")?.tag).toBe("Badge");
 		expect(next).toContain("\t\t<Badge />\n");
 	});
 
 	test("insertMany pastes several elements", () => {
-		const { source, paths } = insertMany(NESTED_PAGE, "0.0", 1, "<b>x</b>\n<i>y</i>");
+		const { text: source, paths } = insertMany(NESTED_PAGE, "0.0", 1, "<b>x</b>\n<i>y</i>");
 		expect(paths).toEqual(["0.0.1", "0.0.2"]);
 		expect(nodeAt(parse(source), "0.0.2")?.tag).toBe("i");
 	});
 
-	test("uniqueIds renames taken frame ids", () => {
-		expect(uniqueIds('<Frame id="a" /><Frame id="a" />', new Set(["a"]))).toBe('<Frame id="a-2" /><Frame id="a-3" />');
+	test("renameTakenIds renames taken frame ids", () => {
+		expect(renameTakenIds('<Frame id="a" /><Frame id="a" />', new Set(["a"]))).toBe('<Frame id="a-2" /><Frame id="a-3" />');
 	});
 
-	test("removalOrder removes later and deeper first", () => {
-		expect(removalOrder(["0.1", "0.0", "0.1.2", "1"])).toEqual(["1", "0.1.2", "0.1", "0.0"]);
+	test("sortForRemoval removes later and deeper first", () => {
+		expect(sortForRemoval(["0.1", "0.0", "0.1.2", "1"])).toEqual(["1", "0.1.2", "0.1", "0.0"]);
 	});
 });
 
@@ -235,7 +236,7 @@ describe("render", () => {
 `;
 	const badges = (instances: string) => {
 		const page = `<Frame id="f" x={0} y={0}>\n\t${instances}\n</Frame>\n`;
-		const project = buildProject([loadPage("components", STATES), loadPage("badges", page)]);
+		const project = buildProject([parsePage("components", STATES), parsePage("badges", page)]);
 		return { project, html: renderFrameHtml(project, project.pages[1].frames[0]) };
 	};
 
@@ -257,10 +258,10 @@ describe("render", () => {
 
 	test("check still finds the problems inside a state that is not shown", () => {
 		const { project } = badges(`<Badge variant="destructive"><Icon name="nope" /></Badge>`);
-		expect(checkProject(project).map((problem) => problem.message)).toContain('icon "nope" is not a lucide icon');
+		expect(findProblems(project).map((problem) => problem.message)).toContain('icon "nope" is not a lucide icon');
 	});
 
-	const project = buildProject([loadPage("components", COMPONENTS), loadPage("transfer", PAGE)]);
+	const project = buildProject([parsePage("components", COMPONENTS), parsePage("transfer", PAGE)]);
 
 	test("instances merge variant classes and carry the page path", () => {
 		const html = renderFrameHtml(project, project.pages[1].frames[0]);
@@ -273,16 +274,16 @@ describe("render", () => {
 
 	test("check finds broken links, unknown values and missing mobile frames", () => {
 		const bad = PAGE.replace('goto="#done">Cancel', 'goto="#nope">Cancel').replace('intent="primary"', 'intent="big"');
-		const project = buildProject([loadPage("components", COMPONENTS), loadPage("transfer", bad)]);
-		const messages = checkProject(project).map((problem) => problem.message);
+		const project = buildProject([parsePage("components", COMPONENTS), parsePage("transfer", bad)]);
+		const messages = findProblems(project).map((problem) => problem.message);
 		expect(messages).toContain('goto "#nope" has no frame');
 		expect(messages).toContain('Button intent="big" is not one of: primary, secondary');
 		expect(messages).toContain('frame "receive" has no mobile frame "receive-mobile"');
 	});
 
 	test("a broken file keeps the last good tree", () => {
-		const good = loadPage("transfer", PAGE);
-		const broken = loadPage("transfer", PAGE.replace("</main>", ""), good);
+		const good = parsePage("transfer", PAGE);
+		const broken = parsePage("transfer", PAGE.replace("</main>", ""), good);
 		expect(broken.error).toEqual({ message: "</Frame> closes <main> of line 3", line: 12, column: 2 });
 		expect(broken.frames.length).toBe(2);
 	});

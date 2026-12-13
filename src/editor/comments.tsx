@@ -1,149 +1,186 @@
-/** Comment pins and threads on the canvas, and the Comments tab of the left panel. */
 import { getDefaultStore, useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
-import { type Comment, addComment, addReply, commentTime, deleteComment, readComments, setCommentStatus } from "../core/comments";
+import { type Comment, addComment, addReply, formatLocalTime, deleteThread, isFrameGone, readComments, setCommentStatus } from "../core/comments";
+import type { Point, Size } from "../core/geometry";
 import type { Rect } from "./boxes";
-import { centerView } from "./actions";
-import { type Item, layoutPage } from "./layout";
+import type {
+	CommentComposerProps,
+	CommentLayerProps,
+	CommentMessageProps,
+	CommentPinProps,
+	CommentPopoverProps,
+	CommentRowProps,
+	CommentThreadPopoverProps,
+} from "./comments.types";
+import { layoutPage } from "./layout";
+import type { LayoutBox } from "./layout.types";
 import { saveComments } from "./page-edits";
-import { authorAtom, commentsAtom, pageNameAtom, pagesAtom, projectAtom, selectedPathsAtom, viewAtom, findPage } from "./project.atoms";
-import { commentThreadAtom } from "./ui.atoms";
-import { Icon, IconButton } from "./ui";
-
-type Point = { x: number; y: number };
+import { commentAuthorAtom, commentTextsAtom, pageNameAtom, pagesAtom, projectAtom, selectedPathsAtom, currentViewAtom, findPage } from "./project.atoms";
+import { type DraftComment, commentThreadAtom } from "./ui.atoms";
+import { Checkbox, Icon, IconButton } from "./ui";
+import { centerView } from "./view-actions";
 
 // The MessageCircle icon of the toolbar. The click point is the tip of its tail.
 const CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg>`;
 export const COMMENT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(CURSOR_SVG)}") 3 21, crosshair`;
 
-function parseComments(source: string | undefined): Comment[] {
-	return source ? readComments(source).comments : [];
-}
-
-function usePageComments(page: string): Comment[] {
-	const source = useAtomValue(commentsAtom)[page];
-	return useMemo(() => parseComments(source), [source]);
-}
-
-function changeComments(page: string, change: (source: string) => string): void {
-	const source = getDefaultStore().get(commentsAtom)[page] ?? "";
-	saveComments(page, change(source));
-}
-
-/** The canvas point of a comment, or null when its frame is not on the page any more. */
-function worldPoint(comment: Comment, frameItems: Map<string, Item>): Point | null {
-	if (!comment.frame) return { x: comment.x, y: comment.y };
-	const item = frameItems.get(comment.frame);
-	return item ? { x: item.x + comment.x, y: item.y + comment.y } : null;
-}
-
-/** The frames of the page by frame id, at their canvas position. */
-function frameItemsById(page: string, items: Item[]): Map<string, Item> {
-	const frames = findPage(page)?.frames ?? [];
-	const byRoot = new Map(items.map((item) => [item.root, item]));
-	const map = new Map<string, Item>();
-	for (const frame of frames) {
-		const item = byRoot.get(frame.path);
-		if (item) map.set(frame.id, item);
-	}
-	return map;
-}
+const POPOVER_WIDTH = 280;
+const POPOVER_MIN_HEIGHT = 240;
+const store = getDefaultStore();
 
 /** Starts a comment at a canvas point: in the frame under the point, or on the canvas. */
-export function startCommentAt(point: Point, items: Item[]): void {
-	const store = getDefaultStore();
-	const page = store.get(pageNameAtom);
-	const frames = frameItemsById(page, items);
-	const hit = [...frames].reverse().find(([, item]) => point.x >= item.x && point.x <= item.x + item.w && point.y >= item.y && point.y <= item.y + item.h);
-	store.set(commentThreadAtom, hit ? { page, frame: hit[0], x: point.x - hit[1].x, y: point.y - hit[1].y } : { page, frame: null, x: point.x, y: point.y });
-}
-
-function closeThread(): void {
-	getDefaultStore().set(commentThreadAtom, null);
-}
-
-function initial(name: string): string {
-	return (name.trim()[0] ?? "?").toUpperCase();
+export function startCommentAt(point: Point, boxes: LayoutBox[]): void {
+	const pageName = store.get(pageNameAtom);
+	const frameBoxes = frameBoxesById(pageName, boxes);
+	const hit = [...frameBoxes].reverse().find(([, box]) => point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h);
+	const draft: DraftComment = hit ? { pageName, frame: hit[0], x: point.x - hit[1].x, y: point.y - hit[1].y } : { pageName, frame: null, x: point.x, y: point.y };
+	store.set(commentThreadAtom, draft);
 }
 
 /** The pins of the page and the open thread. Drawn over the canvas in screen space. */
-export function CommentLayer({ items, toScreen, size }: { items: Item[]; toScreen: (rect: Rect) => Rect; size: { w: number; h: number } }) {
-	const page = useAtomValue(pageNameAtom);
+export function CommentLayer({ boxes, toScreen, canvasSize }: CommentLayerProps) {
+	const pageName = useAtomValue(pageNameAtom);
 	const thread = useAtomValue(commentThreadAtom);
-	const comments = usePageComments(page);
-	const frameItems = frameItemsById(page, items);
-	const openId = thread && thread.page === page && "id" in thread ? thread.id : null;
-	const screen = (point: Point) => toScreen({ x: point.x, y: point.y, w: 0, h: 0 });
+	const comments = usePageComments(pageName);
+	const frameBoxes = frameBoxesById(pageName, boxes);
+	const openId = thread && thread.pageName === pageName && "id" in thread ? thread.id : null;
+	const screenPoint = (point: Point) => toScreen({ x: point.x, y: point.y, w: 0, h: 0 });
 
 	const pins = comments.flatMap((comment) => {
 		if (comment.status === "resolved" && comment.id !== openId) return [];
-		const point = worldPoint(comment, frameItems);
-		return point ? [{ comment, at: screen(point) }] : [];
+		const point = commentCanvasPoint(comment, frameBoxes);
+		return point ? [{ comment, position: screenPoint(point) }] : [];
 	});
-	const open = pins.find((pin) => pin.comment.id === openId);
-	const draft = thread && thread.page === page && !("id" in thread) ? thread : null;
-	const draftItem = draft?.frame ? frameItems.get(draft.frame) : undefined;
-	const draftAt = draft ? screen(draftItem ? { x: draftItem.x + draft.x, y: draftItem.y + draft.y } : draft) : null;
+	const openPin = pins.find((pin) => pin.comment.id === openId);
+	const openPosition = openPin ? popoverPosition(openPin.position, canvasSize) : null;
+	const draft = thread && thread.pageName === pageName && !("id" in thread) ? thread : null;
+	const draftBox = draft?.frame ? frameBoxes.get(draft.frame) : undefined;
+	const draftCanvasPoint = draft && draftBox ? { x: draftBox.x + draft.x, y: draftBox.y + draft.y } : draft;
+	const draftPosition = draftCanvasPoint ? screenPoint(draftCanvasPoint) : null;
+	const newComment = draft && draftPosition ? { draft, pin: draftPosition, popover: popoverPosition(draftPosition, canvasSize) } : null;
+	const togglePin = (commentId: string) => {
+		const opened = commentId === openId ? null : { pageName, id: commentId };
+		store.set(commentThreadAtom, opened);
+	};
 
 	return (
 		<>
-			{pins.map(({ comment, at }) => (
-				<button
-					key={comment.id}
-					type="button"
-					className={`comment-pin${comment.id === openId ? " open" : ""}${comment.status === "resolved" ? " resolved" : ""}`}
-					style={{ left: at.x, top: at.y }}
-					title={`${comment.by}: ${comment.text}`}
-					aria-label={`Comment by ${comment.by}`}
-					onPointerDown={(event) => event.stopPropagation()}
-					onClick={() => getDefaultStore().set(commentThreadAtom, comment.id === openId ? null : { page, id: comment.id })}
-				>
-					{initial(comment.by)}
-				</button>
+			{pins.map(({ comment, position }) => (
+				<CommentPin key={comment.id} comment={comment} position={position} isOpen={comment.id === openId} onClick={() => togglePin(comment.id)} />
 			))}
-			{draft && draftAt && (
+			{newComment && (
 				<>
-					<span className="comment-pin draft" style={{ left: draftAt.x, top: draftAt.y }} />
-					<NewComment key={`${draft.x},${draft.y}`} at={popoverPosition(draftAt, size)} onPost={(text) => post(page, draft, text)} />
+					<span className="comment-pin draft" style={{ left: newComment.pin.x, top: newComment.pin.y }} />
+					<CommentPopover key={`${newComment.draft.x},${newComment.draft.y}`} position={newComment.popover} label="New comment">
+						<CommentComposer placeholder="Add a comment…" submit="Post" onPost={(text) => postComment(newComment.draft, text)} />
+					</CommentPopover>
 				</>
 			)}
-			{open && <Thread page={page} comment={open.comment} at={popoverPosition(open.at, size)} />}
+			{openPin && openPosition && <CommentThreadPopover pageName={pageName} comment={openPin.comment} position={openPosition} />}
 		</>
 	);
 }
 
-function post(page: string, at: { frame: string | null; x: number; y: number }, text: string): void {
-	const store = getDefaultStore();
-	const source = store.get(commentsAtom)[page] ?? "";
-	const added = addComment(source, { frame: at.frame, x: at.x, y: at.y, by: store.get(authorAtom), at: commentTime(new Date()), text });
-	saveComments(page, added.source);
-	store.set(commentThreadAtom, { page, id: added.id });
-}
-
-const POPOVER_WIDTH = 280;
-const POPOVER_MIN_HEIGHT = 240;
-
-/** Right of the pin, or left of it when the canvas has no room on the right; always inside the canvas. */
-function popoverPosition(pin: Rect, canvas: { w: number; h: number }): Point {
-	const right = pin.x + 34;
-	const x = right + POPOVER_WIDTH > canvas.w - 8 ? Math.max(8, pin.x - POPOVER_WIDTH - 8) : right;
-	const y = Math.max(8, Math.min(pin.y - 30, canvas.h - POPOVER_MIN_HEIGHT));
-	return { x, y };
-}
-
-function CommentPopover({ at, children, label }: { at: Point; children: React.ReactNode; label: string }) {
+/** The comments of every page, current page first. */
+export function CommentsPanel() {
+	const commentTexts = useAtomValue(commentTextsAtom);
+	const currentPageName = useAtomValue(pageNameAtom);
+	const thread = useAtomValue(commentThreadAtom);
+	const allPages = useAtomValue(pagesAtom);
+	const frameIdsByPageName = useMemo(() => {
+		const entries = allPages.map((page): [string, Set<string>] => {
+			const frameIds = page.frames.map((frame) => frame.id);
+			return [page.name, new Set(frameIds)];
+		});
+		return new Map(entries);
+	}, [allPages]);
+	const [showResolved, setShowResolved] = useState(false);
+	const pageComments = useMemo(
+		() =>
+			Object.keys(commentTexts)
+				.sort((first, second) => (first === currentPageName ? -1 : second === currentPageName ? 1 : first.localeCompare(second)))
+				.map((pageName) => {
+					const { comments } = readComments(commentTexts[pageName]);
+					return { pageName, comments };
+				}),
+		[commentTexts, currentPageName],
+	);
+	const allComments = pageComments.flatMap(({ comments }) => comments);
+	const resolvedCount = countComments(allComments, "resolved");
+	const shownPages = pageComments
+		.map(({ pageName, comments }) => ({ pageName, comments: comments.filter((comment) => showResolved || comment.status === "open") }))
+		.filter(({ comments }) => comments.length > 0);
+	const isActive = (pageName: string, commentId: string) => thread !== null && "id" in thread && thread.pageName === pageName && thread.id === commentId;
+	const isFrameMissing = (pageName: string, comment: Comment) => {
+		const frameIds = frameIdsByPageName.get(pageName) ?? new Set<string>();
+		return isFrameGone(comment, frameIds);
+	};
+	const hasNoComments = shownPages.length === 0;
 	return (
-		<div className="comment-popover" role="dialog" aria-label={label} style={{ left: at.x, top: at.y, width: POPOVER_WIDTH }} onPointerDown={(event) => event.stopPropagation()}>
+		<div className="panel-scroll comments-panel">
+			<div className="comments-tools">
+				<Checkbox checked={showResolved} onChange={setShowResolved}>
+					Show resolved · {resolvedCount}
+				</Checkbox>
+			</div>
+			{hasNoComments && (
+				<div className="panel-empty">
+					<p>No open comments.</p>
+					<p className="muted">Press C and click the canvas to add one. Run `open-design comments &lt;folder&gt;` to list them in a terminal.</p>
+				</div>
+			)}
+			{shownPages.map(({ pageName, comments }) => (
+				<div key={pageName} className="comments-page">
+					<div className="comments-page-name">{pageName}</div>
+					{comments.map((comment) => (
+						<CommentRow key={comment.id} pageName={pageName} comment={comment} isActive={isActive(pageName, comment.id)} isFrameMissing={isFrameMissing(pageName, comment)} />
+					))}
+				</div>
+			))}
+		</div>
+	);
+}
+
+export function useOpenCommentCount(): number {
+	const commentTexts = useAtomValue(commentTextsAtom);
+	return useMemo(() => {
+		const allComments = Object.values(commentTexts).flatMap((text) => readComments(text).comments);
+		return countComments(allComments, "open");
+	}, [commentTexts]);
+}
+
+function CommentPin({ comment, position, isOpen, onClick }: CommentPinProps) {
+	const className = `comment-pin${isOpen ? " open" : ""}${comment.status === "resolved" ? " resolved" : ""}`;
+	const initial = authorInitial(comment.by);
+	return (
+		<button
+			type="button"
+			className={className}
+			style={{ left: position.x, top: position.y }}
+			title={`${comment.by}: ${comment.text}`}
+			aria-label={`Comment by ${comment.by}`}
+			onPointerDown={(event) => event.stopPropagation()}
+			onClick={onClick}
+		>
+			{initial}
+		</button>
+	);
+}
+
+function CommentPopover({ position, children, label }: CommentPopoverProps) {
+	return (
+		<div className="comment-popover" role="dialog" aria-label={label} style={{ left: position.x, top: position.y, width: POPOVER_WIDTH }} onPointerDown={(event) => event.stopPropagation()}>
 			{children}
 		</div>
 	);
 }
 
 /** A text box that posts on Enter and closes the thread on Escape. */
-function Composer({ placeholder, submit, onPost }: { placeholder: string; submit: string; onPost: (text: string) => void }) {
+function CommentComposer({ placeholder, submit, onPost }: CommentComposerProps) {
 	const [text, setText] = useState("");
+	const isBlank = !text.trim();
 	const send = () => {
-		if (!text.trim()) return;
+		if (isBlank) return;
 		onPost(text);
 		setText("");
 	};
@@ -164,158 +201,171 @@ function Composer({ placeholder, submit, onPost }: { placeholder: string; submit
 					if (event.key === "Escape") closeThread();
 				}}
 			/>
-			<button type="button" className="btn primary" disabled={!text.trim()} onClick={send}>
+			<button type="button" className="btn primary" disabled={isBlank} onClick={send}>
 				{submit}
 			</button>
 		</div>
 	);
 }
 
-function NewComment({ at, onPost }: { at: Point; onPost: (text: string) => void }) {
-	return (
-		<CommentPopover at={at} label="New comment">
-			<Composer placeholder="Add a comment…" submit="Post" onPost={onPost} />
-		</CommentPopover>
-	);
-}
-
-function Message({ by, at, text }: { by: string; at: string; text: string }) {
+function CommentMessage({ message }: CommentMessageProps) {
+	const initial = authorInitial(message.by);
 	return (
 		<div className="comment-message">
 			<div className="comment-meta">
-				<span className="comment-avatar">{initial(by)}</span>
-				<strong>{by}</strong>
-				<span className="muted">{at}</span>
+				<span className="comment-avatar">{initial}</span>
+				<strong>{message.by}</strong>
+				<span className="muted">{message.at}</span>
 			</div>
-			<p>{text}</p>
+			<p>{message.text}</p>
 		</div>
 	);
 }
 
-function Thread({ page, comment, at }: { page: string; comment: Comment; at: Point }) {
+function CommentThreadPopover({ pageName, comment, position }: CommentThreadPopoverProps) {
 	const resolved = comment.status === "resolved";
+	const resolveIcon = resolved ? "RotateCcw" : "Check";
+	const resolveTitle = resolved ? "Reopen" : "Resolve";
+	const toggleResolved = () => {
+		const status = resolved ? "open" : "resolved";
+		saveEditedComments(pageName, (text) => setCommentStatus(text, comment.id, status));
+		if (!resolved) closeThread();
+	};
+	const deleteComment = () => {
+		saveEditedComments(pageName, (text) => deleteThread(text, comment.id));
+		closeThread();
+	};
+	const postReply = (replyText: string) => {
+		const by = store.get(commentAuthorAtom);
+		const now = new Date();
+		const at = formatLocalTime(now);
+		saveEditedComments(pageName, (text) => addReply(text, comment.id, { by, at, text: replyText }));
+	};
 	return (
-		<CommentPopover at={at} label={`Comment ${comment.id}`}>
+		<CommentPopover position={position} label={`Comment ${comment.id}`}>
 			<div className="comment-head">
 				<span className="muted">
 					{comment.id}
 					{comment.frame ? ` · #${comment.frame}` : ""}
 				</span>
 				<span className="spacer" />
-				<IconButton
-					icon={resolved ? "RotateCcw" : "Check"}
-					title={resolved ? "Reopen" : "Resolve"}
-					onClick={() => {
-						changeComments(page, (source) => setCommentStatus(source, comment.id, resolved ? "open" : "resolved"));
-						if (!resolved) closeThread();
-					}}
-				/>
-				<IconButton
-					icon="Trash2"
-					title="Delete the thread"
-					onClick={() => {
-						changeComments(page, (source) => deleteComment(source, comment.id));
-						closeThread();
-					}}
-				/>
+				<IconButton icon={resolveIcon} title={resolveTitle} onClick={toggleResolved} />
+				<IconButton icon="Trash2" title="Delete the thread" onClick={deleteComment} />
 				<IconButton icon="X" title="Close (Esc)" onClick={closeThread} />
 			</div>
 			<div className="comment-messages">
-				<Message by={comment.by} at={comment.at} text={comment.text} />
+				<CommentMessage message={comment} />
 				{comment.replies.map((reply) => (
-					<Message key={reply.path} by={reply.by} at={reply.at} text={reply.text} />
+					<CommentMessage key={reply.path} message={reply} />
 				))}
 			</div>
-			<Composer
-				placeholder="Reply…"
-				submit="Reply"
-				onPost={(text) => changeComments(page, (source) => addReply(source, comment.id, { by: getDefaultStore().get(authorAtom), at: commentTime(new Date()), text }))}
-			/>
+			<CommentComposer placeholder="Reply…" submit="Reply" onPost={postReply} />
 		</CommentPopover>
 	);
 }
 
-/** Opens a thread: shows its page and moves the view to its pin. */
-function openThread(page: string, comment: Comment): void {
-	const store = getDefaultStore();
-	const target = findPage(page);
-	const { items } = layoutPage(target, store.get(projectAtom), new Map());
-	const point = worldPoint(comment, frameItemsById(page, items));
-	store.set(pageNameAtom, page);
-	store.set(selectedPathsAtom, []);
-	store.set(commentThreadAtom, { page, id: comment.id });
-	// The pin goes left of the center, so that the thread fits on its right.
-	const zoom = store.get(viewAtom)?.zoom ?? 1;
-	if (point) centerView(point.x + POPOVER_WIDTH / 2 / zoom, point.y);
-}
-
-/** The comments of every page, open first. */
-export function CommentsPanel() {
-	const sources = useAtomValue(commentsAtom);
-	const current = useAtomValue(pageNameAtom);
-	const thread = useAtomValue(commentThreadAtom);
-	const allPages = useAtomValue(pagesAtom);
-	const frameIds = useMemo(() => new Set(allPages.flatMap((page) => page.frames.map((frame) => `${page.name}#${frame.id}`))), [allPages]);
-	const [showResolved, setShowResolved] = useState(false);
-	const pages = useMemo(
-		() =>
-			Object.keys(sources)
-				.sort((first, second) => (first === current ? -1 : second === current ? 1 : first.localeCompare(second)))
-				.map((page) => ({ page, comments: parseComments(sources[page]) })),
-		[sources, current],
-	);
-	const resolvedCount = pages.reduce((total, pageComments) => total + pageComments.comments.filter((comment) => comment.status === "resolved").length, 0);
-	const shown = pages.map((pageComments) => ({ ...pageComments, comments: pageComments.comments.filter((comment) => showResolved || comment.status === "open") })).filter((pageComments) => pageComments.comments.length > 0);
+function CommentRow({ pageName, comment, isActive, isFrameMissing }: CommentRowProps) {
+	const isResolved = comment.status === "resolved";
+	const className = `comment-row${isActive ? " active" : ""}${isResolved ? " resolved" : ""}`;
+	const initial = authorInitial(comment.by);
+	const goneNote = isFrameMissing ? " (frame gone)" : "";
+	const locationLabel = comment.frame ? `#${comment.frame}${goneNote}` : "canvas";
+	const replyCount = comment.replies.length;
+	const replyNote = replyCount > 0 ? ` · ${replyCount} ${replyCount === 1 ? "reply" : "replies"}` : "";
 	return (
-		<div className="panel-scroll comments-panel">
-			<div className="comments-tools">
-				<label className="check">
-					<input type="checkbox" checked={showResolved} onChange={(event) => setShowResolved(event.target.checked)} />
-					Show resolved · {resolvedCount}
-				</label>
-			</div>
-			{shown.length === 0 && (
-				<div className="panel-empty">
-					<p>No open comments.</p>
-					<p className="muted">Press C and click the canvas to add one. Run `open-design comments &lt;folder&gt;` to list them in a terminal.</p>
-				</div>
-			)}
-			{shown.map(({ page, comments }) => (
-				<div key={page} className="comments-page">
-					<div className="comments-page-name">{page}</div>
-					{comments.map((comment) => {
-						const active = thread !== null && "id" in thread && thread.page === page && thread.id === comment.id;
-						return (
-							<button
-								key={comment.id}
-								type="button"
-								className={`comment-row${active ? " active" : ""}${comment.status === "resolved" ? " resolved" : ""}`}
-								onClick={() => openThread(page, comment)}
-							>
-								<span className="comment-avatar">{initial(comment.by)}</span>
-								<span className="comment-row-body">
-									<span className="comment-meta">
-										<strong>{comment.by}</strong>
-										<span className="muted">{comment.at}</span>
-										{comment.status === "resolved" && <Icon name="Check" size={12} />}
-									</span>
-									<span className="comment-row-text">{comment.text}</span>
-									<span className="muted">
-										{comment.frame ? `#${comment.frame}${frameIds.has(`${page}#${comment.frame}`) ? "" : " (frame gone)"}` : "canvas"}
-										{comment.replies.length > 0 ? ` · ${comment.replies.length} ${comment.replies.length === 1 ? "reply" : "replies"}` : ""}
-									</span>
-								</span>
-							</button>
-						);
-					})}
-				</div>
-			))}
-		</div>
+		<button type="button" className={className} onClick={() => openThread(pageName, comment)}>
+			<span className="comment-avatar">{initial}</span>
+			<span className="comment-row-body">
+				<span className="comment-meta">
+					<strong>{comment.by}</strong>
+					<span className="muted">{comment.at}</span>
+					{isResolved && <Icon name="Check" size={12} />}
+				</span>
+				<span className="comment-row-text">{comment.text}</span>
+				<span className="muted">
+					{locationLabel}
+					{replyNote}
+				</span>
+			</span>
+		</button>
 	);
 }
 
-/** The number of open comments of every page, for the tab label. */
-export function useOpenCommentCount(): number {
-	const sources = useAtomValue(commentsAtom);
-	return useMemo(() => Object.values(sources).reduce((total, source) => total + parseComments(source).filter((comment) => comment.status === "open").length, 0), [sources]);
+function usePageComments(pageName: string): Comment[] {
+	const text = useAtomValue(commentTextsAtom)[pageName];
+	return useMemo(() => readComments(text ?? "").comments, [text]);
+}
+
+function countComments(comments: Comment[], status: Comment["status"]): number {
+	return comments.filter((comment) => comment.status === status).length;
+}
+
+function saveEditedComments(pageName: string, editText: (text: string) => string): void {
+	const text = store.get(commentTextsAtom)[pageName] ?? "";
+	const editedText = editText(text);
+	saveComments(pageName, editedText);
+}
+
+/** Null when the frame of the comment is not on the page any more. */
+function commentCanvasPoint(comment: Comment, frameBoxes: Map<string, LayoutBox>): Point | null {
+	if (!comment.frame) return { x: comment.x, y: comment.y };
+	const frameBox = frameBoxes.get(comment.frame);
+	return frameBox ? { x: frameBox.x + comment.x, y: frameBox.y + comment.y } : null;
+}
+
+function frameBoxesById(pageName: string, boxes: LayoutBox[]): Map<string, LayoutBox> {
+	const frames = findPage(pageName)?.frames ?? [];
+	const boxEntries = boxes.map((box): [string, LayoutBox] => [box.boxPath, box]);
+	const boxesByPath = new Map(boxEntries);
+	const boxesById = new Map<string, LayoutBox>();
+	for (const frame of frames) {
+		const frameBox = boxesByPath.get(frame.path);
+		if (frameBox) boxesById.set(frame.id, frameBox);
+	}
+	return boxesById;
+}
+
+function closeThread(): void {
+	store.set(commentThreadAtom, null);
+}
+
+function authorInitial(authorName: string): string {
+	const firstLetter = authorName.trim()[0] ?? "?";
+	return firstLetter.toUpperCase();
+}
+
+function postComment(draft: DraftComment, commentText: string): void {
+	const { pageName, frame, x, y } = draft;
+	const text = store.get(commentTextsAtom)[pageName] ?? "";
+	const by = store.get(commentAuthorAtom);
+	const now = new Date();
+	const at = formatLocalTime(now);
+	const addedComment = addComment(text, { frame, x, y, by, at, text: commentText });
+	saveComments(pageName, addedComment.text);
+	store.set(commentThreadAtom, { pageName, id: addedComment.id });
+}
+
+/** Right of the pin, or left of it when the canvas has no room on the right. */
+function popoverPosition(pin: Rect, canvasSize: Size): Point {
+	const rightOfPin = pin.x + 34;
+	const leftOfPin = Math.max(8, pin.x - POPOVER_WIDTH - 8);
+	const x = rightOfPin + POPOVER_WIDTH > canvasSize.w - 8 ? leftOfPin : rightOfPin;
+	const lowestY = Math.min(pin.y - 30, canvasSize.h - POPOVER_MIN_HEIGHT);
+	const y = Math.max(8, lowestY);
+	return { x, y };
+}
+
+/** Also switches to the page of the thread and moves the view to its pin. */
+function openThread(pageName: string, comment: Comment): void {
+	const page = findPage(pageName);
+	const project = store.get(projectAtom);
+	const { boxes } = layoutPage(page, project);
+	const frameBoxes = frameBoxesById(pageName, boxes);
+	const point = commentCanvasPoint(comment, frameBoxes);
+	store.set(pageNameAtom, pageName);
+	store.set(selectedPathsAtom, []);
+	store.set(commentThreadAtom, { pageName, id: comment.id });
+	// The pin goes left of the center, so that the thread fits on its right.
+	const zoom = store.get(currentViewAtom)?.zoom ?? 1;
+	if (point) centerView({ x: point.x + POPOVER_WIDTH / 2 / zoom, y: point.y });
 }

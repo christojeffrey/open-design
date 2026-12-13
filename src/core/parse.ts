@@ -1,14 +1,13 @@
 /**
  * Parser for `.design.jsx` files: JSX markup with no JavaScript.
- * Every node keeps its source offsets, so an edit splices only the text it changes.
+ * Every node keeps its offsets in the text, so an edit splices only the text it changes.
  */
 
 export type AttributeValue = string | number | true;
 
-export type Attribute = {
+type Attribute = {
 	name: string;
 	value: AttributeValue;
-	/** Offset of the first character of the name. */
 	start: number;
 	/** Offset after the value (or after the name for a bare attribute). */
 	end: number;
@@ -30,11 +29,21 @@ export type ElementNode = {
 	endLine: number;
 };
 
-export type TextNode = { type: "text"; value: string; start: number; end: number };
-export type CommentNode = { type: "comment"; value: string; start: number; end: number };
+type TextNode = { type: "text"; value: string; start: number; end: number };
+type CommentNode = { type: "comment"; start: number; end: number };
 export type Node = ElementNode | TextNode | CommentNode;
 
-export type DesignTree = { source: string; children: Node[] };
+export type DesignTree = { children: Node[] };
+
+/** A path is the list of element indices from the document root, written "0.2.1". */
+export type Path = string;
+
+export type InsertTarget = { parent: Path | null; index: number };
+
+/** The parent of a top-level element. */
+export const DOCUMENT_ROOT = null;
+
+export const COMPONENT_NAME_PATTERN = /^[A-Z][A-Za-z0-9]*$/;
 
 export class ParseError extends Error {
 	constructor(
@@ -46,166 +55,136 @@ export class ParseError extends Error {
 	}
 }
 
-/** Gives the line of an offset in `source`, with a binary search on the line starts. */
-function lineIndex(source: string): (offset: number) => number {
-	const starts = [0];
-	for (let index = source.indexOf("\n"); index >= 0; index = source.indexOf("\n", index + 1)) starts.push(index + 1);
-	return (offset) => {
-		let low = 0;
-		let high = starts.length - 1;
-		while (low < high) {
-			const middle = (low + high + 1) >> 1;
-			if (starts[middle] <= offset) low = middle;
-			else high = middle - 1;
-		}
-		return low + 1;
-	};
-}
+export function parse(text: string): DesignTree {
+	let position = 0;
+	const lineAt = lineFinder(text);
 
-export function parse(source: string): DesignTree {
-	let pos = 0;
-	const lineAt = lineIndex(source);
-
-	const fail = (message: string, at = pos): never => {
-		const line = lineAt(at);
-		const column = at - source.lastIndexOf("\n", at - 1);
+	const fail = (message: string, offset = position): never => {
+		const line = lineAt(offset);
+		const column = offset - text.lastIndexOf("\n", offset - 1);
 		throw new ParseError(message, line, column);
 	};
 
 	const skipSpace = () => {
-		while (pos < source.length && /\s/.test(source[pos])) pos++;
+		while (position < text.length && /\s/.test(text[position])) position++;
 	};
 
 	const readName = (): string => {
-		const match = /^[A-Za-z_][\w.:-]*/.exec(source.slice(pos, pos + 200));
+		const nameWindow = text.slice(position, position + 200);
+		const match = /^[A-Za-z_][\w.:-]*/.exec(nameWindow);
 		if (!match) return fail("expected a name");
-		pos += match[0].length;
+		position += match[0].length;
 		return match[0];
 	};
 
 	const readComment = (): CommentNode => {
-		const start = pos;
-		const close = source.indexOf("*/}", pos);
+		const start = position;
+		const close = text.indexOf("*/}", position);
 		if (close < 0) fail("comment {/* has no */}");
-		pos = close + 3;
-		return { type: "comment", value: source.slice(start + 3, close).trim(), start, end: pos };
+		position = close + 3;
+		return { type: "comment", start, end: position };
 	};
 
 	const readAttributeValue = (): AttributeValue => {
-		const quote = source[pos];
+		const quote = text[position];
 		if (quote === '"' || quote === "'") {
-			const close = source.indexOf(quote, pos + 1);
+			const close = text.indexOf(quote, position + 1);
 			if (close < 0) fail("string has no closing quote");
-			const value = source.slice(pos + 1, close);
-			pos = close + 1;
+			const value = text.slice(position + 1, close);
+			position = close + 1;
 			return value;
 		}
 		if (quote === "{") {
-			const close = source.indexOf("}", pos);
+			const close = text.indexOf("}", position);
 			if (close < 0) fail("{ has no closing }");
-			const inner = source.slice(pos + 1, close).trim();
-			if (!/^-?\d+(\.\d+)?$/.test(inner)) {
-				fail(`only numbers are allowed in {…}; write "${inner}" as a string`);
+			const braceText = text.slice(position + 1, close).trim();
+			if (!/^-?\d+(\.\d+)?$/.test(braceText)) {
+				fail(`only numbers are allowed in {…}; write "${braceText}" as a string`);
 			}
-			pos = close + 1;
-			return Number(inner);
+			position = close + 1;
+			return Number(braceText);
 		}
 		return fail('expected "string" or {number}');
 	};
 
 	const readElement = (): ElementNode => {
-		const start = pos;
-		pos++; // <
+		const start = position;
+		position += "<".length;
 		const tag = readName();
 		const attributes: Attribute[] = [];
 		for (;;) {
 			skipSpace();
-			if (pos >= source.length) fail(`<${tag}> has no >`, start);
-			if (source.startsWith("/>", pos)) {
-				const openTagClose = pos;
-				pos += 2;
-				return {
-					type: "element",
-					tag,
-					attributes: attributes,
-					children: [],
-					start,
-					end: pos,
-					openTagClose,
-					closeStart: pos,
-					selfClosing: true,
-					line: lineAt(start),
-					endLine: lineAt(pos),
-				};
+			if (position >= text.length) fail(`<${tag}> has no >`, start);
+			if (text.startsWith("/>", position)) {
+				const openTagClose = position;
+				position += 2;
+				const line = lineAt(start);
+				const endLine = lineAt(position);
+				return { type: "element", tag, attributes, children: [], start, end: position, openTagClose, closeStart: position, selfClosing: true, line, endLine };
 			}
-			if (source[pos] === ">") break;
-			if (source.startsWith("{/*", pos)) {
+			if (text[position] === ">") break;
+			if (text.startsWith("{/*", position)) {
 				readComment();
 				continue;
 			}
-			const attributeStart = pos;
+			const attributeStart = position;
 			const name = readName();
 			let value: AttributeValue = true;
-			let attributeEnd = pos;
+			let attributeEnd = position;
 			skipSpace();
-			if (source[pos] === "=") {
-				pos++;
+			if (text[position] === "=") {
+				position++;
 				skipSpace();
 				value = readAttributeValue();
-				attributeEnd = pos;
+				attributeEnd = position;
 			}
 			if (attributes.some((attribute) => attribute.name === name)) fail(`attribute ${name} is set twice`, attributeStart);
 			attributes.push({ name, value, start: attributeStart, end: attributeEnd });
 		}
-		const openTagClose = pos;
-		pos++; // >
+		const openTagClose = position;
+		position += ">".length;
 		const children = readChildren(tag);
-		const closeStart = pos;
-		pos += 2; // </
+		const closeStart = position;
+		position += "</".length;
 		const closeName = readName();
-		if (closeName !== tag) fail(`</${closeName}> closes <${tag}> of line ${lineAt(start)}`, closeStart);
+		if (closeName !== tag) {
+			const openLine = lineAt(start);
+			fail(`</${closeName}> closes <${tag}> of line ${openLine}`, closeStart);
+		}
 		skipSpace();
-		if (source[pos] !== ">") fail(`</${tag} has no >`);
-		pos++;
-		return {
-			type: "element",
-			tag,
-			attributes: attributes,
-			children,
-			start,
-			end: pos,
-			openTagClose,
-			closeStart,
-			selfClosing: false,
-			line: lineAt(start),
-			endLine: lineAt(pos),
-		};
+		if (text[position] !== ">") fail(`</${tag} has no >`);
+		position++;
+		const line = lineAt(start);
+		const endLine = lineAt(position);
+		return { type: "element", tag, attributes, children, start, end: position, openTagClose, closeStart, selfClosing: false, line, endLine };
 	};
 
 	const readChildren = (parentTag: string | null): Node[] => {
 		const children: Node[] = [];
-		while (pos < source.length) {
-			if (source.startsWith("</", pos)) {
+		while (position < text.length) {
+			if (text.startsWith("</", position)) {
 				if (parentTag === null) fail("close tag with no open tag");
 				return children;
 			}
-			if (source.startsWith("{/*", pos)) {
-				children.push(readComment());
+			if (text.startsWith("{/*", position)) {
+				const comment = readComment();
+				children.push(comment);
 				continue;
 			}
-			if (source[pos] === "<") {
-				children.push(readElement());
+			if (text[position] === "<") {
+				const element = readElement();
+				children.push(element);
 				continue;
 			}
-			if (source[pos] === "{") fail("only {/* comments */} are allowed between tags; write text as plain text");
-			const start = pos;
-			while (pos < source.length && source[pos] !== "<" && source[pos] !== "{") pos++;
-			const raw = source.slice(start, pos);
+			if (text[position] === "{") fail("only {/* comments */} are allowed between tags; write text as plain text");
+			const start = position;
+			while (position < text.length && text[position] !== "<" && text[position] !== "{") position++;
+			const raw = text.slice(start, position);
 			const value = raw.replace(/\s*\n\s*/g, " ").trim();
 			if (value) {
-				const lead = raw.length - raw.trimStart().length;
-				const trail = raw.length - raw.trimEnd().length;
-				children.push({ type: "text", value, start: start + lead, end: pos - trail });
+				const leadingSpaceLength = raw.length - raw.trimStart().length;
+				const trailingSpaceLength = raw.length - raw.trimEnd().length;
+				children.push({ type: "text", value, start: start + leadingSpaceLength, end: position - trailingSpaceLength });
 			}
 		}
 		if (parentTag !== null) fail(`<${parentTag}> has no close tag`);
@@ -213,7 +192,7 @@ export function parse(source: string): DesignTree {
 	};
 
 	const children = readChildren(null);
-	return { source, children };
+	return { children };
 }
 
 // ── Helpers on the tree ─────────────────────────────────────────
@@ -224,6 +203,10 @@ export function elements(nodes: Node[]): ElementNode[] {
 
 export function attributeValue(node: ElementNode, name: string): AttributeValue | undefined {
 	return node.attributes.find((attribute) => attribute.name === name)?.value;
+}
+
+export function attributesExceptClass(node: ElementNode): Attribute[] {
+	return node.attributes.filter((attribute) => attribute.name !== "class");
 }
 
 export function hasAttribute(node: ElementNode, name: string): boolean {
@@ -240,14 +223,12 @@ export function numberAttribute(node: ElementNode, name: string, fallback = 0): 
 	return typeof value === "number" ? value : Number(value) || fallback;
 }
 
-/** A path is the list of element indices from the document root, written "0.2.1". */
-export type Path = string;
-
 export function nodeAt(designTree: DesignTree, path: Path): ElementNode | undefined {
 	let nodes = designTree.children;
 	let node: ElementNode | undefined;
 	for (const part of path.split(".")) {
-		node = elements(nodes)[Number(part)];
+		const siblings = elements(nodes);
+		node = siblings[Number(part)];
 		if (!node) return undefined;
 		nodes = node.children;
 	}
@@ -259,8 +240,12 @@ export function parentPath(path: Path): Path | null {
 	return index < 0 ? null : path.slice(0, index);
 }
 
-export function childPath(path: Path | null, index: number): Path {
-	return path === null ? String(index) : `${path}.${index}`;
+export function childPath(parent: Path | null, index: number): Path {
+	return parent === null ? String(index) : `${parent}.${index}`;
+}
+
+export function childPaths(parent: Path | null, firstIndex: number, count: number): Path[] {
+	return Array.from({ length: count }, (_, offset) => childPath(parent, firstIndex + offset));
 }
 
 /** Whether `path` is `root` or a node inside it. */
@@ -269,16 +254,18 @@ export function isWithin(path: Path, root: Path): boolean {
 }
 
 export function childIndex(path: Path): number {
-	return Number(path.slice(path.lastIndexOf(".") + 1));
+	const lastDot = path.lastIndexOf(".");
+	const lastPart = path.slice(lastDot + 1);
+	return Number(lastPart);
 }
 
 export function walk(
 	nodes: Node[],
 	visit: (node: ElementNode, path: Path) => void,
-	base: Path | null = null,
+	parent: Path | null = null,
 ): void {
 	elements(nodes).forEach((node, index) => {
-		const path = childPath(base, index);
+		const path = childPath(parent, index);
 		visit(node, path);
 		walk(node.children, visit, path);
 	});
@@ -297,7 +284,26 @@ export function escapeElementText(text: string): string {
 export function elementText(node: ElementNode): string | undefined {
 	if (node.children.length === 0) return "";
 	if (node.children.every((child) => child.type === "text")) {
-		return node.children.map((child) => (child.type === "text" ? child.value.replaceAll("&lt;", "<").replaceAll("&#123;", "{") : "")).join(" ");
+		return node.children.map((child) => (child.type === "text" ? decodeElementText(child.value) : "")).join(" ");
 	}
 	return undefined;
+}
+
+function decodeElementText(text: string): string {
+	return text.replaceAll("&lt;", "<").replaceAll("&#123;", "{");
+}
+
+function lineFinder(text: string): (offset: number) => number {
+	const lineStarts = [0];
+	for (let index = text.indexOf("\n"); index >= 0; index = text.indexOf("\n", index + 1)) lineStarts.push(index + 1);
+	return (offset) => {
+		let low = 0;
+		let high = lineStarts.length - 1;
+		while (low < high) {
+			const middle = (low + high + 1) >> 1;
+			if (lineStarts[middle] <= offset) low = middle;
+			else high = middle - 1;
+		}
+		return low + 1;
+	};
 }

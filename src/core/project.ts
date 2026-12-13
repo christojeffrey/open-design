@@ -1,37 +1,31 @@
-/** A design project: the `*.design.jsx` pages of one folder, their components and their problems. */
-import { type DesignTree, ParseError, stringAttribute, elements, parse, walk } from "./parse";
+import { frameKey, parseFrameKey } from "./frames";
+import { type DesignTree, type ElementNode, type Path, ParseError, stringAttribute, parse, walk } from "./parse";
 import { SYSTEM_PAGE, type System, readSystem } from "./tokens";
 import {
 	type ComponentDefinition,
-	type FrameInfo,
-	type Problem,
+	type Frame,
 	type RenderContext,
-	type SectionInfo,
+	type Section,
 	collectComponents,
 	sectionsAndFrames,
-	renderComponentSet,
-	renderFrame,
-	resolveGoto,
+	renderComponentSetElementHtml,
+	renderFrameElement,
+	gotoFrameKey,
 } from "./render";
 
 export const PAGE_SUFFIX = ".design.jsx";
 export const COMPONENTS_PAGE = "components";
-/** The file name of a page, without its suffix. */
-export const PAGE_NAME = /^[\w-]+$/;
+export const PAGE_NAME_PATTERN = /^[\w-]+$/;
 
-/** The pages that hold the design system. They are not renamed, duplicated or deleted from the editor. */
-export function isLibraryPage(name: string): boolean {
-	return name === SYSTEM_PAGE || name === COMPONENTS_PAGE;
-}
+type PageError = { message: string; line: number; column: number };
 
+/** A broken page keeps the tree, sections and frames of its last good text. */
 export type Page = {
 	name: string;
 	text: string;
-	designTree: DesignTree | null;
-	error: { message: string; line: number; column: number } | null;
-	sections: SectionInfo[];
-	frames: FrameInfo[];
-};
+	sections: Section[];
+	frames: Frame[];
+} & ({ designTree: DesignTree; error: null } | { designTree: DesignTree | null; error: PageError });
 
 export type Project = {
 	pages: Page[];
@@ -39,24 +33,32 @@ export type Project = {
 	system: System;
 };
 
-export function pageName(file: string): string {
+export function isLibraryPage(pageName: string): boolean {
+	return pageName === SYSTEM_PAGE || pageName === COMPONENTS_PAGE;
+}
+
+export function pageFileName(pageName: string): string {
+	return `${pageName}${PAGE_SUFFIX}`;
+}
+
+export function pageNameFromFile(file: string): string {
 	return file.endsWith(PAGE_SUFFIX) ? file.slice(0, -PAGE_SUFFIX.length) : file;
 }
 
-/** The system page, then the components page, then the other pages by name. */
-export function sortPages<T extends { name: string }>(pages: T[]): T[] {
+export function sortPages(pages: Page[]): Page[] {
 	return [...pages].sort((first, second) => {
-		const rank = (name: string) => (name === SYSTEM_PAGE ? 0 : name === COMPONENTS_PAGE ? 1 : 2);
-		if (rank(first.name) !== rank(second.name)) return rank(first.name) - rank(second.name);
+		const firstRank = pageRank(first.name);
+		const secondRank = pageRank(second.name);
+		if (firstRank !== secondRank) return firstRank - secondRank;
 		return first.name.localeCompare(second.name);
 	});
 }
 
-export function loadPage(name: string, text: string, previous?: Page): Page {
+export function parsePage(name: string, text: string, previousPage?: Page): Page {
 	try {
 		const designTree = parse(text);
 		const { sections, frames } = sectionsAndFrames(name, designTree);
-		return { name, text, designTree: designTree, error: null, sections, frames };
+		return { name, text, designTree, error: null, sections, frames };
 	} catch (error) {
 		if (!(error instanceof ParseError)) throw error;
 		const message = error.message.replace(/^\d+:\d+ /, "");
@@ -64,116 +66,93 @@ export function loadPage(name: string, text: string, previous?: Page): Page {
 		return {
 			name,
 			text,
-			designTree: previous?.designTree ?? null,
+			designTree: previousPage?.designTree ?? null,
 			error: { message, line: error.line, column: error.column },
-			sections: previous?.sections ?? [],
-			frames: previous?.frames ?? [],
+			sections: previousPage?.sections ?? [],
+			frames: previousPage?.frames ?? [],
 		};
 	}
 }
 
 export function buildProject(pages: Page[]): Project {
-	const components = new Map<string, ComponentDefinition>();
-	for (const page of sortPages(pages)) if (page.designTree) collectComponents(page.name, page.designTree, components);
-	const system = readSystem(pages.find((page) => page.name === SYSTEM_PAGE)?.designTree ?? null);
-	return { pages: sortPages(pages), components, system };
+	const sortedPages = sortPages(pages);
+	const componentEntries = sortedPages.flatMap((page) => {
+		if (!page.designTree) return [];
+		const definitions = collectComponents(page.name, page.designTree);
+		return definitions.map((definition) => [definition.name, definition] as const);
+	});
+	const components = new Map(componentEntries);
+	const systemPage = pages.find((page) => page.name === SYSTEM_PAGE);
+	const system = readSystem(systemPage?.designTree ?? null);
+	return { pages: sortedPages, components, system };
 }
 
-/** The source of every component. A frame with the same source renders the same while this stays the same. */
-export function componentsSource(project: Project): string {
-	const pageTexts = new Map(project.pages.map((page) => [page.name, page.text]));
-	return [...project.components.values()].map((component) => `${component.page}\n${component.line}\n${pageTexts.get(component.page)?.slice(component.node.start, component.node.end)}`).join("\n");
+/** A frame renders the same while this, its own text and its path stay the same. */
+export function componentsText(project: Project): string {
+	const pageTextEntries = project.pages.map((page) => [page.name, page.text] as const);
+	const pageTexts = new Map(pageTextEntries);
+	const componentTexts = [...project.components.values()].map((component) => {
+		const pageText = pageTexts.get(component.pageName);
+		const componentMarkup = pageText?.slice(component.node.start, component.node.end);
+		return `${component.pageName}\n${component.line}\n${componentMarkup}`;
+	});
+	return componentTexts.join("\n");
 }
 
-function contextFor(project: Project, page: string): RenderContext {
-	return { page, components: project.components, problems: [] };
+export function renderContextFor(project: Project, pageName: string): RenderContext {
+	return { pageName, components: project.components };
 }
 
-export function renderFrameHtml(project: Project, frame: FrameInfo): string {
-	return renderFrame(frame, contextFor(project, frame.page));
+export function renderFrameHtml(project: Project, frame: Frame): string {
+	const context = renderContextFor(project, frame.pageName);
+	return renderFrameElement(frame, context).html;
 }
 
-export function renderComponentHtml(project: Project, name: string): string {
-	const componentDefinition = project.components.get(name);
-	return componentDefinition ? renderComponentSet(componentDefinition, contextFor(project, componentDefinition.page)) : "";
+export function renderComponentHtml(project: Project, componentName: string): string {
+	const definition = project.components.get(componentName);
+	if (!definition) return "";
+	const context = renderContextFor(project, definition.pageName);
+	return renderComponentSetElementHtml(definition, context);
 }
 
-export function findFrame(project: Project, key: string): FrameInfo | undefined {
-	const [page, id] = key.split("#");
-	return project.pages.find((candidatePage) => candidatePage.name === page)?.frames.find((frame) => frame.id === id);
+export function findFrame(project: Project, key: string): Frame | undefined {
+	const { pageName, frameId } = parseFrameKey(key);
+	return project.pages.find((candidatePage) => candidatePage.name === pageName)?.frames.find((frame) => frame.id === frameId);
 }
 
-export function instanceCounts(project: Project): Map<string, number> {
-	const counts = new Map<string, number>();
+export function componentInstanceCounts(project: Project): Map<string, number> {
+	const instanceCounts = new Map<string, number>();
 	for (const page of project.pages) {
 		if (!page.designTree) continue;
 		walk(page.designTree.children, (node) => {
-			if (project.components.has(node.tag)) counts.set(node.tag, (counts.get(node.tag) ?? 0) + 1);
+			if (!project.components.has(node.tag)) return;
+			const previousCount = instanceCounts.get(node.tag) ?? 0;
+			instanceCounts.set(node.tag, previousCount + 1);
 		});
 	}
-	return counts;
+	return instanceCounts;
 }
 
-/** The problems that rendering one frame finds: unknown components, wrong props. */
-export function frameRenderProblems(project: Project, frame: FrameInfo): Problem[] {
-	const context = contextFor(project, frame.page);
-	renderFrame(frame, context);
-	return context.problems;
-}
-
-/** Every problem of the project: parse errors, render errors, broken links, missing mobile frames. */
-export function checkProject(project: Project, renderProblems: (frame: FrameInfo) => Problem[] = (frame) => frameRenderProblems(project, frame)): Problem[] {
-	const problems: Problem[] = [];
-	const keys = new Set<string>();
-	for (const page of project.pages) {
-		if (page.error) {
-			problems.push({ page: page.name, line: page.error.line, message: page.error.message, level: "error" });
-			continue;
-		}
-		const seen = new Set<string>();
-		for (const frame of page.frames) {
-			if (!stringAttribute(frame.node, "id")) {
-				problems.push({ page: page.name, line: frame.line, message: "<Frame> has no id", level: "error" });
-			}
-			if (seen.has(frame.id)) {
-				problems.push({ page: page.name, line: frame.line, message: `frame id "${frame.id}" is used twice`, level: "error" });
-			}
-			seen.add(frame.id);
-			keys.add(`${page.name}#${frame.id}`);
-		}
-		const topTags = elements(page.designTree?.children ?? []).map((node) => node.tag);
-		for (const tag of topTags) {
-			const allowed = page.name === SYSTEM_PAGE ? ["Collection", "TextStyle", "Component"] : ["Section", "Frame", "Component"];
-			if (!allowed.includes(tag)) {
-				problems.push({ page: page.name, line: 1, message: `<${tag}> at the top level; use ${allowed.map((allowedTag) => `<${allowedTag}>`).join(", ")}`, level: "error" });
-			}
-		}
-	}
-	for (const page of project.pages) {
-		if (!page.designTree || page.error) continue;
-		for (const frame of page.frames) {
-			problems.push(...renderProblems(frame));
-			if (frame.w > 600 && !keys.has(`${page.name}#${frame.id}-mobile`)) {
-				problems.push({
-					page: page.name,
-					line: frame.line,
-					message: `frame "${frame.id}" has no mobile frame "${frame.id}-mobile"`,
-					level: "warning",
-				});
-			}
-		}
-		walk(page.designTree.children, (node) => {
+export function incomingLinks(pages: Page[], key: string): { pageName: string; path: Path; node: ElementNode }[] {
+	const links: { pageName: string; path: Path; node: ElementNode }[] = [];
+	for (const page of pages) {
+		if (!page.designTree) continue;
+		walk(page.designTree.children, (node, path) => {
 			const goto = stringAttribute(node, "goto");
-			if (goto && !keys.has(resolveGoto(page.name, goto))) {
-				problems.push({ page: page.name, line: node.line, message: `goto "${goto}" has no frame`, level: "error" });
-			}
+			if (!goto) return;
+			const gotoKey = gotoFrameKey(page.name, goto);
+			if (gotoKey === key) links.push({ pageName: page.name, path, node });
 		});
 	}
-	const unique = new Map<string, Problem>();
-	for (const problem of problems) unique.set(`${problem.page}:${problem.line}:${problem.message}`, problem);
-	return [...unique.values()].sort((first, second) => first.page.localeCompare(second.page) || first.line - second.line);
+	return links;
 }
 
-export function formatProblem(problem: Problem): string {
-	return `${problem.page}${PAGE_SUFFIX}:${problem.line}  ${problem.level}  ${problem.message}`;
+export function frameKeys(project: Project): Set<string> {
+	const allFrameKeys = project.pages.flatMap((page) => (page.error ? [] : page.frames.map((frame) => frameKey(page.name, frame.id))));
+	return new Set(allFrameKeys);
+}
+
+function pageRank(pageName: string): number {
+	if (pageName === SYSTEM_PAGE) return 0;
+	return pageName === COMPONENTS_PAGE ? 1 : 2;
 }

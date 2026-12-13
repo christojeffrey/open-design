@@ -1,30 +1,44 @@
 import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import type { Offset } from "../core/geometry";
 import { PAGE_SUFFIX } from "../core/project";
-import type { ServerMessage } from "../server/server";
-import { arrowKey, copySelection, cutSelection, paste, selectParent } from "./actions";
+import type { ProjectResponse, ServerMessage } from "../core/protocol";
+import { moveOrReorderSelection, selectParent } from "./actions";
 import { Canvas } from "./canvas";
-import { commandFor, eventKey } from "./commands";
+import { copySelection, cutSelection, paste } from "./clipboard-actions";
+import { CommandPalette } from "./command-palette";
+import { commandForKey, eventKey, isEnabled } from "./commands";
 import { Inspector } from "./inspector";
 import { LeftPanel } from "./layers";
-import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./menus";
-import { setCommentsText, externalPageChange, loadProject } from "./page-edits";
-import { Play, ProblemsPanel, Resizer, Toolbar, TopBar, ZoomControls } from "./panels";
-import { prefsAtom } from "./prefs.atoms";
+import { ContextMenu } from "./menus";
+import { ModalHost } from "./modal-dialog";
+import { setCommentsText, receivePageText, removePage, loadProject } from "./page-edits";
+import { PanelResizer } from "./panel-resizer";
+import { TopBar, ZoomControls } from "./panels";
+import { PlayOverlay } from "./play";
+import { preferencesAtom } from "./prefs.atoms";
+import { ProblemsPanel } from "./problems-panel";
 import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, folderPathAtom, saveStateAtom, select, selectedPathsAtom } from "./project.atoms";
-import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playStackAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toolAtom } from "./ui.atoms";
-import { isTyping } from "./ui";
-import { followHash, writeHashOnPageOrSelectionChange } from "./url-hash";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { Toast } from "./toast";
+import { Toolbar } from "./toolbar";
+import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playFrameKeysAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toolAtom } from "./ui.atoms";
+import { eventElement, isTyping } from "./ui";
+import { followHash, followSelectionInHash } from "./url-hash";
+import { goBackInPlay } from "./view-actions";
 
 const store = getDefaultStore();
 
+const ARROW_DIRECTIONS: Record<string, Offset> = { ArrowUp: { dx: 0, dy: -1 }, ArrowDown: { dx: 0, dy: 1 }, ArrowLeft: { dx: -1, dy: 0 }, ArrowRight: { dx: 1, dy: 0 } };
+
 function connect(): void {
-	const socket = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
+	const socketUrl = `${location.origin.replace("http", "ws")}/ws`;
+	const socket = new WebSocket(socketUrl);
 	socket.onmessage = (event) => {
 		const message: ServerMessage = JSON.parse(event.data);
-		if (message.type === "page") externalPageChange(message.name, message.text);
-		if (message.type === "remove") externalPageChange(message.name, null);
+		if (message.type === "page") receivePageText(message.name, message.text);
+		if (message.type === "remove") removePage(message.name);
 		if (message.type === "comments") setCommentsText(message.name, message.text);
 		if (message.type === "css") {
 			store.set(cssVersionAtom, message.version);
@@ -35,32 +49,40 @@ function connect(): void {
 		store.set(saveStateAtom, { status: "error", message: "The server stopped. Reconnecting…" });
 		setTimeout(async () => {
 			try {
-				loadProject(await (await fetch("/api/project")).json());
-				store.set(saveStateAtom, { status: "saved", message: "" });
+				await fetchProject();
+				store.set(saveStateAtom, { status: "saved" });
 				connect();
 			} catch {
-				socket.onclose?.(new CloseEvent("close"));
+				const closeEvent = new CloseEvent("close");
+				socket.onclose?.(closeEvent);
 			}
 		}, 1000);
 	};
 }
 
-function escape(): void {
+async function fetchProject(): Promise<void> {
+	const response = await fetch("/api/project");
+	const projectResponse: ProjectResponse = await response.json();
+	loadProject(projectResponse);
+}
+
+/** Escape closes the topmost thing that is open, else it moves the selection up. */
+function closeTopmost(): void {
 	if (store.get(menuAtom)) store.set(menuAtom, null);
 	else if (store.get(commentThreadAtom)) store.set(commentThreadAtom, null);
 	else if (store.get(problemsOpenAtom)) store.set(problemsOpenAtom, false);
 	else if (store.get(toolAtom) !== "move") setTool("move");
-	else if (store.get(selectedPathsAtom).length > 1) select(store.get(primarySelectionAtom));
-	else selectParent();
+	else if (store.get(selectedPathsAtom).length > 1) {
+		const primaryPath = store.get(primarySelectionAtom);
+		select(primaryPath);
+	} else selectParent();
 }
 
-const ARROW_DIRECTIONS: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
-
 function onKeyDown(event: KeyboardEvent): void {
-	const playStack = store.get(playStackAtom);
-	if (playStack) {
-		if (event.key === "Escape") store.set(playStackAtom, null);
-		if (event.key === "Backspace") store.set(playStackAtom, playStack.length > 1 ? playStack.slice(0, -1) : null);
+	const playFrameKeys = store.get(playFrameKeysAtom);
+	if (playFrameKeys) {
+		if (event.key === "Escape") store.set(playFrameKeysAtom, null);
+		if (event.key === "Backspace") goBackInPlay();
 		return;
 	}
 	if (store.get(modalAtom) || store.get(paletteOpenAtom)) return;
@@ -68,33 +90,34 @@ function onKeyDown(event: KeyboardEvent): void {
 		if (event.key === "Escape") store.set(shortcutsOpenAtom, false);
 		return;
 	}
-	if (isTyping() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
+	if (isTyping() || eventElement(event.target)?.closest("input, textarea, select, [contenteditable]")) return;
 	if (event.key === "Escape") {
 		event.preventDefault();
-		escape();
+		closeTopmost();
 		return;
 	}
 	const direction = ARROW_DIRECTIONS[event.key];
 	if (direction && !event.metaKey && !event.ctrlKey && !event.altKey) {
 		event.preventDefault();
 		const step = event.shiftKey ? 10 : 1;
-		arrowKey(direction[0] * step, direction[1] * step);
+		moveOrReorderSelection({ dx: direction.dx * step, dy: direction.dy * step });
 		return;
 	}
-	const command = commandFor(eventKey(event));
+	const key = eventKey(event);
+	const command = commandForKey(key);
 	if (!command) return;
 	event.preventDefault();
-	if (command.enabled && !command.enabled()) return;
+	if (!isEnabled(command)) return;
 	store.set(menuAtom, null);
 	command.run();
 }
 
-function isClipboardOutsideCanvas(): boolean {
+function isTypingOrInModal(): boolean {
 	return isTyping() || store.get(modalAtom) !== null;
 }
 
 function onCopy(event: ClipboardEvent): void {
-	if (isClipboardOutsideCanvas()) return;
+	if (isTypingOrInModal()) return;
 	const text = copySelection();
 	if (text === null) return;
 	event.clipboardData?.setData("text/plain", text);
@@ -102,13 +125,13 @@ function onCopy(event: ClipboardEvent): void {
 }
 
 function onCut(event: ClipboardEvent): void {
-	if (isClipboardOutsideCanvas()) return;
+	if (isTypingOrInModal()) return;
 	onCopy(event);
 	cutSelection();
 }
 
 function onPaste(event: ClipboardEvent): void {
-	if (isClipboardOutsideCanvas()) return;
+	if (isTypingOrInModal()) return;
 	const text = event.clipboardData?.getData("text/plain");
 	if (!text) return;
 	event.preventDefault();
@@ -119,7 +142,7 @@ function App() {
 	const loaded = useAtomValue(folderPathAtom) !== "";
 	const cssError = useAtomValue(cssErrorAtom);
 	const pageName = useAtomValue(pageNameAtom);
-	const prefs = useAtomValue(prefsAtom);
+	const preferences = useAtomValue(preferencesAtom);
 	const parseError = useAtomValue(currentPageAtom)?.error;
 
 	useEffect(() => {
@@ -142,7 +165,7 @@ function App() {
 	}, []);
 
 	if (!loaded) return <div className="pad muted">Loading…</div>;
-	const columns = `${prefs.showLeft ? `${prefs.leftWidth}px` : ""} minmax(0, 1fr) ${prefs.showRight ? `${prefs.rightWidth}px` : ""}`;
+	const columns = `${preferences.showLeft ? `${preferences.leftWidth}px` : ""} minmax(0, 1fr) ${preferences.showRight ? `${preferences.rightWidth}px` : ""}`;
 	return (
 		<div className="app">
 			<TopBar />
@@ -152,10 +175,10 @@ function App() {
 				</div>
 			)}
 			<div className="main" style={{ gridTemplateColumns: columns }}>
-				{prefs.showLeft && (
+				{preferences.showLeft && (
 					<aside className="side left">
 						<LeftPanel />
-						<Resizer prefKey="leftWidth" min={200} max={480} />
+						<PanelResizer preferenceKey="leftWidth" min={200} max={480} />
 					</aside>
 				)}
 				<div className="center">
@@ -172,25 +195,25 @@ function App() {
 						<ProblemsPanel />
 					</div>
 				</div>
-				{prefs.showRight && (
+				{preferences.showRight && (
 					<aside className="side right">
-						<Resizer prefKey="rightWidth" invert min={240} max={480} />
+						<PanelResizer preferenceKey="rightWidth" invert min={240} max={480} />
 						<Inspector />
 					</aside>
 				)}
 			</div>
-			<Play />
+			<PlayOverlay />
 			<ContextMenu />
 			<ModalHost />
 			<CommandPalette />
-			<Shortcuts />
+			<ShortcutsDialog />
 			<Toast />
 		</div>
 	);
 }
 
-writeHashOnPageOrSelectionChange();
-loadProject(await (await fetch("/api/project")).json());
+followSelectionInHash();
+await fetchProject();
 connect();
 const rootElement = document.getElementById("root");
 if (rootElement) createRoot(rootElement).render(<App />);

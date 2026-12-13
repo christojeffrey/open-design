@@ -1,36 +1,36 @@
-/** The color tokens of the project, with their values, for the fill, stroke and text pickers. */
 import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
+import type { ColorToken } from "../core/tokens";
 import { cssVersionAtom } from "./project.atoms";
 import { toastFailure } from "./ui.atoms";
 
-export type ColorToken = { name: string; value: string };
-
 let cache: { version: number; tokens: ColorToken[] } | null = null;
 
-export function usePalette(): ColorToken[] {
-	const version = useAtomValue(cssVersionAtom);
-	const [tokens, setTokens] = useState(cache?.tokens ?? []);
+export function useColorTokens(): ColorToken[] {
+	const cssVersion = useAtomValue(cssVersionAtom);
+	const [colorTokens, setColorTokens] = useState(cache?.tokens ?? []);
 	useEffect(() => {
-		if (cache?.version === version) return setTokens(cache.tokens);
+		if (cache?.version === cssVersion) return setColorTokens(cache.tokens);
 		let alive = true;
 		fetch("/api/colors")
 			.then((response) => response.json())
-			.then((list: ColorToken[]) => {
-				cache = { version, tokens: list };
-				if (alive) setTokens(list);
+			.then((tokens: ColorToken[]) => {
+				cache = { version: cssVersion, tokens };
+				if (alive) setColorTokens(tokens);
 			})
 			.catch(toastFailure);
 		return () => {
 			alive = false;
 		};
-	}, [version]);
-	return tokens;
+	}, [cssVersion]);
+	return colorTokens;
 }
 
-export function tokenColor(tokens: ColorToken[], token: string | undefined): string | null {
-	if (!token) return null;
-	if (token.startsWith("[")) return token.slice(1, -1);
-	if (token === "white" || token === "black" || token === "transparent") return token;
-	return tokens.find((paletteToken) => paletteToken.name === token)?.value ?? null;
+export const COLOR_KEYWORDS = ["white", "black", "transparent"];
+
+export function tokenColor(colorTokens: ColorToken[], tokenName: string | undefined): string | null {
+	if (!tokenName) return null;
+	if (tokenName.startsWith("[")) return tokenName.slice(1, -1);
+	if (COLOR_KEYWORDS.includes(tokenName)) return tokenName;
+	return colorTokens.find((colorToken) => colorToken.name === tokenName)?.value ?? null;
 }

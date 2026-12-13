@@ -12,128 +12,137 @@
  * It compiles to CSS: the first mode on :root, each other mode on `.<mode>`, color variables
  * as Tailwind colors (`bg-primary`), and each text style as the utility `type-<name>`.
  */
-import { type DesignTree, type ElementNode, type Path, stringAttribute, childPath, elements } from "./parse";
-import { escapeHtml } from "./render";
+import { applyToEach, parseElement, removeAttribute, setAttribute } from "./edit";
+import { DOCUMENT_ROOT, type DesignTree, type ElementNode, type Path, stringAttribute, childPath, childPaths, elements } from "./parse";
+import { firstFreeSuffix } from "./utils";
 
 export const SYSTEM_PAGE = "system";
 export const VARIABLE_TYPES = ["color", "length", "number", "font", "string"] as const;
+export const ACCENT_COLOR = "#0d99ff";
+/** The name of a variable, a mode or a text style: it becomes a CSS name. */
+export const TOKEN_NAME = /^[a-z][a-z0-9-]*$/;
 
 export type VariableType = (typeof VARIABLE_TYPES)[number];
+
+export type Variable = { name: string; type: VariableType; values: Record<string, string>; path: Path };
+export type Collection = { name: string; modes: string[]; variables: Variable[]; path: Path };
+export type TextStyle = { name: string; classes: string; path: Path };
+export type System = { collections: Collection[]; textStyles: TextStyle[] };
+
+export type ColorToken = { name: string; value: string };
 
 export function variableType(value: string | undefined): VariableType | undefined {
 	return VARIABLE_TYPES.find((type) => type === value);
 }
 
-export type Variable = { name: string; type: VariableType; values: Record<string, string>; path: Path; line: number };
-export type Collection = { name: string; modes: string[]; variables: Variable[]; path: Path; line: number };
-export type TextStyle = { name: string; classes: string; path: Path; line: number };
-export type System = { collections: Collection[]; textStyles: TextStyle[]; textStylesPath: Path | null };
-
-/** The name of a variable, a mode or a text style: it becomes a CSS name. */
-export const TOKEN_NAME = /^[a-z][a-z0-9-]*$/;
-
-/** The modes of a `<Collection>`; a collection with no `modes` has the one mode `value`. */
 export function collectionModes(node: ElementNode): string[] {
 	return (stringAttribute(node, "modes") ?? "value").split(/\s+/).filter(Boolean);
 }
 
 export function readSystem(designTree: DesignTree | null): System {
-	const system: System = { collections: [], textStyles: [], textStylesPath: null };
+	const system: System = { collections: [], textStyles: [] };
 	if (!designTree) return system;
 	elements(designTree.children).forEach((node, index) => {
-		const path = String(index);
+		const path = childPath(DOCUMENT_ROOT, index);
 		if (node.tag === "Collection") {
-			const modes = collectionModes(node);
-			const variables: Variable[] = [];
-			elements(node.children).forEach((child, index) => {
-				if (child.tag !== "Variable") return;
-				const values: Record<string, string> = {};
-				const fallback = stringAttribute(child, "value");
-				for (const mode of modes) values[mode] = stringAttribute(child, mode) ?? fallback ?? "";
-				const type = variableType(stringAttribute(child, "type")) ?? "color";
-				variables.push({ name: stringAttribute(child, "name") ?? "", type, values, path: childPath(path, index), line: child.line });
-			});
-			system.collections.push({ name: stringAttribute(node, "name") ?? "Collection", modes, variables, path, line: node.line });
+			const collection = readCollection(node, path);
+			system.collections.push(collection);
 		} else if (node.tag === "TextStyle") {
-			system.textStylesPath ??= path;
-			system.textStyles.push({ name: stringAttribute(node, "name") ?? "", classes: stringAttribute(node, "class") ?? "", path, line: node.line });
+			const textStyle: TextStyle = { name: stringAttribute(node, "name") ?? "", classes: stringAttribute(node, "class") ?? "", path };
+			system.textStyles.push(textStyle);
 		}
 	});
 	return system;
 }
 
-export function colorVariables(system: System): Variable[] {
+function colorVariables(system: System): Variable[] {
 	return system.collections.flatMap((collection) => collection.variables.filter((variable) => variable.type === "color"));
 }
 
-/** The modes a frame can pick: those of the collections with more than one mode. */
-export function frameModes(system: System): string[] {
-	return [...new Set(system.collections.filter((collection) => collection.modes.length > 1).flatMap((collection) => collection.modes))];
+/** The color variables of the system page, with the value of their first mode. */
+export function systemColorTokens(system: System): ColorToken[] {
+	return colorVariables(system).map((variable) => ({ name: variable.name, value: Object.values(variable.values)[0] ?? "" }));
 }
 
-/** CSS for the system page, to append after the project CSS. */
+export function selectableFrameModes(system: System): string[] {
+	const modes = system.collections.filter((collection) => collection.modes.length > 1).flatMap((collection) => collection.modes);
+	const uniqueModes = new Set(modes);
+	return [...uniqueModes];
+}
+
+/** The first free name such as `color-1` across all collections. */
+export function nextVariableName(system: System, type: VariableType): string {
+	const names = system.collections.flatMap((collection) => collection.variables.map((variable) => variable.name));
+	const takenNames = new Set(names);
+	const suffix = firstFreeSuffix(1, (candidate) => takenNames.has(`${type}-${candidate}`));
+	return `${type}-${suffix}`;
+}
+
+/** The new mode starts with the values that the first mode has in `collectionNode`, which can be older than `text`. */
+export function addCollectionMode(text: string, collectionPath: Path, collectionNode: ElementNode, mode: string): string {
+	const modes = collectionModes(collectionNode);
+	const modesText = [...modes, mode].join(" ");
+	const withMode = setAttribute(text, collectionPath, "modes", modesText);
+	const variables = elements(collectionNode.children).map((child, index) => ({ child, path: childPath(collectionPath, index) }));
+	return applyToEach(withMode, variables, (edited, { child, path }) => {
+		const firstModeValue = stringAttribute(child, modes[0]) ?? stringAttribute(child, "value");
+		return firstModeValue === undefined ? edited : setAttribute(edited, path, mode, firstModeValue);
+	});
+}
+
+export function removeCollectionMode(text: string, collectionPath: Path, mode: string): string {
+	const node = parseElement(text, collectionPath);
+	const modesText = collectionModes(node)
+		.filter((kept) => kept !== mode)
+		.join(" ");
+	const withoutMode = setAttribute(text, collectionPath, "modes", modesText);
+	const variableCount = elements(node.children).length;
+	const variablePaths = childPaths(collectionPath, 0, variableCount);
+	return applyToEach(withoutMode, variablePaths, (edited, path) => removeAttribute(edited, path, mode));
+}
+
 export function systemCss(system: System): string {
-	const byMode = new Map<string, string[]>();
-	const theme: string[] = [];
+	const cssLinesByMode = new Map<string, string[]>();
+	const themeLines: string[] = [];
 	for (const collection of system.collections) {
 		collection.modes.forEach((mode, index) => {
 			const selector = index === 0 ? ":root" : `.${mode}, [data-mode="${mode}"]`;
-			const lines = byMode.get(selector) ?? [];
+			const lines = cssLinesByMode.get(selector) ?? [];
 			for (const variable of collection.variables) {
 				if (!TOKEN_NAME.test(variable.name) || !variable.values[mode]) continue;
 				lines.push(`\t--${variable.name}: ${variable.values[mode]};`);
 			}
-			byMode.set(selector, lines);
+			cssLinesByMode.set(selector, lines);
 		});
 		for (const collectionVariable of collection.variables) {
 			if (!TOKEN_NAME.test(collectionVariable.name)) continue;
-			if (collectionVariable.type === "color") theme.push(`\t--color-${collectionVariable.name}: var(--${collectionVariable.name});`);
-			if (collectionVariable.type === "font") theme.push(`\t--font-${collectionVariable.name}: var(--${collectionVariable.name});`);
+			if (collectionVariable.type === "color") themeLines.push(`\t--color-${collectionVariable.name}: var(--${collectionVariable.name});`);
+			if (collectionVariable.type === "font") themeLines.push(`\t--font-${collectionVariable.name}: var(--${collectionVariable.name});`);
 		}
 	}
 	let css = "";
-	for (const [selector, lines] of byMode) if (lines.length) css += `${selector} {\n${lines.join("\n")}\n}\n`;
-	if (theme.length) css += `@theme inline {\n${theme.join("\n")}\n}\n`;
-	for (const style of system.textStyles) {
-		if (!TOKEN_NAME.test(style.name) || !style.classes.trim()) continue;
-		css += `@utility type-${style.name} {\n\t@apply ${style.classes};\n}\n`;
+	for (const [selector, lines] of cssLinesByMode) if (lines.length) css += `${selector} {\n${lines.join("\n")}\n}\n`;
+	if (themeLines.length) css += `@theme inline {\n${themeLines.join("\n")}\n}\n`;
+	for (const textStyle of system.textStyles) {
+		if (!TOKEN_NAME.test(textStyle.name) || !textStyle.classes.trim()) continue;
+		css += `@utility type-${textStyle.name} {\n\t@apply ${textStyle.classes};\n}\n`;
 	}
 	return css;
 }
 
-// ── Boards: how the system page shows on the canvas ─────────────
-
-const BOARD = "font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:12px;color:#1e1e1e;background:#fff;padding:24px;display:inline-flex;flex-direction:column;gap:12px;min-width:480px";
-const HEAD = "font-size:11px;color:#8a8a8a;text-transform:uppercase;letter-spacing:.04em";
-
-export function renderCollectionBoard(collection: Collection): string {
-	const cols = collection.modes.length;
-	const head = `<div style="display:grid;grid-template-columns:220px repeat(${cols},180px);gap:12px;${HEAD}"><span>Name</span>${collection.modes.map((mode) => `<span>${escapeHtml(mode)}</span>`).join("")}</div>`;
-	const rows = collection.variables
-		.map((variable) => {
-			const cells = collection.modes
-				.map((mode) => {
-					const value = variable.values[mode] ?? "";
-					let preview = "";
-					if (variable.type === "color") preview = `<span style="width:28px;height:28px;border-radius:6px;flex:none;box-shadow:inset 0 0 0 1px rgb(0 0 0/.1);background:${escapeHtml(value)}"></span>`;
-					if (variable.type === "length") preview = `<span style="height:12px;flex:none;border-radius:2px;background:#0d99ff;width:min(120px, ${escapeHtml(value)})"></span>`;
-					if (variable.type === "font") preview = `<span style="font-family:${escapeHtml(value)};font-size:18px;flex:none">Ag</span>`;
-					return `<span style="display:flex;align-items:center;gap:8px;min-width:0">${preview}<span style="font-family:ui-monospace,monospace;font-size:10.5px;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(value)}</span></span>`;
-				})
-				.join("");
-			return `<div data-node="${variable.path}" style="display:grid;grid-template-columns:220px repeat(${cols},180px);gap:12px;align-items:center;padding:6px 8px;margin:0 -8px;border-radius:6px"><span style="font-weight:500">${escapeHtml(variable.name)}<span style="color:#aaa;font-weight:400;margin-left:6px">${escapeHtml(variable.type)}</span></span>${cells}</div>`;
-		})
-		.join("");
-	const empty = collection.variables.length ? "" : `<div style="color:#8a8a8a">No variables. Add one in the inspector.</div>`;
-	return `<div data-node="${collection.path}" style="${BOARD}"><div style="font-size:15px;font-weight:600">${escapeHtml(collection.name)}</div>${head}${rows}${empty}</div>`;
-}
-
-export function renderTextStylesBoard(system: System): string {
-	const rows = system.textStyles
-		.map(
-			(textStyle) =>
-				`<div data-node="${textStyle.path}" style="display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:baseline;padding:8px;margin:0 -8px;border-radius:6px"><span><span style="font-weight:500">${escapeHtml(textStyle.name)}</span><br><span style="font-family:ui-monospace,monospace;font-size:10.5px;color:#888">${escapeHtml(textStyle.classes)}</span></span><span class="type-${escapeHtml(textStyle.name)}">The quick brown fox jumps over the lazy dog</span></div>`,
-		)
-		.join("");
-	return `<div data-node="${system.textStylesPath ?? "text-styles"}" style="${BOARD};min-width:760px"><div style="font-size:15px;font-weight:600">Text styles</div>${rows || `<div style="color:#8a8a8a">No text styles yet.</div>`}</div>`;
+function readCollection(node: ElementNode, path: Path): Collection {
+	const modes = collectionModes(node);
+	const variables: Variable[] = [];
+	elements(node.children).forEach((child, index) => {
+		if (child.tag !== "Variable") return;
+		const values: Record<string, string> = {};
+		const fallback = stringAttribute(child, "value");
+		for (const mode of modes) values[mode] = stringAttribute(child, mode) ?? fallback ?? "";
+		const typeText = stringAttribute(child, "type");
+		const type = variableType(typeText) ?? "color";
+		const variablePath = childPath(path, index);
+		const name = stringAttribute(child, "name") ?? "";
+		variables.push({ name, type, values, path: variablePath });
+	});
+	return { name: stringAttribute(node, "name") ?? "Collection", modes, variables, path };
 }

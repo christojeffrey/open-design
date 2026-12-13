@@ -1,153 +1,110 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Path } from "../../core/parse";
-import { type Rect, overlaps } from "../boxes";
+import { expandRect, offsetRect, overlaps, positionStyle } from "../boxes";
+import type { LayoutBox } from "../layout.types";
 import { FrameContent } from "./frame-content";
-import type { Item } from "../layout";
-import type { View } from "../project.atoms";
+import type { CanvasFrameProps, FrameLayerProps } from "./frame-layer.types";
 
-/** At most this many frames mount in one animation frame; each one parses its HTML on the main thread. */
-const MOUNT_LIMIT = 6;
-/** A frame shows its content when it is nearer to the view than this many view sizes. */
-const MOUNT_MARGIN = 0.5;
+/** Each mounted frame parses its HTML on the main thread. */
+const MOUNT_LIMIT_PER_ANIMATION_FRAME = 6;
+const MOUNT_MARGIN_IN_VIEWS = 0.5;
 /** A frame whose longer side is shorter than this on screen shows as an empty box: its content cannot be read, and hundreds of drawn frames make the view slow. */
 export const MIN_CONTENT_SIZE = 48;
 /** Frames mount only after the view has been still this long: rendering a frame takes up to 100 ms, which makes a pan stutter. */
-const SETTLE_MILLIS = 120;
-/** The time that one animation frame spends rendering the HTML of frames that mount. */
+const STILL_VIEW_MILLIS = 120;
 const RENDER_BUDGET_MILLIS = 24;
-const LIVE_LIMIT = 60;
+const MOUNTED_LIMIT = 60;
 
-type Props = {
-	items: Item[];
-	world: HTMLElement | null;
-	view: View;
-	canvasSize: { w: number; h: number };
-	/** The offset of a frame while it moves. */
-	offsetOf: (root: Path) => { dx: number; dy: number } | null;
-	/** The frames that get their content wherever they are: the selection needs it for its outlines. */
-	pinnedRoots: Set<Path>;
-	onMeasure: (root: Path, width: number, height: number) => void;
-};
-
-/**
- * The frames of the page. A frame shows as an empty box until it is near the view and wide enough on screen. Then it gets its
- * content. The frames mount a few at a time, the frames nearest to the center of the view first, so the editor answers while a
- * page with hundreds of frames loads.
- */
-export function FrameLayer({ items, world, view, canvasSize, offsetOf, pinnedRoots, onMeasure }: Props) {
-	const [mounted, setMounted] = useState<Set<Path>>(() => new Set());
-	const [settled, setSettled] = useState(true);
-	const itemsByRoot = useMemo(() => new Map(items.map((item) => [item.root, item])), [items]);
+export function FrameLayer({ boxes, frameWorld, view, canvasSize, movedOffset, pinnedBoxPaths, onMeasure }: FrameLayerProps) {
+	const [mountedPaths, setMountedPaths] = useState<Set<Path>>(() => new Set());
+	const [isViewStill, setIsViewStill] = useState(true);
+	const boxesByPath = useMemo(() => {
+		const entries = boxes.map((box) => [box.boxPath, box] as const);
+		return new Map(entries);
+	}, [boxes]);
 	const viewRect = { x: -view.x / view.zoom, y: -view.y / view.zoom, w: canvasSize.w / view.zoom, h: canvasSize.h / view.zoom };
-	const nearRect = grow(viewRect, MOUNT_MARGIN);
+	const nearRect = expandRect(viewRect, MOUNT_MARGIN_IN_VIEWS);
 	// A component or a board sizes to its content, so it always needs its content.
-	const showsContent = (item: Item) => pinnedRoots.has(item.root) || (overlaps(item, nearRect) && (item.autoSize || Math.max(item.w, item.h) * view.zoom >= MIN_CONTENT_SIZE));
+	const showsContent = (box: LayoutBox) => pinnedBoxPaths.has(box.boxPath) || (overlaps(box, nearRect) && (box.kind !== "frame" || Math.max(box.w, box.h) * view.zoom >= MIN_CONTENT_SIZE));
 
 	useEffect(() => {
-		setSettled(false);
-		const timer = setTimeout(() => setSettled(true), SETTLE_MILLIS);
+		setIsViewStill(false);
+		const timer = setTimeout(() => setIsViewStill(true), STILL_VIEW_MILLIS);
 		return () => clearTimeout(timer);
 	}, [view]);
 
 	useEffect(() => {
-		if (!world || canvasSize.w === 0 || !settled) return;
+		if (!frameWorld || canvasSize.w === 0 || !isViewStill) return;
 		const centerX = viewRect.x + viewRect.w / 2;
 		const centerY = viewRect.y + viewRect.h / 2;
-		const distance = (item: Item) => Math.hypot(item.x + item.w / 2 - centerX, item.y + item.h / 2 - centerY);
-		const live = [...mounted].flatMap((root) => itemsByRoot.get(root) ?? []);
-		const idle = live.filter((item) => !showsContent(item)).sort((first, second) => distance(first) - distance(second));
-		const idleLimit = Math.max(0, LIVE_LIMIT - (live.length - idle.length));
-		const released = new Set(idle.slice(idleLimit).map((item) => item.root));
-		const kept = new Set(live.map((item) => item.root).filter((root) => !released.has(root)));
-		const waiting = [...itemsByRoot.values()]
-			.filter((item) => !kept.has(item.root) && showsContent(item))
-			.sort((first, second) => distance(first) - distance(second));
-		if (kept.size < mounted.size) {
-			setMounted(kept);
+		const distanceFromCenter = (box: LayoutBox) => Math.hypot(box.x + box.w / 2 - centerX, box.y + box.h / 2 - centerY);
+		const nearerFirst = (first: LayoutBox, second: LayoutBox) => distanceFromCenter(first) - distanceFromCenter(second);
+		const mountedBoxes = [...mountedPaths].flatMap((path) => boxesByPath.get(path) ?? []);
+		const hiddenBoxes = mountedBoxes.filter((box) => !showsContent(box)).sort(nearerFirst);
+		const hiddenLimit = Math.max(0, MOUNTED_LIMIT - (mountedBoxes.length - hiddenBoxes.length));
+		const droppedBoxPaths = hiddenBoxes.slice(hiddenLimit).map((box) => box.boxPath);
+		const droppedPathSet = new Set(droppedBoxPaths);
+		const keptMountedPaths = mountedBoxes.map((box) => box.boxPath).filter((path) => !droppedPathSet.has(path));
+		const keptPathSet = new Set(keptMountedPaths);
+		const waitingBoxes = [...boxesByPath.values()].filter((box) => !keptPathSet.has(box.boxPath) && showsContent(box)).sort(nearerFirst);
+		if (keptPathSet.size < mountedPaths.size) {
+			setMountedPaths(keptPathSet);
 			return;
 		}
-		if (waiting.length === 0) return;
-		// Rendering the HTML of a large frame takes up to 100 ms, so each animation frame renders only a few and the canvas paints in between.
+		if (waitingBoxes.length === 0) return;
+		// Rendering the HTML of a large frame is slow, so each animation frame renders only a few and the canvas paints in between.
 		// The layout keeps the HTML of a frame, so the render that mounts these frames reads it and does not render it again.
 		const animationFrame = requestAnimationFrame(() => {
 			const deadline = performance.now() + RENDER_BUDGET_MILLIS;
-			const ready: Path[] = [];
-			for (const item of waiting.slice(0, MOUNT_LIMIT)) {
-				item.renderHtml();
-				ready.push(item.root);
+			const pathsToMount: Path[] = [];
+			for (const box of waitingBoxes.slice(0, MOUNT_LIMIT_PER_ANIMATION_FRAME)) {
+				box.renderHtml();
+				pathsToMount.push(box.boxPath);
 				if (performance.now() > deadline) break;
 			}
-			setMounted((current) => new Set([...current, ...ready]));
+			setMountedPaths((currentPaths) => new Set([...currentPaths, ...pathsToMount]));
 		});
 		return () => cancelAnimationFrame(animationFrame);
-	}, [itemsByRoot, view, canvasSize, pinnedRoots, mounted, settled, world]);
+	}, [boxesByPath, view, canvasSize, pinnedBoxPaths, mountedPaths, isViewStill, frameWorld]);
 
 	// A pan renders this layer on each step. The frames keep their place in the world, so the list changes only when a frame starts or stops showing its content.
-	const shownRoots = items
+	const shownPaths = boxes
 		.filter(showsContent)
-		.map((item) => item.root)
+		.map((box) => box.boxPath)
 		.join("\n");
-	const frames = useMemo(() => {
-		const shown = new Set(shownRoots.split("\n"));
-		return items.map((item, order) => {
-			const offset = offsetOf(item.root);
-			return (
-				<CanvasFrame
-					key={item.root}
-					item={item}
-					order={order}
-					x={item.x + (offset?.dx ?? 0)}
-					y={item.y + (offset?.dy ?? 0)}
-					mounted={mounted.has(item.root)}
-					showsContent={shown.has(item.root)}
-					world={world}
-					onMeasure={onMeasure}
-				/>
-			);
-		});
-	}, [items, shownRoots, mounted, world, offsetOf, onMeasure]);
+	const canvasFrames = useMemo(() => {
+		const shownPathList = shownPaths.split("\n");
+		const shownPathSet = new Set(shownPathList);
+		return boxes.map((box, stackingOrder) => (
+			<CanvasFrame
+				key={box.boxPath}
+				box={box}
+				stackingOrder={stackingOrder}
+				offset={movedOffset(box.boxPath)}
+				isMounted={mountedPaths.has(box.boxPath)}
+				showsContent={shownPathSet.has(box.boxPath)}
+				frameWorld={frameWorld}
+				onMeasure={onMeasure}
+			/>
+		));
+	}, [boxes, shownPaths, mountedPaths, frameWorld, movedOffset, onMeasure]);
 
-	return <>{frames}</>;
+	return <>{canvasFrames}</>;
 }
 
-type CanvasFrameProps = {
-	item: Item;
-	/** The place of the frame in the page: a later frame draws over an earlier one. */
-	order: number;
-	x: number;
-	y: number;
-	mounted: boolean;
-	/** A frame that does not show its content does not draw it, so a pan paints only the frames that show. */
-	showsContent: boolean;
-	world: HTMLElement | null;
-	onMeasure: (root: Path, width: number, height: number) => void;
-};
-
-const CanvasFrame = memo(function CanvasFrame({ item, order, x, y, mounted, showsContent, world, onMeasure }: CanvasFrameProps) {
-	const html = useMemo(() => (mounted ? item.renderHtml() : ""), [item, mounted]);
+const CanvasFrame = memo(function CanvasFrame({ box, stackingOrder, offset, isMounted, showsContent, frameWorld, onMeasure }: CanvasFrameProps) {
+	const html = useMemo(() => (isMounted ? box.renderHtml() : ""), [box, isMounted]);
+	const rect = offsetRect(box, offset);
+	const reportSize = box.kind !== "frame" ? (width: number, height: number) => onMeasure(box.boxPath, width, height) : undefined;
+	const content =
+		isMounted && frameWorld
+			? createPortal(<FrameContent rootPath={box.boxPath} order={stackingOrder} html={html} rect={rect} showsContent={showsContent} onMeasure={reportSize} />, frameWorld)
+			: null;
+	const style = { ...positionStyle(rect), contentVisibility: showsContent ? ("visible" as const) : ("hidden" as const) };
 	return (
-		<div className={`frame ${item.kind}`} data-root={item.root} style={{ left: x, top: y, width: item.w, height: item.h, contentVisibility: showsContent ? "visible" : "hidden" }}>
-			{mounted &&
-				world &&
-				createPortal(
-					<FrameContent
-						root={item.root}
-						order={order}
-						html={html}
-						x={x}
-						y={y}
-						width={item.w}
-						height={item.h}
-						showsContent={showsContent}
-						onMeasure={item.autoSize ? (width, height) => onMeasure(item.root, width, height) : undefined}
-					/>,
-					world,
-				)}
+		<div className={`frame ${box.kind}`} data-root={box.boxPath} style={style}>
+			{content}
 		</div>
 	);
 });
-
-function grow(rect: Rect, margin: number): Rect {
-	return { x: rect.x - rect.w * margin, y: rect.y - rect.h * margin, w: rect.w * (1 + 2 * margin), h: rect.h * (1 + 2 * margin) };
-}

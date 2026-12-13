@@ -1,20 +1,18 @@
-/** Small controls shared by the panels: icons, fields that commit on Enter, number fields with label scrubbing. */
 import { ICONS } from "../core/icons";
-import { type ReactNode, createElement, useEffect, useRef, useState } from "react";
-
-/** A lucide icon name in PascalCase, such as `ChevronDown`. */
-export type IconName = string;
+import { createElement, useEffect, useRef, useState } from "react";
+import type { CheckboxProps, IconButtonProps, IconGridProps, IconProps, LabeledFieldProps, NumberInputProps, PanelSectionProps, PopoverProps, RowProps, SegmentedControlProps, SelectProps, SwatchProps, TextInputProps } from "./ui.types";
 
 /** The element that an event came from, when it is an element of this document. */
 export function eventElement(target: EventTarget | null): Element | null {
 	return target instanceof Element ? target : null;
 }
 
-export function Icon({ name, size = 14, className }: { name: IconName; size?: number; className?: string }) {
-	const data = ICONS.get(name) ?? [];
+export function Icon({ name, size = 14, className }: IconProps) {
+	const iconNode = ICONS.get(name) ?? [];
+	const iconClassName = `ui-icon${className ? ` ${className}` : ""}`;
 	return (
 		<svg
-			className={`ui-icon${className ? ` ${className}` : ""}`}
+			className={iconClassName}
 			width={size}
 			height={size}
 			viewBox="0 0 24 24"
@@ -25,74 +23,34 @@ export function Icon({ name, size = 14, className }: { name: IconName; size?: nu
 			strokeLinejoin="round"
 			aria-hidden="true"
 		>
-			{data.map(([tag, attributes], index) => createElement(tag, { key: index, ...attributes }))}
+			{iconNode.map(([tag, attributes], index) => createElement(tag, { key: index, ...attributes }))}
 		</svg>
 	);
 }
 
-export function IconButton({
-	icon,
-	title,
-	onClick,
-	active,
-	disabled,
-	className,
-	children,
-}: {
-	icon?: IconName;
-	title: string;
-	onClick?: (event: React.MouseEvent) => void;
-	active?: boolean;
-	disabled?: boolean;
-	className?: string;
-	children?: ReactNode;
-}) {
+export function IconButton({ icon, title, onClick, active, disabled }: IconButtonProps) {
+	const className = `icon-btn${active ? " active" : ""}`;
 	return (
-		<button
-			type="button"
-			className={`icon-btn${active ? " active" : ""}${className ? ` ${className}` : ""}`}
-			title={title}
-			aria-label={title}
-			aria-pressed={active}
-			disabled={disabled}
-			onClick={onClick}
-		>
-			{icon && <Icon name={icon} />}
-			{children}
+		<button type="button" className={className} title={title} aria-label={title} aria-pressed={active} disabled={disabled} onClick={onClick}>
+			<Icon name={icon} />
 		</button>
 	);
 }
 
 /** A text input that saves on Enter or blur, cancels on Escape, and follows outside changes. */
-export function TextInput({
-	value,
-	onCommit,
-	placeholder,
-	mono,
-	className,
-	label,
-	autoFocus,
-}: {
-	value: string;
-	onCommit: (value: string) => void;
-	placeholder?: string;
-	mono?: boolean;
-	className?: string;
-	label?: string;
-	autoFocus?: boolean;
-}) {
+export function TextInput({ value, onCommit, placeholder, mono, label }: TextInputProps) {
 	const [draft, setDraft] = useState(value);
 	useEffect(() => setDraft(value), [value]);
 	const commit = () => {
 		if (draft !== value) onCommit(draft);
 	};
+	const className = `input${mono ? " mono" : ""}`;
 	return (
 		<input
-			className={`input${mono ? " mono" : ""}${className ? ` ${className}` : ""}`}
+			className={className}
 			value={draft}
 			placeholder={placeholder}
 			aria-label={label ?? placeholder}
-			autoFocus={autoFocus}
 			spellCheck={false}
 			onChange={(event) => setDraft(event.target.value)}
 			onBlur={commit}
@@ -111,34 +69,22 @@ export function TextInput({
 }
 
 /** A number field. Drag its label to change the value, like Figma. Arrow keys step by 1, or 10 with Shift. */
-export function NumberInput({
-	label,
-	value,
-	onCommit,
-	min,
-	placeholder,
-	title,
-	suffix,
-}: {
-	label: ReactNode;
-	value: number | null;
-	onCommit: (value: number) => void;
-	min?: number;
-	placeholder?: string;
-	title?: string;
-	suffix?: string;
-}) {
-	const text = value === null ? "" : String(Math.round(value * 100) / 100);
+export function NumberInput({ label, value, onCommit, min, placeholder, title, suffix }: NumberInputProps) {
+	const roundedValue = value === null ? null : Math.round(value * 100) / 100;
+	const text = roundedValue === null ? "" : String(roundedValue);
 	const [draft, setDraft] = useState(text);
-	const [scrub, setScrub] = useState<number | null>(null);
-	const start = useRef<{ x: number; value: number } | null>(null);
+	const [scrubbedValue, setScrubbedValue] = useState<number | null>(null);
+	const scrubStart = useRef<{ pointerX: number; value: number } | null>(null);
 	useEffect(() => setDraft(text), [text]);
-	const clamp = (value: number) => (min === undefined ? value : Math.max(min, value));
-	const commit = (raw: string) => {
-		const parsed = Number(raw);
-		if (raw.trim() !== "" && Number.isFinite(parsed) && parsed !== value) onCommit(clamp(parsed));
-		else setDraft(text);
+	const clamp = (number: number) => (min === undefined ? number : Math.max(min, number));
+	const commit = (typedText: string) => {
+		const typedNumber = Number(typedText);
+		if (typedText.trim() !== "" && Number.isFinite(typedNumber) && typedNumber !== value) {
+			const committedValue = clamp(typedNumber);
+			onCommit(committedValue);
+		} else setDraft(text);
 	};
+	const inputText = scrubbedValue !== null ? String(scrubbedValue) : draft;
 	return (
 		<label className="num" title={title}>
 			<span
@@ -146,24 +92,26 @@ export function NumberInput({
 				onPointerDown={(event) => {
 					event.preventDefault();
 					event.currentTarget.setPointerCapture(event.pointerId);
-					start.current = { x: event.clientX, value: value ?? 0 };
+					scrubStart.current = { pointerX: event.clientX, value: value ?? 0 };
 				}}
 				onPointerMove={(event) => {
-					if (!start.current) return;
+					if (!scrubStart.current) return;
 					const step = event.shiftKey ? 10 : 1;
-					setScrub(clamp(Math.round(start.current.value + ((event.clientX - start.current.x) / 2) * step)));
+					const draggedValue = Math.round(scrubStart.current.value + ((event.clientX - scrubStart.current.pointerX) / 2) * step);
+					const clampedValue = clamp(draggedValue);
+					setScrubbedValue(clampedValue);
 				}}
 				onPointerUp={() => {
-					if (scrub !== null && scrub !== value) onCommit(scrub);
-					start.current = null;
-					setScrub(null);
+					if (scrubbedValue !== null && scrubbedValue !== value) onCommit(scrubbedValue);
+					scrubStart.current = null;
+					setScrubbedValue(null);
 				}}
 			>
 				{label}
 			</span>
 			<input
 				className="input"
-				value={scrub !== null ? String(scrub) : draft}
+				value={inputText}
 				placeholder={placeholder}
 				inputMode="decimal"
 				onChange={(event) => setDraft(event.target.value)}
@@ -176,8 +124,9 @@ export function NumberInput({
 					}
 					if (event.key === "ArrowUp" || event.key === "ArrowDown") {
 						event.preventDefault();
-						const next = clamp((value ?? 0) + (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1));
-						onCommit(next);
+						const nextValue = (value ?? 0) + (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1);
+						const clampedValue = clamp(nextValue);
+						onCommit(clampedValue);
 					}
 				}}
 			/>
@@ -186,21 +135,9 @@ export function NumberInput({
 	);
 }
 
-export function Select({
-	value,
-	options,
-	onChange,
-	label,
-	className,
-}: {
-	value: string;
-	options: { value: string; label: string }[];
-	onChange: (value: string) => void;
-	label: string;
-	className?: string;
-}) {
+export function Select({ value, options, onChange, label }: SelectProps) {
 	return (
-		<select className={`input select${className ? ` ${className}` : ""}`} aria-label={label} title={label} value={value} onChange={(event) => onChange(event.target.value)}>
+		<select className="input select" aria-label={label} title={label} value={value} onChange={(event) => onChange(event.target.value)}>
 			{options.map((selectOption) => (
 				<option key={selectOption.value} value={selectOption.value}>
 					{selectOption.label}
@@ -210,17 +147,7 @@ export function Select({
 	);
 }
 
-export function Segmented<T extends string>({
-	value,
-	options,
-	onChange,
-	label,
-}: {
-	value: T | null;
-	options: { value: T; icon?: IconName; text?: string; title: string }[];
-	onChange: (value: T) => void;
-	label: string;
-}) {
+export function SegmentedControl<TValue extends string>({ value, options, onChange, label }: SegmentedControlProps<TValue>) {
 	return (
 		<div className="segmented" role="group" aria-label={label}>
 			{options.map((option) => (
@@ -233,7 +160,7 @@ export function Segmented<T extends string>({
 					aria-pressed={option.value === value}
 					onClick={() => onChange(option.value)}
 				>
-					{option.icon ? <Icon name={option.icon} /> : option.text}
+					<Icon name={option.icon} />
 				</button>
 			))}
 		</div>
@@ -241,62 +168,91 @@ export function Segmented<T extends string>({
 }
 
 /** A titled part of a side panel. The title row folds it, and holds its actions on the right. */
-export function PanelSection({
-	title,
-	actions,
-	children,
-	defaultOpen = true,
-	empty,
-	id,
-}: {
-	title: ReactNode;
-	actions?: ReactNode;
-	children?: ReactNode;
-	defaultOpen?: boolean;
-	/** A section with no value: only the title and its add action show. */
-	empty?: boolean;
-	id?: string;
-}) {
-	const key = id ? `open-design-open-${id}` : null;
-	const [open, setOpen] = useState(() => (key ? (localStorage.getItem(key) ?? String(defaultOpen)) === "true" : defaultOpen));
+export function PanelSection({ title, id, actions, children, defaultOpen = true, isUnset }: PanelSectionProps) {
+	const storageKey = `open-design-open-${id}`;
+	const [open, setOpen] = useState(() => (localStorage.getItem(storageKey) ?? String(defaultOpen)) === "true");
 	const toggle = () => {
 		setOpen(!open);
-		if (key) localStorage.setItem(key, String(!open));
+		const storedText = String(!open);
+		localStorage.setItem(storageKey, storedText);
 	};
+	const className = `psec${isUnset ? " empty" : ""}`;
+	const showsBody = open && !isUnset && children;
 	return (
-		<section className={`psec${empty ? " empty" : ""}`}>
+		<section className={className}>
 			<div className="psec-head">
 				<button type="button" className="psec-title" onClick={toggle} aria-expanded={open}>
-					{!empty && <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} />}
+					{!isUnset && <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} />}
 					{title}
 				</button>
 				<div className="psec-actions">{actions}</div>
 			</div>
-			{open && !empty && children && <div className="psec-body">{children}</div>}
+			{showsBody && <div className="psec-body">{children}</div>}
 		</section>
 	);
 }
 
-export function Swatch({ color, size = 14 }: { color: string | null; size?: number }) {
-	return <span className={`swatch${color ? "" : " none"}`} style={{ width: size, height: size, background: color ?? undefined }} />;
+export function Row({ children, className }: RowProps) {
+	const rowClassName = `row${className ? ` ${className}` : ""}`;
+	return <div className={rowClassName}>{children}</div>;
+}
+
+export function LabeledField({ label, children }: LabeledFieldProps) {
+	return (
+		<label className="labeled">
+			<span>{label}</span>
+			{children}
+		</label>
+	);
+}
+
+export function Checkbox({ checked, onChange, isDark, children }: CheckboxProps) {
+	const className = `check${isDark ? " dark" : ""}`;
+	return (
+		<label className={className}>
+			<input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+			{children}
+		</label>
+	);
+}
+
+export function IconGrid({ iconNames, tileProps }: IconGridProps) {
+	return (
+		<div className="icon-grid">
+			{iconNames.map((iconName) => (
+				<button key={iconName} type="button" {...tileProps(iconName)}>
+					<Icon name={iconName} size={16} />
+				</button>
+			))}
+		</div>
+	);
+}
+
+export function Swatch({ color, size = 14 }: SwatchProps) {
+	const className = `swatch${color ? "" : " none"}`;
+	return <span className={className} style={{ width: size, height: size, background: color ?? undefined }} />;
 }
 
 /** A popover that closes on an outside click or Escape. */
-export function Popover({ anchor, onClose, children, width = 240 }: { anchor: DOMRect; onClose: () => void; children: ReactNode; width?: number }) {
+export function Popover({ anchor, onClose, children, width }: PopoverProps) {
 	const ref = useRef<HTMLDivElement>(null);
+	const closeRef = useRef(onClose);
+	closeRef.current = onClose;
 	useEffect(() => {
-		const down = (event: PointerEvent) => {
-			if (ref.current && !(event.target instanceof Node && ref.current.contains(event.target))) onClose();
+		const closeOnOutsidePress = (event: PointerEvent) => {
+			if (ref.current && !(event.target instanceof Node && ref.current.contains(event.target))) closeRef.current();
 		};
-		const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-		window.addEventListener("pointerdown", down, true);
-		window.addEventListener("keydown", key);
+		const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && closeRef.current();
+		window.addEventListener("pointerdown", closeOnOutsidePress, { capture: true });
+		window.addEventListener("keydown", closeOnEscape);
 		return () => {
-			window.removeEventListener("pointerdown", down, true);
-			window.removeEventListener("keydown", key);
+			window.removeEventListener("pointerdown", closeOnOutsidePress, { capture: true });
+			window.removeEventListener("keydown", closeOnEscape);
 		};
-	}, [onClose]);
-	const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
+	}, []);
+	const rightmostLeft = window.innerWidth - width - 8;
+	const clampedLeft = Math.min(anchor.left, rightmostLeft);
+	const left = Math.max(8, clampedLeft);
 	const top = Math.min(anchor.bottom + 4, window.innerHeight - 320);
 	return (
 		<div ref={ref} className="popover" style={{ left, top, width }}>
@@ -307,6 +263,10 @@ export function Popover({ anchor, onClose, children, width = 240 }: { anchor: DO
 
 export function plural(count: number, word: string): string {
 	return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+export function capitalized(word: string): string {
+	return word[0].toUpperCase() + word.slice(1);
 }
 
 export function isTyping(): boolean {

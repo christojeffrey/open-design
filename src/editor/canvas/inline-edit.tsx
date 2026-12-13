@@ -1,40 +1,32 @@
-/** Editing on the canvas itself: the text of a layer, and the name of a frame or section. */
 import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
 import { setAttribute, setText } from "../../core/edit";
-import { type Path, elementText } from "../../core/parse";
+import { elementText } from "../../core/parse";
 import type { Page } from "../../core/project";
-import { pageNode } from "../actions";
-import { type Rect, worldRect } from "../boxes";
+import { nodeAtPath } from "../actions";
+import { nodeCanvasRect, positionStyle } from "../boxes";
 import { edit, undo } from "../page-edits";
-import { textEditRequestAtom } from "../ui.atoms";
-import { box } from "./overlays";
-
-type InlineEdit = {
-	path: Path;
-	value: string;
-	field: "text" | "name";
-	placedByTool?: boolean;
-};
+import { newLayerTextEditAtom } from "../ui.atoms";
+import type { InlineEdit, NameInputProps } from "./inline-edit.types";
 
 export function useInlineEditor(page: Page | undefined, layoutVersion: number) {
 	const [editing, setEditing] = useState<InlineEdit | null>(null);
-	const textEditRequestPath = useAtomValue(textEditRequestAtom);
+	const textEditRequestPath = useAtomValue(newLayerTextEditAtom);
 
 	// A layer that a tool made can be edited only when its frame has drawn it.
 	useEffect(() => {
 		if (!textEditRequestPath) return;
-		const node = pageNode(textEditRequestPath, page);
+		const node = nodeAtPath(textEditRequestPath, page);
 		const text = node ? elementText(node) : undefined;
-		if (text !== undefined && worldRect(textEditRequestPath)) {
-			setEditing({ path: textEditRequestPath, value: text, field: "text", placedByTool: true });
-			getDefaultStore().set(textEditRequestAtom, null);
-		}
+		if (text === undefined || !nodeCanvasRect(textEditRequestPath)) return;
+		setEditing({ path: textEditRequestPath, value: text, field: "text", placedByTool: true });
+		getDefaultStore().set(newLayerTextEditAtom, null);
 	}, [textEditRequestPath, layoutVersion]);
 
 	const commit = () => {
 		if (!editing) return;
-		const { path, value, field, placedByTool } = editing;
+		const { path, value, field } = editing;
+		const placedByTool = editing.field === "text" && editing.placedByTool;
 		setEditing(null);
 		if (placedByTool && !value.trim()) {
 			undo();
@@ -44,30 +36,26 @@ export function useInlineEditor(page: Page | undefined, layoutVersion: number) {
 	};
 
 	const cancel = () => {
-		if (editing?.placedByTool && !editing.value.trim()) undo();
+		if (editing?.field === "text" && editing.placedByTool && !editing.value.trim()) undo();
 		setEditing(null);
 	};
 
 	return { editing, setEditing, commit, cancel };
 }
 
-type NameInputProps = {
-	inlineEditor: ReturnType<typeof useInlineEditor>;
-	/** The frame or section on screen, above whose top left corner the input sits. */
-	screenRect: Rect;
-	labelHeight: number;
-};
-
 export function NameInput({ inlineEditor, screenRect, labelHeight }: NameInputProps) {
 	const { editing, setEditing, commit, cancel } = inlineEditor;
 	if (!editing) return null;
+	const cappedWidth = Math.min(screenRect.w, 400);
+	const width = Math.max(200, cappedWidth);
+	const style = positionStyle({ x: screenRect.x, y: screenRect.y - labelHeight, w: width, h: 22 });
 	return (
 		<input
 			className="inline-edit"
 			autoFocus
 			onFocus={(event) => event.currentTarget.select()}
 			value={editing.value}
-			style={box({ x: screenRect.x, y: screenRect.y - labelHeight, w: Math.max(200, Math.min(screenRect.w, 400)), h: 22 })}
+			style={style}
 			onChange={(event) => setEditing({ ...editing, value: event.target.value })}
 			onKeyDown={(event) => {
 				if (event.key === "Enter") commit();

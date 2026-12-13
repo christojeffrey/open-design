@@ -12,7 +12,7 @@ describe("class properties", () => {
 		expect(readProperty(classes, "fontSize")).toBe("text-sm");
 		expect(readProperty(classes, "textColor")).toBe("text-muted-foreground");
 		expect(readProperty(classes, "textAlign")).toBe("text-center");
-		expect(readProperty(classes, "fill")).toBe("bg-primary/80");
+		expect(readProperty(classes, "background")).toBe("bg-primary/80");
 		expect(readProperty(classes, "borderWidth")).toBe("border");
 		expect(readProperty(classes, "borderColor")).toBe("border-border");
 		expect(readProperty(classes, "radius")).toBe("rounded-lg");
@@ -21,8 +21,8 @@ describe("class properties", () => {
 
 	test("writeProperty replaces in place and keeps others", () => {
 		expect(writeProperty(classes, "textColor", "text-primary").join(" ")).toContain("text-sm text-primary text-center");
-		expect(writeProperty(classes, "fill", null)).not.toContain("bg-primary/80");
-		expect(writeProperty(classes, "fill", null)).toContain("hover:bg-muted");
+		expect(writeProperty(classes, "background", null)).not.toContain("bg-primary/80");
+		expect(writeProperty(classes, "background", null)).toContain("hover:bg-muted");
 		expect(writeProperty(["p-2"], "gap", "gap-2")).toEqual(["p-2", "gap-2"]);
 	});
 
