@@ -145,7 +145,7 @@ export function paste(text: string = clipboard): void {
 		if (!(error instanceof ParseError)) throw error;
 	}
 	if (nodes.length === 0) {
-		pasted = `<p>${escapeElementText(pasted.replaceAll("&", "&amp;"))}</p>`;
+		pasted = `<p>${escapeElementText(pasted)}</p>`;
 		nodes = elements(parse(pasted).children);
 	}
 	const selection = store.get(primarySelectionAtom);

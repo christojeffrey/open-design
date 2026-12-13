@@ -19,18 +19,18 @@ type InlineEdit = {
 
 export function useInlineEditor(page: Page | undefined, layoutVersion: number) {
 	const [editing, setEditing] = useState<InlineEdit | null>(null);
-	const editingText = useAtomValue(textEditRequestAtom);
+	const textEditRequestPath = useAtomValue(textEditRequestAtom);
 
 	// A layer that a tool made can be edited only when its frame has drawn it.
 	useEffect(() => {
-		if (!editingText) return;
-		const node = pageNode(editingText, page);
+		if (!textEditRequestPath) return;
+		const node = pageNode(textEditRequestPath, page);
 		const text = node ? elementText(node) : undefined;
-		if (text !== undefined && worldRect(editingText)) {
-			setEditing({ path: editingText, value: text, field: "text", placedByTool: true });
+		if (text !== undefined && worldRect(textEditRequestPath)) {
+			setEditing({ path: textEditRequestPath, value: text, field: "text", placedByTool: true });
 			getDefaultStore().set(textEditRequestAtom, null);
 		}
-	}, [editingText, layoutVersion]);
+	}, [textEditRequestPath, layoutVersion]);
 
 	const commit = () => {
 		if (!editing) return;

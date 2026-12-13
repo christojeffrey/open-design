@@ -20,7 +20,7 @@ function folderName(root: string): string {
 }
 
 export function TopBar() {
-	const root = useAtomValue(folderPathAtom);
+	const folderPath = useAtomValue(folderPathAtom);
 	const page = useAtomValue(pageNameAtom);
 	const { status, message } = useAtomValue(saveStateAtom);
 	const zoom = useAtomValue(viewAtom)?.zoom ?? 1;
@@ -41,7 +41,7 @@ export function TopBar() {
 			<IconButton icon="Menu" title="Main menu" onClick={(event) => openMenu(event)} />
 			{!showLeft && <IconButton icon="PanelLeftOpen" title="Show the left panel (⌥⌘1)" onClick={() => setPrefs({ showLeft: true })} />}
 			<div className="title">
-				<span className="muted">{folderName(root)}</span>
+				<span className="muted">{folderName(folderPath)}</span>
 				<span className="muted">/</span>
 				<span className="page-title">{page}</span>
 			</div>

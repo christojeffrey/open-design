@@ -1,7 +1,9 @@
 import { getDefaultStore } from "jotai";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { elementText, nodeAt } from "../src/core/parse";
+import { paste } from "../src/editor/actions";
 import { edit, externalPageChange, loadProject, undo } from "../src/editor/page-edits";
-import { pagesAtom, selectedPathsAtom } from "../src/editor/project.atoms";
+import { currentPageAtom, pagesAtom, selectedPathsAtom } from "../src/editor/project.atoms";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
@@ -67,3 +69,16 @@ describe("the server sending a save back", () => {
 		expect(firstPageText()).toBe(firstSave);
 	});
 });
+
+describe("pasting plain text", () => {
+	test("keeps & and braces, and opens as the same text in the editor", () => {
+		store.set(selectedPathsAtom, ["0"]);
+
+		paste("R&D <b> {x}");
+
+		const designTree = store.get(currentPageAtom)?.designTree;
+		const pasted = designTree && nodeAt(designTree, "0.2");
+		expect(pasted && elementText(pasted)).toBe("R&D <b> {x}");
+	});
+});
+

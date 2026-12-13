@@ -51,7 +51,7 @@ export function Canvas() {
 	const pageName = useAtomValue(pageNameAtom);
 	const tool = useAtomValue(toolAtom);
 	const prefs = useAtomValue(prefsAtom);
-	const editingText = useAtomValue(textEditRequestAtom);
+	const textEditRequestPath = useAtomValue(textEditRequestAtom);
 	// The outlines measure the frames, so the canvas renders again when a frame has drawn.
 	const layoutVersion = useAtomValue(layoutVersionAtom);
 	const inlineEditor = useInlineEditor(page, layoutVersion);
@@ -74,10 +74,10 @@ export function Canvas() {
 
 	const moved = useCallback((root: string) => (offset?.paths.some((path) => isWithin(root, path)) ? offset : null), [offset]);
 	const pinnedRoots = useMemo(() => {
-		const pinnedPaths = editingText ? [...selected, editingText] : selected;
+		const pinnedPaths = textEditRequestPath ? [...selected, textEditRequestPath] : selected;
 		const pinnedItems = items.filter((item) => pinnedPaths.some((path) => isWithin(path, item.root) || item.members?.includes(path)));
 		return new Set(pinnedItems.map((item) => item.root));
-	}, [items, selected, editingText]);
+	}, [items, selected, textEditRequestPath]);
 	const measureFrame = useCallback((root: string, width: number, height: number) => {
 		setSizes((current) => {
 			const size = current.get(root);

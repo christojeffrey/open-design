@@ -114,7 +114,7 @@ function savePage(name: string, text: string): Promise<unknown> {
 }
 
 /** A change of a comments file made outside the editor. */
-export function setCommentsSource(name: string, text: string | null): void {
+export function setCommentsText(name: string, text: string | null): void {
 	getDefaultStore().set(commentsAtom, (comments) => {
 		const { [name]: _, ...others } = comments;
 		return text === null ? others : { ...others, [name]: text };
@@ -123,7 +123,7 @@ export function setCommentsSource(name: string, text: string | null): void {
 
 /** Comments have no undo: each change is saved at once, like a sent message. */
 export function saveComments(name: string, text: string): Promise<unknown> {
-	setCommentsSource(name, text.trim() ? text : null);
+	setCommentsText(name, text.trim() ? text : null);
 	return saveFile(`/api/comments/${name}`, text);
 }
 

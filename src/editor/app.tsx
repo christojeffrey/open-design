@@ -9,7 +9,7 @@ import { commandFor, eventKey } from "./commands";
 import { Inspector } from "./inspector";
 import { LeftPanel } from "./layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./menus";
-import { setCommentsSource, externalPageChange, loadProject } from "./page-edits";
+import { setCommentsText, externalPageChange, loadProject } from "./page-edits";
 import { Play, ProblemsPanel, Resizer, Toolbar, TopBar, ZoomControls } from "./panels";
 import { prefsAtom } from "./prefs.atoms";
 import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, folderPathAtom, saveStateAtom, select, selectedPathsAtom } from "./project.atoms";
@@ -25,7 +25,7 @@ function connect(): void {
 		const message: ServerMessage = JSON.parse(event.data);
 		if (message.type === "page") externalPageChange(message.name, message.text);
 		if (message.type === "remove") externalPageChange(message.name, null);
-		if (message.type === "comments") setCommentsSource(message.name, message.text);
+		if (message.type === "comments") setCommentsText(message.name, message.text);
 		if (message.type === "css") {
 			store.set(cssVersionAtom, message.version);
 			store.set(cssErrorAtom, message.error);
