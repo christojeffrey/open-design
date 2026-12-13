@@ -1,4 +1,5 @@
 /** The left panel: pages and layers on the File tab, components, icons, text styles and colors on the Assets tab. */
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { nodeClasses, moveNode } from "../core/edit";
 import { ICONS, iconFileName } from "../core/icons";
@@ -12,7 +13,10 @@ import { canvasMenu } from "./menus";
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { usePalette } from "./palette";
 import { openSystem } from "./system";
-import { type MenuItem, currentPage, edit, getState, primarySelection, select, setPrefs, setState, toggleSelect, useStore } from "./store";
+import { edit } from "./page-edits";
+import { prefsAtom, setPrefs } from "./prefs.atoms";
+import { currentPageAtom, pageNameAtom, pagesAtom, primarySelectionAtom, projectAtom, select, selectedAtom, toggleSelect } from "./project.atoms";
+import { type MenuItem, hoverAtom, menuAtom } from "./ui.atoms";
 import { Icon, IconButton, type IconName, PanelSection, Swatch, plural } from "./ui";
 
 function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame" } {
@@ -73,7 +77,7 @@ function PageRow({ name, label, icon, frames, error, active }: { name: string; l
 					? undefined
 					: (event) => {
 							event.preventDefault();
-							setState({ menu: { x: event.clientX, y: event.clientY, items } });
+							getDefaultStore().set(menuAtom, { x: event.clientX, y: event.clientY, items });
 						}
 			}
 			title={`${name}${PAGE_SUFFIX}`}
@@ -88,9 +92,9 @@ function PageRow({ name, label, icon, frames, error, active }: { name: string; l
 
 /** The Library group (the system page and the components page) first, then the feature pages. */
 function Pages() {
-	const pages = useStore((state) => state.pages);
-	const page = useStore((state) => state.page);
-	const open = useStore((state) => state.prefs.pagesOpen);
+	const pages = useAtomValue(pagesAtom);
+	const page = useAtomValue(pageNameAtom);
+	const open = useAtomValue(prefsAtom).pagesOpen;
 	const system = pages.find((page) => page.name === SYSTEM_PAGE);
 	const components = pages.find((page) => page.name === COMPONENTS_PAGE);
 	const features = pages.filter((page) => !isLibraryPage(page.name)).sort((first, second) => first.name.localeCompare(second.name));
@@ -139,14 +143,14 @@ const ROW_OVERSCAN = 10;
 type LayerRow = { path: Path; node: ElementNode; depth: number; hiddenParent: boolean; open: boolean; hasChildren: boolean };
 
 function LayerTree() {
-	const page = useStore(currentPage);
-	const selected = useStore((state) => state.selected);
-	const hover = useStore((state) => state.hover);
+	const page = useAtomValue(currentPageAtom);
+	const selected = useAtomValue(selectedAtom);
+	const hover = useAtomValue(hoverAtom);
 	const [collapsed, setCollapsed] = useState(new Set<Path>());
 	const [query, setQuery] = useState("");
 	const [dragging, setDragging] = useState<Path | null>(null);
 	const [target, setTarget] = useState<{ path: Path; where: "before" | "after" | "inside" } | null>(null);
-	const selection = useStore(primarySelection);
+	const selection = useAtomValue(primarySelectionAtom);
 	const listRef = useRef<HTMLDivElement>(null);
 	const rowsRef = useRef<LayerRow[]>([]);
 	const [scrollTop, setScrollTop] = useState(0);
@@ -245,14 +249,15 @@ function LayerTree() {
 					if (event.shiftKey || event.metaKey) toggleSelect(path);
 					else select(path);
 				}}
-				onDoubleClick={() => setState({ menu: null })}
+				onDoubleClick={() => getDefaultStore().set(menuAtom, null)}
 				onContextMenu={(event) => {
 					event.preventDefault();
-					if (!getState().selected.includes(path)) select(path);
-					setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
+					const store = getDefaultStore();
+					if (!store.get(selectedAtom).includes(path)) select(path);
+					store.set(menuAtom, { x: event.clientX, y: event.clientY, items: canvasMenu() });
 				}}
-				onMouseEnter={() => setState({ hover: path })}
-				onMouseLeave={() => setState({ hover: null })}
+				onMouseEnter={() => getDefaultStore().set(hoverAtom, path)}
+				onMouseLeave={() => getDefaultStore().set(hoverAtom, null)}
 				onDragStart={(event) => {
 					setDragging(path);
 					event.dataTransfer.effectAllowed = "move";
@@ -344,10 +349,10 @@ function LayerTree() {
 }
 
 function Assets() {
-	const project = useStore((state) => state.project);
+	const project = useAtomValue(projectAtom);
 	const counts = useMemo(() => instanceCounts(project), [project]);
 	const palette = usePalette();
-	const selected = useStore((state) => state.selected);
+	const selected = useAtomValue(selectedAtom);
 	const [query, setQuery] = useState("");
 	const normalizedQuery = query.trim().toLowerCase();
 	const byPage = new Map<string, string[]>();
@@ -458,7 +463,7 @@ function Assets() {
 }
 
 export function LeftPanel() {
-	const tab = useStore((state) => state.prefs.leftTab);
+	const tab = useAtomValue(prefsAtom).leftTab;
 	const openComments = useOpenCommentCount();
 	return (
 		<div className="left-panel">
@@ -490,21 +495,3 @@ export function LeftPanel() {
 		</div>
 	);
 }
-
-export function goToLine(pageName: string, line: number): void {
-	const page = getState().pages.find((page) => page.name === pageName);
-	let best: Path | null = null;
-	if (page?.designTree) {
-		const visit = (nodes: ElementNode[], base: Path | null) =>
-			nodes.forEach((node, index) => {
-				const path = childPath(base, index);
-				if (node.line <= line && node.endLine >= line) {
-					best = path;
-					visit(elements(node.children), path);
-				}
-			});
-		visit(elements(page.designTree.children), null);
-	}
-	select(best, pageName);
-}
-

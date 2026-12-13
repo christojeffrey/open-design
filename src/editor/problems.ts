@@ -1,8 +1,9 @@
 /** The problems of the project, found while the browser is idle, so the check never stops the editor. */
+import { getDefaultStore } from "jotai";
 import { useEffect, useState } from "react";
 import { type Project, checkProject, componentsSource, frameRenderProblems } from "../core/project";
 import type { FrameInfo, Problem } from "../core/render";
-import { getState } from "./store";
+import { viewsAtom } from "./project.atoms";
 
 /** The check waits this long after a pan or zoom: one frame can take 100 ms to render, longer than the idle time between two frames of a pan. */
 const STILL_VIEW_MILLIS = 300;
@@ -65,11 +66,11 @@ function checkInIdleTime(project: Project): Promise<Problem[]> {
 	return check;
 }
 
-let lastViews = getState().views;
+let lastViews = getDefaultStore().get(viewsAtom);
 let viewMovedAt = 0;
 
 function viewMovedLately(): boolean {
-	const { views } = getState();
+	const views = getDefaultStore().get(viewsAtom);
 	if (views !== lastViews) {
 		lastViews = views;
 		viewMovedAt = performance.now();

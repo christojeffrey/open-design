@@ -1,3 +1,4 @@
+import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 import { FONT_SIZES, FONT_WEIGHTS, LEADINGS, type PropertyId, RADII, SHADOWS, type SizeMode, TRACKINGS, otherClasses, readProperty, sizeClass, readSize, spacingClass, spacingPx, writeProperty } from "../../core/classes";
 import { nodeClasses, setAttribute, setClasses } from "../../core/edit";
@@ -5,7 +6,8 @@ import { type ElementNode, type Path, isComponentTag, parentPath, elementText } 
 import { LAYER_ATTRIBUTES } from "../../core/render";
 import { pageNode } from "../actions";
 import { type ColorToken, usePalette } from "../palette";
-import { edit, useStore } from "../store";
+import { edit } from "../page-edits";
+import { projectAtom } from "../project.atoms";
 import { Icon, IconButton, NumberInput, PanelSection, Segmented, TextInput } from "../ui";
 import { type Choice, ChoiceField, ColorField, Row, SpacingField, capitalized, editClasses, setOrRemove, setProperty } from "./fields";
 
@@ -427,7 +429,7 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 
 export function DesignSections({ paths, node, frame }: { paths: Path[]; node: ElementNode; frame?: boolean }) {
 	const palette = usePalette();
-	const textStyles = useStore((state) => state.project.system.textStyles);
+	const { textStyles } = useAtomValue(projectAtom).system;
 	const styles = useMemo(() => textStyles.map((textStyle) => textStyle.name), [textStyles]);
 	const classes = nodeClasses(node);
 	return (

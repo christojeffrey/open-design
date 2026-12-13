@@ -1,3 +1,4 @@
+import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 import { spacingClass } from "../../core/classes";
 import { nodeClasses, insertNode, removeAttribute, removeNode, setAttributes, setClasses, setTag, setText } from "../../core/edit";
@@ -7,16 +8,18 @@ import { PAGE_SUFFIX } from "../../core/project";
 import { LAYER_ATTRIBUTES } from "../../core/render";
 import { frameModes } from "../../core/tokens";
 import { COMPONENT_NAME, FRAME_PRESETS, addFrame, goToMainComponent } from "../actions";
-import { goToLine } from "../layers";
 import { type LayoutGrid, parseGrid } from "../layout";
 import { usePalette } from "../palette";
-import { currentPage, edit, select, setPrefs, toast, useStore } from "../store";
+import { edit } from "../page-edits";
+import { setPrefs } from "../prefs.atoms";
+import { currentPageAtom, projectAtom, select } from "../project.atoms";
+import { toast } from "../ui.atoms";
 import { Icon, IconButton, type IconName, NumberInput, PanelSection, Select, TextInput } from "../ui";
 import { ClassList, DesignSections, hasText } from "./design-sections";
 import { ColorField, Labeled, Row, setOrRemove } from "./fields";
 
 export function Header({ icon, iconClassName, title, kind, node, children }: { icon: IconName; iconClassName: string; title: string; kind: string; node: ElementNode; children?: React.ReactNode }) {
-	const page = useStore(currentPage);
+	const page = useAtomValue(currentPageAtom);
 	const location = `${page?.name}${PAGE_SUFFIX}:${node.line}`;
 	return (
 		<div className="insp-head">
@@ -34,7 +37,7 @@ export function Header({ icon, iconClassName, title, kind, node, children }: { i
 }
 
 export function FrameDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const system = useStore((state) => state.project.system);
+	const { system } = useAtomValue(projectAtom);
 	const width = numberAttribute(node, "w", 1440);
 	const height = numberAttribute(node, "h", 900);
 	const preset = FRAME_PRESETS.find((preset) => preset.w === width && preset.h === height)?.id ?? "";
@@ -95,7 +98,7 @@ export function FrameDesign({ path, node }: { path: Path; node: ElementNode }) {
 
 export function ComponentDesign({ path, node }: { path: Path; node: ElementNode }) {
 	const name = stringAttribute(node, "name") ?? "";
-	const componentDefinition = useStore((state) => state.project.components.get(name));
+	const componentDefinition = useAtomValue(projectAtom).components.get(name);
 	const children = elements(node.children);
 	const [propName, setPropName] = useState("");
 	const addVariant = () => {
@@ -207,7 +210,7 @@ export function VariantDesign({ path, node }: { path: Path; node: ElementNode })
 }
 
 export function InstanceDesign({ path, node }: { path: Path; node: ElementNode }) {
-	const project = useStore((state) => state.project);
+	const project = useAtomValue(projectAtom);
 	const componentDefinition = project.components.get(node.tag);
 	const swap = (to: string) =>
 		edit((text) => {

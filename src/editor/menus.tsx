@@ -1,11 +1,13 @@
 /** Context menu, main menu, modal dialogs, command palette, shortcut list and toast. */
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isComponentTag } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, pageNode } from "./actions";
 import { COMMANDS, type Command, command, keyLabel } from "./commands";
 import { importSystem } from "./system";
-import { type MenuItem, type Modal, getState, primarySelection, select, setState, useStore } from "./store";
+import { pageNameAtom, primarySelectionAtom, projectAtom, select, selectedAtom } from "./project.atoms";
+import { type MenuItem, type Modal, menuAtom, modalAtom, paletteOpenAtom, shortcutsOpenAtom, toastAtom } from "./ui.atoms";
 import { Icon } from "./ui";
 
 /** The menu item of a command, with its first key, its enabled state and, for a view toggle, its check mark. */
@@ -15,9 +17,9 @@ export function commandItem(id: string, label?: string): MenuItem {
 }
 
 export function canvasMenu(): MenuItem[] {
-	const { selected, page } = getState();
-	const selection = primarySelection();
-	if (selected.length === 0) {
+	const store = getDefaultStore();
+	const page = store.get(pageNameAtom);
+	if (store.get(selectedAtom).length === 0) {
 		return [
 			commandItem("edit.paste", "Paste here"),
 			"separator",
@@ -31,8 +33,8 @@ export function canvasMenu(): MenuItem[] {
 			commandItem("view.snap"),
 		];
 	}
-	const node = pageNode(selection);
-	const instance = node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
+	const node = pageNode(store.get(primarySelectionAtom));
+	const instance = node && isComponentTag(node.tag) && store.get(projectAtom).components.has(node.tag);
 	return [
 		commandItem("edit.copy"),
 		commandItem("edit.cut"),
@@ -129,24 +131,25 @@ function SubMenu({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
 }
 
 export function ContextMenu() {
-	const menu = useStore((state) => state.menu);
+	const menu = useAtomValue(menuAtom);
+	const store = getDefaultStore();
 	useEffect(() => {
 		if (!menu) return;
 		const close = (event: PointerEvent) => {
-			if (!(event.target instanceof Element && event.target.closest(".menu"))) setState({ menu: null });
+			if (!(event.target instanceof Element && event.target.closest(".menu"))) getDefaultStore().set(menuAtom, null);
 		};
 		window.addEventListener("pointerdown", close, true);
 		return () => window.removeEventListener("pointerdown", close, true);
 	}, [menu]);
 	if (!menu) return null;
-	return <MenuList items={menu.items} x={menu.x} y={menu.y} onDone={() => setState({ menu: null })} />;
+	return <MenuList items={menu.items} x={menu.x} y={menu.y} onDone={() => store.set(menuAtom, null)} />;
 }
 
 let modalCount = 0;
 const modalKeys = new WeakMap<object, number>();
 
 export function ModalHost() {
-	const modal = useStore((state) => state.modal);
+	const modal = useAtomValue(modalAtom);
 	if (!modal) return null;
 	if (!modalKeys.has(modal)) modalKeys.set(modal, ++modalCount);
 	return <ModalDialog key={modalKeys.get(modal)} modal={modal} />;
@@ -155,7 +158,7 @@ export function ModalHost() {
 function ModalDialog({ modal }: { modal: Modal }) {
 	const [value, setValue] = useState(modal.kind === "prompt" ? modal.value : "");
 	const [error, setError] = useState<string | null>(null);
-	const close = () => setState({ modal: null });
+	const close = () => getDefaultStore().set(modalAtom, null);
 	const submit = () => {
 		if (modal.kind === "confirm") {
 			close();
@@ -215,8 +218,8 @@ function ModalDialog({ modal }: { modal: Modal }) {
 type PaletteEntry = { id: string; label: string; hint: string; keys?: string; run: () => void };
 
 export function CommandPalette() {
-	const open = useStore((state) => state.palette);
-	const project = useStore((state) => state.project);
+	const open = useAtomValue(paletteOpenAtom);
+	const project = useAtomValue(projectAtom);
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState(0);
 	useEffect(() => {
@@ -244,7 +247,7 @@ export function CommandPalette() {
 	});
 	const shown = filtered.slice(0, 60);
 	if (!open) return null;
-	const close = () => setState({ palette: false });
+	const close = () => getDefaultStore().set(paletteOpenAtom, false);
 	const run = (entry: PaletteEntry | undefined) => {
 		if (!entry) return;
 		close();
@@ -302,10 +305,10 @@ export function CommandPalette() {
 }
 
 export function Shortcuts() {
-	const open = useStore((state) => state.shortcuts);
+	const open = useAtomValue(shortcutsOpenAtom);
 	if (!open) return null;
 	const groups = [...new Set(COMMANDS.map((command) => command.group))];
-	const close = () => setState({ shortcuts: false });
+	const close = () => getDefaultStore().set(shortcutsOpenAtom, false);
 	const extra: [string, string][] = [
 		["Pan", "Space + drag, or scroll"],
 		["Zoom", "⌘ + scroll, or pinch"],
@@ -355,7 +358,7 @@ export function Shortcuts() {
 }
 
 export function Toast() {
-	const toast = useStore((state) => state.toast);
+	const toast = useAtomValue(toastAtom);
 	if (!toast) return null;
 	return (
 		<div className={`toast ${toast.tone}`} role="status">

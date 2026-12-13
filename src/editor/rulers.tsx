@@ -1,7 +1,7 @@
 /** The top and left rulers. They show canvas coordinates and mark the selection's extent in blue. */
 import { useEffect, useRef } from "react";
 import type { Rect } from "./boxes";
-import type { View } from "./store";
+import type { View } from "./project.atoms";
 
 const RULER = 20;
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];

@@ -1,9 +1,10 @@
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { writeProperty } from "../core/classes";
 import { nodeClasses, duplicateNode, moveNode, setAttribute, setAttributes, setClasses, setText } from "../core/edit";
 import { type ElementNode, type Path, stringAttribute, elements, isComponentTag, parentPath, elementText } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition, setTool } from "./actions";
+import { TEMPLATES, addFrame, addSection, canHaveChildren, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition } from "./actions";
 import { type Rect, elementFor, hitNode, setBoxes, worldRect } from "./boxes";
 import { FrameLayer } from "./canvas/frame-layer";
 import { FrameWorld } from "./canvas/frame-world";
@@ -17,7 +18,10 @@ import { type Item, bounds, layoutPage } from "./layout";
 import { canvasMenu } from "./menus";
 import { TextEditor, isStyledElement } from "./canvas/text-editor";
 import { Rulers } from "./rulers";
-import { currentPage, edit, getState, makePrimary, primarySelection, select, selectMany, setState, toast, toggleSelect, undo, useStore } from "./store";
+import { edit, undo } from "./page-edits";
+import { prefsAtom } from "./prefs.atoms";
+import { cssVersionAtom, currentPageAtom, makePrimary, pageNameAtom, primarySelectionAtom, projectAtom, select, selectedAtom, toggleSelect, viewAtom, viewsAtom } from "./project.atoms";
+import { editingTextAtom, hoverAtom, layoutVersionAtom, menuAtom, setTool, toast, toolAtom } from "./ui.atoms";
 import { eventElement } from "./ui";
 
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -38,18 +42,18 @@ const SNAP_PX = 6;
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
 export function Canvas() {
-	const page = useStore(currentPage);
-	const project = useStore((state) => state.project);
-	const cssVersion = useStore((state) => state.cssVersion);
-	const selection = useStore(primarySelection);
-	const selected = useStore((state) => state.selected);
-	const hover = useStore((state) => state.hover);
-	const view = useStore((state) => state.views[state.page]);
-	const layoutVersion = useStore((state) => state.layoutVersion);
-	const pageName = useStore((state) => state.page);
-	const tool = useStore((state) => state.tool);
-	const prefs = useStore((state) => state.prefs);
-	const editingText = useStore((state) => state.editingText);
+	const page = useAtomValue(currentPageAtom);
+	const project = useAtomValue(projectAtom);
+	const cssVersion = useAtomValue(cssVersionAtom);
+	const selection = useAtomValue(primarySelectionAtom);
+	const selected = useAtomValue(selectedAtom);
+	const hover = useAtomValue(hoverAtom);
+	const view = useAtomValue(viewAtom);
+	const layoutVersion = useAtomValue(layoutVersionAtom);
+	const pageName = useAtomValue(pageNameAtom);
+	const tool = useAtomValue(toolAtom);
+	const prefs = useAtomValue(prefsAtom);
+	const editingText = useAtomValue(editingTextAtom);
 
 	const canvasRef = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ w: 0, h: 0 });
@@ -99,7 +103,7 @@ export function Canvas() {
 	const autoFit = useRef(new Set<string>());
 	useEffect(() => {
 		if (items.length === 0 || size.w === 0) return;
-		if (!getState().views[pageName]) autoFit.current.add(pageName);
+		if (!getDefaultStore().get(viewsAtom)[pageName]) autoFit.current.add(pageName);
 		if (autoFit.current.has(pageName)) fitView();
 	}, [items.length > 0, pageName, size.w, size.h]);
 
@@ -114,9 +118,8 @@ export function Canvas() {
 	);
 
 	const setView = (next: { x: number; y: number; zoom: number }) => {
-		const state = getState();
-		autoFit.current.delete(state.page);
-		setState({ views: { ...state.views, [state.page]: next } });
+		autoFit.current.delete(pageName);
+		getDefaultStore().set(viewAtom, next);
 	};
 
 	useWheelNavigation(canvasRef, currentView, setView);
@@ -131,7 +134,7 @@ export function Canvas() {
 		const text = node ? elementText(node) : undefined;
 		if (text !== undefined && worldRect(editingText)) {
 			setEditing({ path: editingText, value: text, attribute: "text", fresh: true });
-			setState({ editingText: null });
+			getDefaultStore().set(editingTextAtom, null);
 		}
 	}, [editingText, layoutVersion]);
 
@@ -198,9 +201,9 @@ export function Canvas() {
 
 	const clickSelect = (event: React.PointerEvent | React.MouseEvent, path: Path): Path[] => {
 		if (event.shiftKey) toggleSelect(path);
-		else if (!getState().selected.includes(path)) select(path);
+		else if (!getDefaultStore().get(selectedAtom).includes(path)) select(path);
 		else makePrimary(path);
-		return getState().selected;
+		return getDefaultStore().get(selectedAtom);
 	};
 
 	const hoverPathAt = (event: React.MouseEvent, wx: number, wy: number): Path | null => {
@@ -218,7 +221,7 @@ export function Canvas() {
 		// An inspector field saves on blur, and it must save to the layer that is selected before this press selects another.
 		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 		canvasRef.current?.setPointerCapture(event.pointerId);
-		setState({ menu: null });
+		getDefaultStore().set(menuAtom, null);
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		if (event.button === 1 || space || tool === "hand") {
 			setDrag({ kind: "pan", sx: event.clientX, sy: event.clientY, vx: currentView.x, vy: currentView.y });
@@ -259,7 +262,7 @@ export function Canvas() {
 				return;
 			}
 			if (!event.shiftKey) select(null);
-			setDrag({ kind: "marquee", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getState().selected : [] });
+			setDrag({ kind: "marquee", wx: worldPoint.x, wy: worldPoint.y, sx: event.clientX, sy: event.clientY, base: event.shiftKey ? getDefaultStore().get(selectedAtom) : [] });
 			return;
 		}
 		if (findItem(hit.box.root)?.kind === "board") {
@@ -278,7 +281,8 @@ export function Canvas() {
 		if (!drag) {
 			if (editing) return;
 			const next = tool === "move" ? hoverPathAt(event, worldPoint.x, worldPoint.y) : null;
-			if (next !== getState().hover) setState({ hover: next });
+			const store = getDefaultStore();
+			if (next !== store.get(hoverAtom)) store.set(hoverAtom, next);
 			return;
 		}
 		const dx = event.clientX - drag.sx;
@@ -291,7 +295,8 @@ export function Canvas() {
 			setMarquee(rect);
 			const hits = items.filter((item) => item.kind !== "board" && item.x < rect.x + rect.w && item.x + item.w > rect.x && item.y < rect.y + rect.h && item.y + item.h > rect.y).map((item) => item.root);
 			const next = [...drag.base, ...hits.filter((hitPath) => !drag.base.includes(hitPath))];
-			if (next.join() !== getState().selected.join()) selectMany(next);
+			const store = getDefaultStore();
+			if (next.join() !== store.get(selectedAtom).join()) store.set(selectedAtom, next);
 		} else if (drag.kind === "move") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
@@ -443,7 +448,7 @@ export function Canvas() {
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const hit = hitNode(worldPoint.x, worldPoint.y);
 		if (!hit || findItem(hit.box.root)?.kind === "board") return;
-		const current = primarySelection();
+		const current = getDefaultStore().get(primarySelectionAtom);
 		const currentNode = pageNode(current, page);
 		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);
@@ -463,8 +468,8 @@ export function Canvas() {
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const path = hoverPathAt(event, worldPoint.x, worldPoint.y);
 		if (!path) select(null);
-		else if (!getState().selected.includes(path)) select(path);
-		setState({ menu: { x: event.clientX, y: event.clientY, items: canvasMenu() } });
+		else if (!getDefaultStore().get(selectedAtom).includes(path)) select(path);
+		getDefaultStore().set(menuAtom, { x: event.clientX, y: event.clientY, items: canvasMenu() });
 	};
 
 	const onDrop = (event: React.DragEvent) => {
@@ -560,7 +565,7 @@ export function Canvas() {
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}
 			onPointerUp={onPointerUp}
-			onPointerLeave={() => !drag && setState({ hover: null })}
+			onPointerLeave={() => !drag && getDefaultStore().set(hoverAtom, null)}
 			onDoubleClick={onDoubleClick}
 			onContextMenu={onContextMenu}
 			onDragOver={(event) => {

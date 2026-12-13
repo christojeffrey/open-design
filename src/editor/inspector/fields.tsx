@@ -1,14 +1,16 @@
+import { getDefaultStore } from "jotai";
 import { useState } from "react";
 import { type PropertyId, parseColor, readProperty, spacingClass, spacingPx, writeProperty } from "../../core/classes";
 import { nodeClasses, removeAttribute, setAttribute, setClasses } from "../../core/edit";
 import type { AttributeValue, Path } from "../../core/parse";
 import { pageNode } from "../actions";
 import { type ColorToken, tokenColor } from "../palette";
-import { currentPage, edit } from "../store";
+import { edit } from "../page-edits";
+import { currentPageAtom } from "../project.atoms";
 import { Icon, type IconName, NumberInput, Popover, Swatch } from "../ui";
 
 export function editClasses(paths: Path[], change: (classes: string[]) => string[]): void {
-	const page = currentPage();
+	const page = getDefaultStore().get(currentPageAtom);
 	edit((text) => {
 		let next = text;
 		for (const path of paths) {

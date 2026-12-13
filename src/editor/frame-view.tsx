@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { bumpLayout } from "./store";
+import { bumpLayout } from "./ui.atoms";
 
 type Props = {
 	html: string;

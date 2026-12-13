@@ -1,10 +1,13 @@
 /** Comment pins and threads on the canvas, and the Comments tab of the left panel. */
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 import { type Comment, addComment, addReply, commentTime, deleteComment, readComments, setCommentStatus } from "../core/comments";
 import type { Rect } from "./boxes";
 import { centerView } from "./actions";
 import { type Item, layoutPage } from "./layout";
-import { getState, saveComments, setState, useStore } from "./store";
+import { saveComments } from "./page-edits";
+import { authorAtom, commentsAtom, pageNameAtom, pagesAtom, projectAtom, selectedAtom, viewAtom } from "./project.atoms";
+import { commentThreadAtom } from "./ui.atoms";
 import { Icon, IconButton } from "./ui";
 
 type Point = { x: number; y: number };
@@ -18,12 +21,12 @@ function parseComments(source: string | undefined): Comment[] {
 }
 
 function usePageComments(page: string): Comment[] {
-	const source = useStore((state) => state.comments[page]);
+	const source = useAtomValue(commentsAtom)[page];
 	return useMemo(() => parseComments(source), [source]);
 }
 
 function changeComments(page: string, change: (source: string) => string): void {
-	const source = getState().comments[page] ?? "";
+	const source = getDefaultStore().get(commentsAtom)[page] ?? "";
 	saveComments(page, change(source));
 }
 
@@ -36,7 +39,7 @@ function worldPoint(comment: Comment, frameItems: Map<string, Item>): Point | nu
 
 /** The frames of the page by frame id, at their canvas position. */
 function frameItemsById(page: string, items: Item[]): Map<string, Item> {
-	const frames = getState().pages.find((candidatePage) => candidatePage.name === page)?.frames ?? [];
+	const frames = getDefaultStore().get(pagesAtom).find((candidatePage) => candidatePage.name === page)?.frames ?? [];
 	const byRoot = new Map(items.map((item) => [item.root, item]));
 	const map = new Map<string, Item>();
 	for (const frame of frames) {
@@ -48,14 +51,15 @@ function frameItemsById(page: string, items: Item[]): Map<string, Item> {
 
 /** Starts a comment at a canvas point: in the frame under the point, or on the canvas. */
 export function startCommentAt(point: Point, items: Item[]): void {
-	const state = getState();
-	const frames = frameItemsById(state.page, items);
+	const store = getDefaultStore();
+	const page = store.get(pageNameAtom);
+	const frames = frameItemsById(page, items);
 	const hit = [...frames].reverse().find(([, item]) => point.x >= item.x && point.x <= item.x + item.w && point.y >= item.y && point.y <= item.y + item.h);
-	setState({
-		commentThread: hit
-			? { page: state.page, frame: hit[0], x: point.x - hit[1].x, y: point.y - hit[1].y }
-			: { page: state.page, frame: null, x: point.x, y: point.y },
-	});
+	store.set(commentThreadAtom, hit ? { page, frame: hit[0], x: point.x - hit[1].x, y: point.y - hit[1].y } : { page, frame: null, x: point.x, y: point.y });
+}
+
+function closeThread(): void {
+	getDefaultStore().set(commentThreadAtom, null);
 }
 
 function initial(name: string): string {
@@ -64,8 +68,8 @@ function initial(name: string): string {
 
 /** The pins of the page and the open thread. Drawn over the canvas in screen space. */
 export function CommentLayer({ items, toScreen, size }: { items: Item[]; toScreen: (rect: Rect) => Rect; size: { w: number; h: number } }) {
-	const page = useStore((state) => state.page);
-	const thread = useStore((state) => state.commentThread);
+	const page = useAtomValue(pageNameAtom);
+	const thread = useAtomValue(commentThreadAtom);
 	const comments = usePageComments(page);
 	const frameItems = frameItemsById(page, items);
 	const openId = thread && thread.page === page && "id" in thread ? thread.id : null;
@@ -92,7 +96,7 @@ export function CommentLayer({ items, toScreen, size }: { items: Item[]; toScree
 					title={`${comment.by}: ${comment.text}`}
 					aria-label={`Comment by ${comment.by}`}
 					onPointerDown={(event) => event.stopPropagation()}
-					onClick={() => setState({ commentThread: comment.id === openId ? null : { page, id: comment.id } })}
+					onClick={() => getDefaultStore().set(commentThreadAtom, comment.id === openId ? null : { page, id: comment.id })}
 				>
 					{initial(comment.by)}
 				</button>
@@ -109,10 +113,11 @@ export function CommentLayer({ items, toScreen, size }: { items: Item[]; toScree
 }
 
 function post(page: string, at: { frame: string | null; x: number; y: number }, text: string): void {
-	const source = getState().comments[page] ?? "";
-	const added = addComment(source, { frame: at.frame, x: at.x, y: at.y, by: getState().author, at: commentTime(new Date()), text });
+	const store = getDefaultStore();
+	const source = store.get(commentsAtom)[page] ?? "";
+	const added = addComment(source, { frame: at.frame, x: at.x, y: at.y, by: store.get(authorAtom), at: commentTime(new Date()), text });
 	saveComments(page, added.source);
-	setState({ commentThread: { page, id: added.id } });
+	store.set(commentThreadAtom, { page, id: added.id });
 }
 
 const POPOVER_WIDTH = 280;
@@ -156,7 +161,7 @@ function Composer({ placeholder, submit, onPost }: { placeholder: string; submit
 						event.preventDefault();
 						send();
 					}
-					if (event.key === "Escape") setState({ commentThread: null });
+					if (event.key === "Escape") closeThread();
 				}}
 			/>
 			<button type="button" className="btn primary" disabled={!text.trim()} onClick={send}>
@@ -202,7 +207,7 @@ function Thread({ page, comment, at }: { page: string; comment: Comment; at: Poi
 					title={resolved ? "Reopen" : "Resolve"}
 					onClick={() => {
 						changeComments(page, (source) => setCommentStatus(source, comment.id, resolved ? "open" : "resolved"));
-						if (!resolved) setState({ commentThread: null });
+						if (!resolved) closeThread();
 					}}
 				/>
 				<IconButton
@@ -210,10 +215,10 @@ function Thread({ page, comment, at }: { page: string; comment: Comment; at: Poi
 					title="Delete the thread"
 					onClick={() => {
 						changeComments(page, (source) => deleteComment(source, comment.id));
-						setState({ commentThread: null });
+						closeThread();
 					}}
 				/>
-				<IconButton icon="X" title="Close (Esc)" onClick={() => setState({ commentThread: null })} />
+				<IconButton icon="X" title="Close (Esc)" onClick={closeThread} />
 			</div>
 			<div className="comment-messages">
 				<Message by={comment.by} at={comment.at} text={comment.text} />
@@ -224,7 +229,7 @@ function Thread({ page, comment, at }: { page: string; comment: Comment; at: Poi
 			<Composer
 				placeholder="Reply…"
 				submit="Reply"
-				onPost={(text) => changeComments(page, (source) => addReply(source, comment.id, { by: getState().author, at: commentTime(new Date()), text }))}
+				onPost={(text) => changeComments(page, (source) => addReply(source, comment.id, { by: getDefaultStore().get(authorAtom), at: commentTime(new Date()), text }))}
 			/>
 		</CommentPopover>
 	);
@@ -232,22 +237,24 @@ function Thread({ page, comment, at }: { page: string; comment: Comment; at: Poi
 
 /** Opens a thread: shows its page and moves the view to its pin. */
 function openThread(page: string, comment: Comment): void {
-	const state = getState();
-	const target = state.pages.find((candidatePage) => candidatePage.name === page);
-	const { items } = layoutPage(target, state.project, new Map());
+	const store = getDefaultStore();
+	const target = store.get(pagesAtom).find((candidatePage) => candidatePage.name === page);
+	const { items } = layoutPage(target, store.get(projectAtom), new Map());
 	const point = worldPoint(comment, frameItemsById(page, items));
-	setState({ page, selected: [], commentThread: { page, id: comment.id } });
+	store.set(pageNameAtom, page);
+	store.set(selectedAtom, []);
+	store.set(commentThreadAtom, { page, id: comment.id });
 	// The pin goes left of the center, so that the thread fits on its right.
-	const zoom = getState().views[page]?.zoom ?? 1;
+	const zoom = store.get(viewAtom)?.zoom ?? 1;
 	if (point) centerView(point.x + POPOVER_WIDTH / 2 / zoom, point.y);
 }
 
 /** The comments of every page, open first. */
 export function CommentsPanel() {
-	const sources = useStore((state) => state.comments);
-	const current = useStore((state) => state.page);
-	const thread = useStore((state) => state.commentThread);
-	const allPages = useStore((state) => state.pages);
+	const sources = useAtomValue(commentsAtom);
+	const current = useAtomValue(pageNameAtom);
+	const thread = useAtomValue(commentThreadAtom);
+	const allPages = useAtomValue(pagesAtom);
 	const frameIds = useMemo(() => new Set(allPages.flatMap((page) => page.frames.map((frame) => `${page.name}#${frame.id}`))), [allPages]);
 	const [showResolved, setShowResolved] = useState(false);
 	const pages = useMemo(
@@ -309,6 +316,6 @@ export function CommentsPanel() {
 
 /** The number of open comments of every page, for the tab label. */
 export function useOpenCommentCount(): number {
-	const sources = useStore((state) => state.comments);
+	const sources = useAtomValue(commentsAtom);
 	return useMemo(() => Object.values(sources).reduce((total, source) => total + parseComments(source).filter((comment) => comment.status === "open").length, 0), [sources]);
 }

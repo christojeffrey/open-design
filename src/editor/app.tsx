@@ -1,16 +1,23 @@
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { PAGE_SUFFIX } from "../core/project";
-import { arrowKey, copySelection, cutSelection, paste, selectParent, setTool } from "./actions";
+import type { ServerMessage } from "../server/server";
+import { arrowKey, copySelection, cutSelection, paste, selectParent } from "./actions";
 import { Canvas } from "./canvas";
 import { commandFor, eventKey } from "./commands";
 import { Inspector } from "./inspector";
 import { LeftPanel } from "./layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./menus";
+import { externalCommentsChange, externalPageChange, loadProject } from "./page-edits";
 import { Play, ProblemsPanel, Resizer, Toolbar, TopBar, ZoomControls } from "./panels";
-import { externalCommentsChange, currentPage, externalPageChange, followHash, getState, loadProject, primarySelection, select, setState, useStore } from "./store";
-import type { ServerMessage } from "../server/server";
+import { prefsAtom } from "./prefs.atoms";
+import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, rootAtom, saveStateAtom, select, selectedAtom } from "./project.atoms";
+import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playStackAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toolAtom } from "./ui.atoms";
 import { isTyping } from "./ui";
+import { followHash, writeHashOnSelectionChange } from "./url-hash";
+
+const store = getDefaultStore();
 
 function connect(): void {
 	const socket = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
@@ -19,14 +26,17 @@ function connect(): void {
 		if (message.type === "page") externalPageChange(message.name, message.text);
 		if (message.type === "remove") externalPageChange(message.name, null);
 		if (message.type === "comments") externalCommentsChange(message.name, message.text);
-		if (message.type === "css") setState({ cssVersion: message.version, cssError: message.error });
+		if (message.type === "css") {
+			store.set(cssVersionAtom, message.version);
+			store.set(cssErrorAtom, message.error);
+		}
 	};
 	socket.onclose = () => {
-		setState({ status: "error", statusMessage: "The server stopped. Reconnecting…" });
+		store.set(saveStateAtom, { status: "error", message: "The server stopped. Reconnecting…" });
 		setTimeout(async () => {
 			try {
 				loadProject(await (await fetch("/api/project")).json());
-				setState({ status: "saved", statusMessage: "" });
+				store.set(saveStateAtom, { status: "saved", message: "" });
 				connect();
 			} catch {
 				socket.onclose?.(new CloseEvent("close"));
@@ -35,46 +45,58 @@ function connect(): void {
 	};
 }
 
+/** Closes or leaves the innermost thing that is open. */
+function escape(): void {
+	if (store.get(menuAtom)) store.set(menuAtom, null);
+	else if (store.get(commentThreadAtom)) store.set(commentThreadAtom, null);
+	else if (store.get(problemsOpenAtom)) store.set(problemsOpenAtom, false);
+	else if (store.get(toolAtom) !== "move") setTool("move");
+	else if (store.get(selectedAtom).length > 1) select(store.get(primarySelectionAtom));
+	else selectParent();
+}
+
+const ARROW_DIRECTIONS: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+
 function onKeyDown(event: KeyboardEvent): void {
-	const state = getState();
-	if (state.play) {
-		if (event.key === "Escape") setState({ play: null });
-		if (event.key === "Backspace") setState({ play: state.play.stack.length > 1 ? { stack: state.play.stack.slice(0, -1) } : null });
+	const playStack = store.get(playStackAtom);
+	if (playStack) {
+		if (event.key === "Escape") store.set(playStackAtom, null);
+		if (event.key === "Backspace") store.set(playStackAtom, playStack.length > 1 ? playStack.slice(0, -1) : null);
 		return;
 	}
-	if (state.modal || state.palette) return;
-	if (state.shortcuts) {
-		if (event.key === "Escape") setState({ shortcuts: false });
+	if (store.get(modalAtom) || store.get(paletteOpenAtom)) return;
+	if (store.get(shortcutsOpenAtom)) {
+		if (event.key === "Escape") store.set(shortcutsOpenAtom, false);
 		return;
 	}
 	if (isTyping() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
 	if (event.key === "Escape") {
 		event.preventDefault();
-		if (state.menu) setState({ menu: null });
-		else if (state.commentThread) setState({ commentThread: null });
-		else if (state.showProblems) setState({ showProblems: false });
-		else if (state.tool !== "move") setTool("move");
-		else if (state.selected.length > 1) select(primarySelection(state));
-		else selectParent();
+		escape();
 		return;
 	}
-	if (event.key.startsWith("Arrow") && !event.metaKey && !event.ctrlKey && !event.altKey) {
+	const direction = ARROW_DIRECTIONS[event.key];
+	if (direction && !event.metaKey && !event.ctrlKey && !event.altKey) {
 		event.preventDefault();
 		const step = event.shiftKey ? 10 : 1;
-		const [dx, dy] = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key] ?? [0, 0];
-		arrowKey(dx * step, dy * step);
+		arrowKey(direction[0] * step, direction[1] * step);
 		return;
 	}
-	const found = commandFor(eventKey(event));
-	if (!found) return;
+	const command = commandFor(eventKey(event));
+	if (!command) return;
 	event.preventDefault();
-	if (found.enabled && !found.enabled()) return;
-	setState({ menu: null });
-	found.run();
+	if (command.enabled && !command.enabled()) return;
+	store.set(menuAtom, null);
+	command.run();
+}
+
+/** Whether a clipboard event belongs to a text field or a dialog, not to the canvas. */
+function isClipboardForText(): boolean {
+	return isTyping() || store.get(modalAtom) !== null;
 }
 
 function onCopy(event: ClipboardEvent): void {
-	if (isTyping() || getState().modal) return;
+	if (isClipboardForText()) return;
 	const text = copySelection();
 	if (text === null) return;
 	event.clipboardData?.setData("text/plain", text);
@@ -82,13 +104,13 @@ function onCopy(event: ClipboardEvent): void {
 }
 
 function onCut(event: ClipboardEvent): void {
-	if (isTyping() || getState().modal) return;
+	if (isClipboardForText()) return;
 	onCopy(event);
 	cutSelection();
 }
 
 function onPaste(event: ClipboardEvent): void {
-	if (isTyping() || getState().modal) return;
+	if (isClipboardForText()) return;
 	const text = event.clipboardData?.getData("text/plain");
 	if (!text) return;
 	event.preventDefault();
@@ -96,11 +118,11 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function App() {
-	const loaded = useStore((state) => state.root !== "");
-	const cssError = useStore((state) => state.cssError);
-	const pageName = useStore((state) => state.page);
-	const prefs = useStore((state) => state.prefs);
-	const parseError = useStore((state) => currentPage(state)?.error);
+	const loaded = useAtomValue(rootAtom) !== "";
+	const cssError = useAtomValue(cssErrorAtom);
+	const pageName = useAtomValue(pageNameAtom);
+	const prefs = useAtomValue(prefsAtom);
+	const parseError = useAtomValue(currentPageAtom)?.error;
 
 	useEffect(() => {
 		document.title = pageName ? `${pageName} · open-design` : "open-design";
@@ -169,6 +191,7 @@ function App() {
 	);
 }
 
+writeHashOnSelectionChange();
 loadProject(await (await fetch("/api/project")).json());
 connect();
 const rootElement = document.getElementById("root");

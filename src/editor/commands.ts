@@ -1,4 +1,5 @@
 /** Every editor command, with its keys. The keyboard, the menus and the command palette all read this list. */
+import { getDefaultStore } from "jotai";
 import { nodeSource } from "../core/edit";
 import { isComponentTag } from "../core/parse";
 import { isLibraryPage } from "../core/project";
@@ -26,7 +27,6 @@ import {
 	selectParent,
 	selectSibling,
 	selectionBounds,
-	setTool,
 	shiftSelection,
 	startPlay,
 	toggleAttribute,
@@ -36,7 +36,10 @@ import {
 	zoomTo,
 } from "./actions";
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
-import { type Prefs, currentPage, getState, primarySelection, redo, setPrefs, setState, toast, undo } from "./store";
+import { redo, undo } from "./page-edits";
+import { type Prefs, prefsAtom, setPrefs } from "./prefs.atoms";
+import { currentPageAtom, pageNameAtom, primarySelectionAtom, projectAtom, selectedAtom } from "./project.atoms";
+import { paletteOpenAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toast } from "./ui.atoms";
 
 export type Command = {
 	id: string;
@@ -52,20 +55,21 @@ export type Command = {
 	native?: boolean;
 };
 
-const hasSelection = () => getState().selected.length > 0;
-const single = () => getState().selected.length === 1;
-const notSystem = () => getState().page !== SYSTEM_PAGE;
-const notLibrary = () => !isLibraryPage(getState().page);
+const store = getDefaultStore();
+const hasSelection = () => store.get(selectedAtom).length > 0;
+const single = () => store.get(selectedAtom).length === 1;
+const notSystem = () => store.get(pageNameAtom) !== SYSTEM_PAGE;
+const notLibrary = () => !isLibraryPage(store.get(pageNameAtom));
 type BooleanPref = { [Key in keyof Prefs]: Prefs[Key] extends boolean ? Key : never }[keyof Prefs];
 
 /** The run and checked of a command that turns a pref on or off. With a toast label, the change also shows in a toast. */
 const togglePref = (key: BooleanPref, toastLabel?: string) => ({
 	run: () => {
-		const on = !getState().prefs[key];
+		const on = !store.get(prefsAtom)[key];
 		setPrefs({ [key]: on });
 		if (toastLabel) toast(`${toastLabel} ${on ? "on" : "off"}`);
 	},
-	checked: () => getState().prefs[key],
+	checked: () => store.get(prefsAtom)[key],
 });
 
 export const COMMANDS: Command[] = [
@@ -96,8 +100,8 @@ export const COMMANDS: Command[] = [
 		keys: ["shift+mod+c"],
 		enabled: single,
 		run: () => {
-			const page = currentPage();
-			const selection = primarySelection();
+			const page = store.get(currentPageAtom);
+			const selection = store.get(primarySelectionAtom);
 			if (!page || !selection) return;
 			navigator.clipboard.writeText(nodeSource(page.text, selection));
 			toast("Copied the markup");
@@ -115,8 +119,8 @@ export const COMMANDS: Command[] = [
 		group: "Object",
 		run: goToMainComponent,
 		enabled: () => {
-			const node = pageNode(primarySelection());
-			return !!node && isComponentTag(node.tag) && getState().project.components.has(node.tag);
+			const node = pageNode(store.get(primarySelectionAtom));
+			return !!node && isComponentTag(node.tag) && store.get(projectAtom).components.has(node.tag);
 		},
 	},
 	{ id: "object.forward", label: "Bring forward", group: "Object", keys: ["mod+]"], run: () => shiftSelection(1), enabled: single },
@@ -154,23 +158,23 @@ export const COMMANDS: Command[] = [
 		group: "View",
 		keys: ["mod+\\"],
 		run: () => {
-			const { showLeft, showRight } = getState().prefs;
+			const { showLeft, showRight } = store.get(prefsAtom);
 			const show = !(showLeft || showRight);
 			setPrefs({ showLeft: show, showRight: show });
 		},
 	},
 	{ id: "view.left", label: "Left panel", group: "View", keys: ["alt+mod+1"], ...togglePref("showLeft") },
 	{ id: "view.right", label: "Right panel", group: "View", keys: ["alt+mod+2"], ...togglePref("showRight") },
-	{ id: "view.problems", label: "Problems", group: "View", keys: ["shift+mod+m"], run: () => setState({ showProblems: !getState().showProblems }) },
+	{ id: "view.problems", label: "Problems", group: "View", keys: ["shift+mod+m"], run: () => store.set(problemsOpenAtom, (open) => !open) },
 	{ id: "view.play", label: "Play prototype", group: "View", keys: ["p"], run: startPlay },
 
 	{ id: "page.new", label: "New page", group: "Page", run: newPage },
-	{ id: "page.rename", label: "Rename this page", group: "Page", run: () => renamePage(getState().page), enabled: notLibrary },
-	{ id: "page.duplicate", label: "Duplicate this page", group: "Page", run: () => duplicatePage(getState().page), enabled: notLibrary },
-	{ id: "page.delete", label: "Delete this page", group: "Page", run: () => deletePage(getState().page), enabled: notLibrary },
+	{ id: "page.rename", label: "Rename this page", group: "Page", run: () => renamePage(store.get(pageNameAtom)), enabled: notLibrary },
+	{ id: "page.duplicate", label: "Duplicate this page", group: "Page", run: () => duplicatePage(store.get(pageNameAtom)), enabled: notLibrary },
+	{ id: "page.delete", label: "Delete this page", group: "Page", run: () => deletePage(store.get(pageNameAtom)), enabled: notLibrary },
 
-	{ id: "help.palette", label: "Search commands", group: "Help", keys: ["mod+k", "mod+/"], run: () => setState({ palette: true }) },
-	{ id: "help.shortcuts", label: "Keyboard shortcuts", group: "Help", keys: ["shift+mod+/", "ctrl+shift+/"], run: () => setState({ shortcuts: true }) },
+	{ id: "help.palette", label: "Search commands", group: "Help", keys: ["mod+k", "mod+/"], run: () => store.set(paletteOpenAtom, true) },
+	{ id: "help.shortcuts", label: "Keyboard shortcuts", group: "Help", keys: ["shift+mod+/", "ctrl+shift+/"], run: () => store.set(shortcutsOpenAtom, true) },
 ];
 
 export function command(id: string): Command {

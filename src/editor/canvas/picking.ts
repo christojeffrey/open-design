@@ -1,5 +1,6 @@
+import { getDefaultStore } from "jotai";
 import { type Path, parentPath } from "../../core/parse";
-import { getState, primarySelection } from "../store";
+import { primarySelectionAtom } from "../project.atoms";
 
 /** The ancestors of `path` inside `root`, from the child of `root` down to `path`. */
 function ancestorsInside(path: Path, root: Path): Path[] {
@@ -15,7 +16,7 @@ function ancestorsInside(path: Path, root: Path): Path[] {
 export function pickPath(hit: Path, root: Path, deep: boolean): Path {
 	if (deep || hit === root) return hit;
 	const chain = ancestorsInside(hit, root);
-	const selection = primarySelection();
+	const selection = getDefaultStore().get(primarySelectionAtom);
 	if (selection && selection !== root) {
 		const sameLevel = chain.find((path) => parentPath(path) === parentPath(selection));
 		if (sameLevel) return sameLevel;
@@ -25,7 +26,7 @@ export function pickPath(hit: Path, root: Path, deep: boolean): Path {
 
 /** One level deeper than the selection, toward the hit layer. */
 export function deeperPath(hit: Path, root: Path): Path | null {
-	const selection = primarySelection();
+	const selection = getDefaultStore().get(primarySelectionAtom);
 	if (!selection) return null;
 	const chain = ancestorsInside(hit, root);
 	if (selection === root) return chain[0] ?? null;

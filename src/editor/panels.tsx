@@ -1,14 +1,17 @@
 /** Top bar, floating toolbar, problems, play mode and panel resizers. */
+import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useRef, useState } from "react";
+import { type ElementNode, type Path, childPath, elements } from "../core/parse";
 import { PAGE_SUFFIX, findFrame, renderFrameHtml } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { fitView, insertComponent, insertTarget, selectionBounds, setTool, startPlay, zoomBy, zoomTo } from "./actions";
+import { fitView, insertComponent, insertTarget, selectionBounds, startPlay, zoomBy, zoomTo } from "./actions";
 import { keyLabel, command } from "./commands";
 import { FrameView } from "./frame-view";
-import { goToLine } from "./layers";
 import { commandItem, mainMenu } from "./menus";
 import { useProblems } from "./problems";
-import { type Tool, DEFAULT_PREFS, getState, setPrefs, setState, useStore } from "./store";
+import { DEFAULT_PREFS, prefsAtom, setPrefs } from "./prefs.atoms";
+import { cssVersionAtom, pageNameAtom, pagesAtom, projectAtom, rootAtom, saveStateAtom, select, selectedAtom, viewAtom } from "./project.atoms";
+import { type Tool, menuAtom, paletteOpenAtom, playStackAtom, problemsOpenAtom, setTool, toolAtom } from "./ui.atoms";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
 
@@ -17,22 +20,20 @@ function folderName(root: string): string {
 }
 
 export function TopBar() {
-	const root = useStore((state) => state.root);
-	const page = useStore((state) => state.page);
-	const status = useStore((state) => state.status);
-	const message = useStore((state) => state.statusMessage);
-	const zoom = useStore((state) => state.views[state.page]?.zoom ?? 1);
-	const project = useStore((state) => state.project);
+	const root = useAtomValue(rootAtom);
+	const page = useAtomValue(pageNameAtom);
+	const { status, message } = useAtomValue(saveStateAtom);
+	const zoom = useAtomValue(viewAtom)?.zoom ?? 1;
+	const project = useAtomValue(projectAtom);
 	const problems = useProblems(project);
 	const errors = problems?.filter((problem) => problem.level === "error").length ?? 0;
 	const warnings = (problems?.length ?? 0) - errors;
-	const showProblems = useStore((state) => state.showProblems);
-	const showLeft = useStore((state) => state.prefs.showLeft);
-	const showRight = useStore((state) => state.prefs.showRight);
+	const showProblems = useAtomValue(problemsOpenAtom);
+	const { showLeft, showRight } = useAtomValue(prefsAtom);
 
 	const openMenu = (event: React.MouseEvent, items = mainMenu()) => {
 		const rect = event.currentTarget.getBoundingClientRect();
-		setState({ menu: { x: rect.left, y: rect.bottom + 4, items } });
+		getDefaultStore().set(menuAtom, { x: rect.left, y: rect.bottom + 4, items });
 	};
 
 	return (
@@ -45,7 +46,7 @@ export function TopBar() {
 				<span className="page-title">{page}</span>
 			</div>
 			<span className="spacer" />
-			<button type="button" className={`bar-btn${errors ? " bad" : warnings ? " warn" : ""}${showProblems ? " active" : ""}`} onClick={() => setState({ showProblems: !showProblems })} title="Problems (⇧⌘M)">
+			<button type="button" className={`bar-btn${errors ? " bad" : warnings ? " warn" : ""}${showProblems ? " active" : ""}`} onClick={() => getDefaultStore().set(problemsOpenAtom, !showProblems)} title="Problems (⇧⌘M)">
 				<Icon name={errors ? "CircleX" : warnings ? "TriangleAlert" : "CircleCheck"} />
 				{!problems ? "Checking" : errors ? plural(errors, "error") : warnings ? plural(warnings, "warning") : "No problems"}
 			</button>
@@ -99,10 +100,10 @@ const TOOLS: { tool: Tool; icon: IconName; id: string }[] = [
 
 /** The floating toolbar at the bottom of the canvas. */
 export function Toolbar() {
-	const tool = useStore((state) => state.tool);
-	const page = useStore((state) => state.page);
-	const project = useStore((state) => state.project);
-	const selected = useStore((state) => state.selected);
+	const tool = useAtomValue(toolAtom);
+	const page = useAtomValue(pageNameAtom);
+	const project = useAtomValue(projectAtom);
+	const selected = useAtomValue(selectedAtom);
 	const [anchor, setAnchor] = useState<DOMRect | null>(null);
 	const [query, setQuery] = useState("");
 	const system = page === SYSTEM_PAGE;
@@ -142,7 +143,7 @@ export function Toolbar() {
 			>
 				<Icon name="Component" size={16} />
 			</button>
-			<button type="button" className="tool-btn" title="Search commands (⌘K)" aria-label="Search commands" onClick={() => setState({ palette: true })}>
+			<button type="button" className="tool-btn" title="Search commands (⌘K)" aria-label="Search commands" onClick={() => getDefaultStore().set(paletteOpenAtom, true)}>
 				<Icon name="Command" size={16} />
 			</button>
 			{anchor && (
@@ -174,8 +175,8 @@ export function Toolbar() {
 }
 
 export function ProblemsPanel() {
-	const show = useStore((state) => state.showProblems);
-	const project = useStore((state) => state.project);
+	const show = useAtomValue(problemsOpenAtom);
+	const project = useAtomValue(projectAtom);
 	const problems = useProblems(project);
 	if (!show) return null;
 	if (!problems) return <div className="problems"><p className="hint pad">Checking…</p></div>;
@@ -184,7 +185,7 @@ export function ProblemsPanel() {
 			<div className="problems-head">
 				<span>Problems</span>
 				<span className="spacer" />
-				<IconButton icon="X" title="Close" onClick={() => setState({ showProblems: false })} />
+				<IconButton icon="X" title="Close" onClick={() => getDefaultStore().set(problemsOpenAtom, false)} />
 			</div>
 			{problems.length === 0 && <p className="hint pad">No problems. `bun run check` reports the same list.</p>}
 			{problems.map((pageProblem, index) => (
@@ -201,6 +202,24 @@ export function ProblemsPanel() {
 	);
 }
 
+/** Selects the deepest layer that holds a line of a page. */
+function goToLine(pageName: string, line: number): void {
+	const page = getDefaultStore().get(pagesAtom).find((page) => page.name === pageName);
+	let best: Path | null = null;
+	if (page?.designTree) {
+		const visit = (nodes: ElementNode[], base: Path | null) =>
+			nodes.forEach((node, index) => {
+				const path = childPath(base, index);
+				if (node.line <= line && node.endLine >= line) {
+					best = path;
+					visit(elements(node.children), path);
+				}
+			});
+		visit(elements(page.designTree.children), null);
+	}
+	select(best, pageName);
+}
+
 /** A drag handle that changes one panel size. */
 export function Resizer({ prefKey, invert, min, max }: { prefKey: "leftWidth" | "rightWidth"; invert?: boolean; min: number; max: number }) {
 	const start = useRef<{ at: number; value: number } | null>(null);
@@ -209,7 +228,7 @@ export function Resizer({ prefKey, invert, min, max }: { prefKey: "leftWidth" | 
 			className="resizer"
 			onPointerDown={(event) => {
 				event.currentTarget.setPointerCapture(event.pointerId);
-				start.current = { at: event.clientX, value: getState().prefs[prefKey] };
+				start.current = { at: event.clientX, value: getDefaultStore().get(prefsAtom)[prefKey] };
 			}}
 			onPointerMove={(event) => {
 				if (!start.current) return;
@@ -226,9 +245,9 @@ export function Resizer({ prefKey, invert, min, max }: { prefKey: "leftWidth" | 
 }
 
 export function Play() {
-	const play = useStore((state) => state.play);
-	const project = useStore((state) => state.project);
-	const cssVersion = useStore((state) => state.cssVersion);
+	const stack = useAtomValue(playStackAtom);
+	const project = useAtomValue(projectAtom);
+	const cssVersion = useAtomValue(cssVersionAtom);
 	const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
 	const [hints, setHints] = useState(false);
 	useEffect(() => {
@@ -236,20 +255,21 @@ export function Play() {
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
-	if (!play) return null;
-	const key = play.stack[play.stack.length - 1];
+	if (!stack) return null;
+	const key = stack[stack.length - 1];
 	const frame = findFrame(project, key);
-	const back = () => setState({ play: play.stack.length > 1 ? { stack: play.stack.slice(0, -1) } : null });
-	const close = () => setState({ play: null });
+	const setStack = (next: string[] | null) => getDefaultStore().set(playStackAtom, next);
+	const back = () => setStack(stack.length > 1 ? stack.slice(0, -1) : null);
+	const close = () => setStack(null);
 	const allFrames = project.pages.flatMap((page) => page.frames);
 	const scale = frame ? Math.min(1, (size.w - 80) / frame.w, (size.h - 120) / frame.h) : 1;
 	return (
 		<div className="play">
 			<div className="play-bar">
-				<button type="button" onClick={back} disabled={play.stack.length < 2}>
+				<button type="button" onClick={back} disabled={stack.length < 2}>
 					<Icon name="ArrowLeft" /> Back
 				</button>
-				<select value={key} onChange={(event) => setState({ play: { stack: [...play.stack, event.target.value] } })} aria-label="Frame">
+				<select value={key} onChange={(event) => setStack([...stack, event.target.value])} aria-label="Frame">
 					{allFrames.map((frame) => (
 						<option key={`${frame.page}#${frame.id}`} value={`${frame.page}#${frame.id}`}>
 							{frame.page} › {frame.name}
@@ -284,8 +304,7 @@ export function Play() {
 								const link = view && event.target instanceof view.Element ? event.target.closest("[data-goto]") : null;
 								if (link) {
 									const target = link.getAttribute("data-goto");
-									const stack = getState().play?.stack;
-									if (target && stack && findFrame(getState().project, target)) setState({ play: { stack: [...stack, target] } });
+									if (target && findFrame(project, target)) setStack([...stack, target]);
 									return;
 								}
 								for (const el of designTree.querySelectorAll<HTMLElement>("[data-goto]")) {
@@ -310,7 +329,7 @@ export function Play() {
 
 /** Zoom buttons at the bottom right of the canvas. */
 export function ZoomControls() {
-	const hasSelection = useStore((state) => state.selected.length > 0);
+	const hasSelection = useAtomValue(selectedAtom).length > 0;
 	return (
 		<div className="zoom-controls">
 			<IconButton icon="Minus" title="Zoom out (⌘-)" onClick={() => zoomBy(0.5)} />

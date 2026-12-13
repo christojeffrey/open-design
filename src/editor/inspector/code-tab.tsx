@@ -1,13 +1,16 @@
+import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { nodeSource, replaceNode } from "../../core/edit";
 import type { Path } from "../../core/parse";
 import { PAGE_SUFFIX } from "../../core/project";
-import { currentPage, edit, toast, useStore } from "../store";
+import { edit } from "../page-edits";
+import { currentPageAtom } from "../project.atoms";
+import { toast } from "../ui.atoms";
 import { IconButton } from "../ui";
 import { Row } from "./fields";
 
 export function CodeTab({ path }: { path: Path | null }) {
-	const page = useStore(currentPage);
+	const page = useAtomValue(currentPageAtom);
 	const source = page && path ? nodeSource(page.text, path) : (page?.text ?? "");
 	const origin = `${page?.name}:${path}\n${source}`;
 	const [edited, setEdited] = useState<{ origin: string; text: string } | null>(null);

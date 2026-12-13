@@ -1,15 +1,18 @@
 /** Commands of the system page: collections, modes, variables and text styles. */
+import { getDefaultStore } from "jotai";
 import { insertNode, removeAttribute, setAttribute, setAttributes } from "../core/edit";
 import { type Path, stringAttribute, elements } from "../core/parse";
 import { SYSTEM_PAGE, TOKEN_NAME, type VariableType, collectionModes } from "../core/tokens";
 import { pageNode } from "./actions";
 import { createPage } from "./pages";
-import { confirm, edit, getState, prompt, select, toast } from "./store";
+import { edit } from "./page-edits";
+import { pagesAtom, projectAtom, select } from "./project.atoms";
+import { confirm, prompt, toast } from "./ui.atoms";
 
 export const TOKEN_NAME_RULE = "Use lowercase letters, digits and -";
 
 function systemPage() {
-	return getState().pages.find((page) => page.name === SYSTEM_PAGE);
+	return getDefaultStore().get(pagesAtom).find((page) => page.name === SYSTEM_PAGE);
 }
 
 export async function importSystem(): Promise<void> {
@@ -51,7 +54,7 @@ export function addCollection(): void {
 		submit: "Create",
 		onSubmit: (name) => {
 			if (!name) return "Give the collection a name";
-			const index = getState().project.system.collections.length;
+			const index = getDefaultStore().get(projectAtom).system.collections.length;
 			edit((source) => insertNode(source, null, index, `<Collection name="${name}">\n</Collection>`), SYSTEM_PAGE);
 			select(String(index), SYSTEM_PAGE);
 			return null;
@@ -63,7 +66,7 @@ export function addVariable(collection: Path, type: VariableType): void {
 	const page = systemPage();
 	const node = pageNode(collection, page);
 	if (!node) return;
-	const taken = new Set(getState().project.system.collections.flatMap((systemCollection) => systemCollection.variables.map((variable) => variable.name)));
+	const taken = new Set(getDefaultStore().get(projectAtom).system.collections.flatMap((systemCollection) => systemCollection.variables.map((variable) => variable.name)));
 	let suffix = 1;
 	while (taken.has(`${type}-${suffix}`)) suffix++;
 	const modes = collectionModes(node);
@@ -129,7 +132,7 @@ export function addTextStyle(): void {
 		submit: "Create",
 		onSubmit: (name) => {
 			if (!TOKEN_NAME.test(name)) return TOKEN_NAME_RULE;
-			if (getState().project.system.textStyles.some((textStyle) => textStyle.name === name)) return `The text style ${name} exists`;
+			if (getDefaultStore().get(projectAtom).system.textStyles.some((textStyle) => textStyle.name === name)) return `The text style ${name} exists`;
 			const index = elements(designTree.children).length;
 			edit((source) => insertNode(source, null, index, `<TextStyle name="${name}" class="text-sm" />`), SYSTEM_PAGE);
 			select(String(index), SYSTEM_PAGE);

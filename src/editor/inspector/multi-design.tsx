@@ -1,13 +1,14 @@
+import { useAtomValue } from "jotai";
 import type { ElementNode } from "../../core/parse";
 import { type AlignEdge, alignSelection, distributeSelection, groupSelection, isPositioned, pageNode, topSelection, wrapSelectionInFlex } from "../actions";
-import { currentPage, useStore } from "../store";
+import { currentPageAtom, selectedAtom } from "../project.atoms";
 import { Icon, IconButton, type IconName, PanelSection, plural } from "../ui";
 import { DesignSections } from "./design-sections";
 import { Row } from "./fields";
 
 export function MultiDesign() {
-	const selected = useStore((state) => state.selected);
-	const page = useStore(currentPage);
+	const selected = useAtomValue(selectedAtom);
+	const page = useAtomValue(currentPageAtom);
 	const paths = topSelection();
 	const nodes = paths.map((path) => pageNode(path, page)).filter((node): node is ElementNode => !!node);
 	const positioned = nodes.every((node) => isPositioned(node));

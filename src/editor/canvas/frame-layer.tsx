@@ -4,7 +4,7 @@ import type { Path } from "../../core/parse";
 import type { Rect } from "../boxes";
 import { FrameContent } from "./frame-content";
 import type { Item } from "../layout";
-import type { View } from "../store";
+import type { View } from "../project.atoms";
 
 /** At most this many frames mount in one animation frame; each one parses its HTML on the main thread. */
 const MOUNT_LIMIT = 6;

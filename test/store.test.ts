@@ -1,9 +1,13 @@
+import { getDefaultStore } from "jotai";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { buildProject, loadPage } from "../src/core/project";
-import { edit, externalPageChange, getState, setState, undo } from "../src/editor/store";
+import { loadPage } from "../src/core/project";
+import { edit, externalPageChange, undo } from "../src/editor/page-edits";
+import { pageNameAtom, pagesAtom, selectedAtom } from "../src/editor/project.atoms";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
+const store = getDefaultStore();
+const firstPageText = () => store.get(pagesAtom).find((page) => page.name === "first")?.text;
 const realFetch = globalThis.fetch;
 afterAll(() => {
 	globalThis.fetch = realFetch;
@@ -12,16 +16,18 @@ afterAll(() => {
 beforeEach(() => {
 	globalThis.fetch = Object.assign(async () => new Response(), { preconnect: () => {} });
 	const pages = [loadPage("first", SOURCE), loadPage("second", SOURCE)];
-	setState({ pages, project: buildProject(pages), page: "first", selected: [] });
+	store.set(pagesAtom, pages);
+	store.set(pageNameAtom, "first");
+	store.set(selectedAtom, []);
 });
 
 describe("a change made outside the editor", () => {
 	test("keeps a multi-selection when another page is deleted", () => {
-		setState({ selected: ["0.0", "0.1"] });
+		store.set(selectedAtom, ["0.0", "0.1"]);
 
 		externalPageChange("second", null);
 
-		expect(getState().selected).toEqual(["0.0", "0.1"]);
+		expect(store.get(selectedAtom)).toEqual(["0.0", "0.1"]);
 	});
 });
 
@@ -30,7 +36,6 @@ describe("undo after a change made outside the editor", () => {
 		const edited = SOURCE.replace("One", "1");
 		edit(() => edited);
 		externalPageChange("first", edited.replace("Two", "2"));
-		const firstPageText = () => getState().pages.find((page) => page.name === "first")?.text;
 
 		undo();
 		expect(firstPageText()).toBe(edited);
@@ -48,6 +53,6 @@ describe("the server sending a save back", () => {
 
 		externalPageChange("first", firstSave);
 
-		expect(getState().pages.find((page) => page.name === "first")?.text).toBe(secondSave);
+		expect(firstPageText()).toBe(secondSave);
 	});
 });
