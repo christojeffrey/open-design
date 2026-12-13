@@ -2,14 +2,14 @@
 
 use tauri::menu::MenuItem;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogBuilder, MessageDialogButtons};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::show_start_page;
 
 /// Disabled while an update runs, so that a second one cannot start.
-pub struct UpdateMenuItem(pub MenuItem<Wry>);
+pub struct UpdateMenuItem(pub MenuItem<tauri::DynRuntime>);
 
 /// The check at launch speaks only when there is an update. The check from the menu always answers.
 #[derive(Clone, Copy, PartialEq)]
@@ -111,7 +111,7 @@ fn tell(app: &AppHandle, title: &str, message: String) {
 }
 
 /// Without a parent window, macOS draws the dialog as a system alert apart from the app.
-fn dialog_on_window(app: &AppHandle, message: String) -> MessageDialogBuilder<Wry> {
+fn dialog_on_window(app: &AppHandle, message: String) -> MessageDialogBuilder<tauri::DynRuntime> {
     let dialog = app.dialog().message(message);
     match app.get_webview_window("main") {
         Some(window) => dialog.parent(&window),
