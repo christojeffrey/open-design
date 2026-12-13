@@ -226,14 +226,8 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 	const node = mustFind(designTree, path);
 	let text = nodeText(source, node);
 	if (node.tag === "Frame" || node.tag === "Section") {
-		const id = node.attributes.find((attribute) => attribute.name === "id");
-		if (id && typeof id.value === "string") {
-			const taken = new Set<string>();
-			for (const match of source.matchAll(/\bid="([^"]+)"/g)) taken.add(match[1]);
-			let suffix = 2;
-			while (taken.has(`${id.value}-${suffix}`)) suffix++;
-			text = text.replace(`id="${id.value}"`, `id="${id.value}-${suffix}"`);
-		}
+		const taken = new Set([...source.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+		text = uniqueIds(text, taken);
 		const x = node.attributes.find((attribute) => attribute.name === "x");
 		const widthAttribute = node.attributes.find((attribute) => attribute.name === "w");
 		if (node.tag === "Frame" && typeof x?.value === "number" && typeof widthAttribute?.value === "number") {

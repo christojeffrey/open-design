@@ -148,6 +148,12 @@ describe("edit", () => {
 		expect(source).toContain('<Field label="Destination bin" placeholder="Select a storage bin">\n\t\t\t\t<b>x</b>\n\t\t\t</Field>');
 	});
 
+	test("duplicateNode on a section gives each of its frames a new id", () => {
+		const { source } = duplicateNode(PAGE, "0");
+		const ids = [...source.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
+
 	test("duplicateNode on a frame gives a new id and moves it right", () => {
 		const { source, path } = duplicateNode(PAGE, "0.1");
 		expect(path).toBe("0.2");
