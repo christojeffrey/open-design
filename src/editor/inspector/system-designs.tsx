@@ -1,6 +1,6 @@
 import { useAtomValue } from "jotai";
 import { nodeClasses } from "../../core/edit";
-import { type ElementNode, type Path, stringAttribute } from "../../core/parse";
+import { type ElementNode, type Path, stringAttribute, isWithin } from "../../core/parse";
 import { TOKEN_NAME, VARIABLE_TYPES, type VariableType, variableType } from "../../core/tokens";
 import { usePalette } from "../palette";
 import { projectAtom, select } from "../project.atoms";
@@ -77,7 +77,7 @@ export function CollectionDesign({ path, node }: { path: Path; node: ElementNode
 
 export function VariableDesign({ path, node }: { path: Path; node: ElementNode }) {
 	const { system } = useAtomValue(projectAtom);
-	const collection = system.collections.find((collection) => path.startsWith(`${collection.path}.`));
+	const collection = system.collections.find((collection) => isWithin(path, collection.path));
 	const variable = collection?.variables.find((variable) => variable.path === path);
 	if (!collection || !variable) return null;
 	return (

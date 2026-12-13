@@ -25,8 +25,8 @@ import { type Rect, containsPoint, worldRect } from "./boxes";
 import { type SectionBox, bounds, layoutPage } from "./layout";
 import { createPage } from "./pages";
 import { edit } from "./page-edits";
-import { currentPageAtom, pagesAtom, primarySelectionAtom, projectAtom, select, selectedAtom, viewAtom } from "./project.atoms";
-import { editingTextAtom, playStackAtom, prompt, toast, toastFailure } from "./ui.atoms";
+import { currentPageAtom, primarySelectionAtom, projectAtom, select, selectedPathsAtom, viewAtom, findPage } from "./project.atoms";
+import { textEditRequestAtom, playStackAtom, prompt, toast, toastFailure } from "./ui.atoms";
 
 const VOID = new Set(["input", "img", "br", "hr", "Icon", "Text", "Prop", "Variant", "Slot", "Variable", "TextStyle"]);
 const POSITIONED = new Set(["Frame", "Section", "Component"]);
@@ -44,7 +44,7 @@ export function isPositioned(node: ElementNode | undefined): boolean {
 
 /** The selected paths without those inside another selected node. */
 export function topSelection(): Path[] {
-	const selected = store.get(selectedAtom);
+	const selected = store.get(selectedPathsAtom);
 	return selected.filter((path) => !selected.some((otherPath) => otherPath !== path && isWithin(path, otherPath)));
 }
 
@@ -90,7 +90,7 @@ export function deleteSelection(): void {
 	const paths = topSelection();
 	if (paths.length === 0) return;
 	const parent = parentPath(paths[0]);
-	// A removal elsewhere can shift the path of the parent, so the parent is selected only when it holds every removed node.
+	// A removal elsewhere can shift the path of the parent, so the parent is selected only when it is the direct parent of every removed node.
 	const sharedParent = paths.every((path) => parentPath(path) === parent) ? parent : null;
 	edit((text) => {
 		let next = text;
@@ -269,7 +269,10 @@ export function ungroupSelection(): void {
 export function toggleAttribute(name: "hidden" | "locked", paths = topSelection()): void {
 	const page = store.get(currentPageAtom);
 	if (paths.length === 0) return;
-	const on = paths.every((path) => pageNode(path, page)?.attributes.some((attribute) => attribute.name === name));
+	const on = paths.every((path) => {
+		const node = pageNode(path, page);
+		return !!node && hasAttribute(node, name);
+	});
 	edit((text) => {
 		let next = text;
 		for (const path of paths) next = on ? removeAttribute(next, path, name) : setAttribute(next, path, name, true);
@@ -283,10 +286,10 @@ export function selectAll(): void {
 	if (!page?.designTree) return;
 	const parent = selection ? parentPath(selection) : null;
 	if (selection && parent !== null) {
-		store.set(selectedAtom, elements(pageNode(parent, page)?.children ?? []).map((_, index) => childPath(parent, index)));
+		store.set(selectedPathsAtom, elements(pageNode(parent, page)?.children ?? []).map((_, index) => childPath(parent, index)));
 		return;
 	}
-	store.set(selectedAtom, page.frames.map((frame) => frame.path));
+	store.set(selectedPathsAtom, page.frames.map((frame) => frame.path));
 }
 
 export function selectChildren(): void {
@@ -294,7 +297,7 @@ export function selectChildren(): void {
 	const node = pageNode(selection);
 	if (!node || !selection) return;
 	const childPaths = elements(node.children).map((_, index) => childPath(selection, index));
-	if (childPaths.length) store.set(selectedAtom, childPaths);
+	if (childPaths.length) store.set(selectedPathsAtom, childPaths);
 }
 
 export function selectParent(): void {
@@ -334,7 +337,7 @@ export function insertMarkup(markup: string, target = insertTarget(), { editText
 		inserted = result.path;
 		return result;
 	});
-	if (ok && editText && inserted) store.set(editingTextAtom, inserted);
+	if (ok && editText && inserted) store.set(textEditRequestAtom, inserted);
 	return ok;
 }
 
@@ -421,7 +424,7 @@ export function addSection(at?: { x: number; y: number }): void {
 
 /** Adds a component to the components page. With `open`, the editor shows it. */
 function addToComponentsPage(markup: string, { open }: { open: boolean }): void {
-	const components = store.get(pagesAtom).find((page) => page.name === COMPONENTS_PAGE);
+	const components = findPage(COMPONENTS_PAGE);
 	if (!components?.designTree) {
 		createPage(COMPONENTS_PAGE, `${markup}\n`, { open }).catch(toastFailure);
 		return;

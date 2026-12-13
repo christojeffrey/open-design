@@ -27,7 +27,6 @@ export function resizeRect(start: Rect, edge: Edge, distance: { x: number; y: nu
 	return rect;
 }
 
-/** The lines of a rectangle that move with `edge`, which are the lines that can snap. */
 export function movingLines(rect: Rect, edge: Edge): { x: number[]; y: number[] } {
 	const x = edge.includes("e") ? [rect.x + rect.w] : edge.includes("w") ? [rect.x] : [];
 	const y = edge.includes("s") ? [rect.y + rect.h] : edge.includes("n") ? [rect.y] : [];

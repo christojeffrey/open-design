@@ -6,7 +6,7 @@ import { SYSTEM_PAGE } from "../core/tokens";
 import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, pageNode } from "./actions";
 import { COMMANDS, type Command, command, keyLabel } from "./commands";
 import { importSystem } from "./system";
-import { pageNameAtom, primarySelectionAtom, projectAtom, select, selectedAtom } from "./project.atoms";
+import { pageNameAtom, primarySelectionAtom, projectAtom, select, selectedPathsAtom } from "./project.atoms";
 import { type MenuItem, type Modal, menuAtom, modalAtom, paletteOpenAtom, shortcutsOpenAtom, toastAtom, toastFailure } from "./ui.atoms";
 import { Icon } from "./ui";
 
@@ -19,7 +19,7 @@ export function commandItem(id: string, label?: string): MenuItem {
 export function canvasMenu(): MenuItem[] {
 	const store = getDefaultStore();
 	const page = store.get(pageNameAtom);
-	if (store.get(selectedAtom).length === 0) {
+	if (store.get(selectedPathsAtom).length === 0) {
 		return [
 			commandItem("edit.paste", "Paste here"),
 			"separator",

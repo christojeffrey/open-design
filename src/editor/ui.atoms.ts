@@ -11,7 +11,7 @@ export type Modal =
 	| { kind: "confirm"; title: string; message: string; submit: string; danger?: boolean; onSubmit: () => void };
 
 /** The comment thread open on the canvas, or the point of a comment that is not written yet. */
-export type CommentThread = { page: string; id: string } | { page: string; frame: string | null; x: number; y: number };
+type CommentThread = { page: string; id: string } | { page: string; frame: string | null; x: number; y: number };
 
 export const toolAtom = atom<Tool>("move");
 export const hoverAtom = atom<Path | null>(null);
@@ -23,8 +23,8 @@ export const problemsOpenAtom = atom(false);
 export const toastAtom = atom<{ text: string; tone: "info" | "error"; id: number } | null>(null);
 /** The frames that play mode went through, by frame key. The last one is on screen. */
 export const playStackAtom = atom<string[] | null>(null);
-/** Text inline editing on the canvas, started by a tool or a double-click. */
-export const editingTextAtom = atom<Path | null>(null);
+/** A layer that a tool just made, whose text the canvas opens for editing. */
+export const textEditRequestAtom = atom<Path | null>(null);
 export const commentThreadAtom = atom<CommentThread | null>(null);
 /** Counts the changes of the frame layout, so that the overlays measure the frames again. */
 export const layoutVersionAtom = atom(0);
@@ -40,7 +40,6 @@ export function toast(text: string, tone: "info" | "error" = "info"): void {
 	}, tone === "error" ? 6000 : 2500);
 }
 
-/** Catches the promise of an event handler, which has no caller to catch it. */
 export function toastFailure(error: unknown): void {
 	toast(error instanceof Error ? error.message : String(error), "error");
 }

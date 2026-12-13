@@ -1,7 +1,7 @@
 /** The URL hash names the page and the primary selection, so a reload or a shared link shows the same layer. */
 import { getDefaultStore } from "jotai";
 import type { Path } from "../core/parse";
-import { pageNameAtom, pagesAtom, primarySelectionAtom, selectedAtom } from "./project.atoms";
+import { pageNameAtom, pagesAtom, primarySelectionAtom, selectedPathsAtom } from "./project.atoms";
 
 export function readHash(): { page: string | null; selection: Path | null } {
 	// The tests run without a browser, which has no location.
@@ -18,7 +18,7 @@ function writeHash(): void {
 	history.replaceState(null, "", `#${params}`);
 }
 
-export function writeHashOnSelectionChange(): void {
+export function writeHashOnPageOrSelectionChange(): void {
 	const store = getDefaultStore();
 	store.sub(pageNameAtom, writeHash);
 	store.sub(primarySelectionAtom, writeHash);
@@ -30,5 +30,5 @@ export function followHash(): void {
 	if (!page || !store.get(pagesAtom).some((candidatePage) => candidatePage.name === page)) return;
 	if (page === store.get(pageNameAtom) && selection === store.get(primarySelectionAtom)) return;
 	store.set(pageNameAtom, page);
-	store.set(selectedAtom, selection ? [selection] : []);
+	store.set(selectedPathsAtom, selection ? [selection] : []);
 }

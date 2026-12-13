@@ -7,21 +7,19 @@ import type { Page } from "../../core/project";
 import { pageNode } from "../actions";
 import { type Rect, worldRect } from "../boxes";
 import { edit, undo } from "../page-edits";
-import { editingTextAtom, layoutVersionAtom } from "../ui.atoms";
+import { textEditRequestAtom } from "../ui.atoms";
 import { box } from "./overlays";
 
-export type InlineEdit = {
+type InlineEdit = {
 	path: Path;
 	value: string;
-	attribute: "text" | "name";
-	/** A tool just placed the text, so its edit joins the insert in one undo step. */
-	fresh?: boolean;
+	field: "text" | "name";
+	placedByTool?: boolean;
 };
 
-export function useInlineEdit(page: Page | undefined) {
+export function useInlineEditor(page: Page | undefined, layoutVersion: number) {
 	const [editing, setEditing] = useState<InlineEdit | null>(null);
-	const editingText = useAtomValue(editingTextAtom);
-	const layoutVersion = useAtomValue(layoutVersionAtom);
+	const editingText = useAtomValue(textEditRequestAtom);
 
 	// A layer that a tool made can be edited only when its frame has drawn it.
 	useEffect(() => {
@@ -29,24 +27,24 @@ export function useInlineEdit(page: Page | undefined) {
 		const node = pageNode(editingText, page);
 		const text = node ? elementText(node) : undefined;
 		if (text !== undefined && worldRect(editingText)) {
-			setEditing({ path: editingText, value: text, attribute: "text", fresh: true });
-			getDefaultStore().set(editingTextAtom, null);
+			setEditing({ path: editingText, value: text, field: "text", placedByTool: true });
+			getDefaultStore().set(textEditRequestAtom, null);
 		}
 	}, [editingText, layoutVersion]);
 
 	const commit = () => {
 		if (!editing) return;
-		const { path, value, attribute, fresh } = editing;
+		const { path, value, field, placedByTool } = editing;
 		setEditing(null);
-		if (fresh && !value.trim()) {
+		if (placedByTool && !value.trim()) {
 			undo();
 			return;
 		}
-		edit((text) => (attribute === "text" ? setText(text, path, value) : value ? setAttribute(text, path, "name", value) : text), undefined, { joinLastUndoStep: fresh });
+		edit((text) => (field === "text" ? setText(text, path, value) : value ? setAttribute(text, path, "name", value) : text), undefined, { joinLastUndoStep: placedByTool });
 	};
 
 	const cancel = () => {
-		if (editing?.fresh && !editing.value.trim()) undo();
+		if (editing?.placedByTool && !editing.value.trim()) undo();
 		setEditing(null);
 	};
 
@@ -54,14 +52,14 @@ export function useInlineEdit(page: Page | undefined) {
 }
 
 type NameInputProps = {
-	inlineEdit: ReturnType<typeof useInlineEdit>;
+	inlineEditor: ReturnType<typeof useInlineEditor>;
 	/** The frame or section on screen, above whose top left corner the input sits. */
 	screenRect: Rect;
 	labelHeight: number;
 };
 
-export function NameInput({ inlineEdit, screenRect, labelHeight }: NameInputProps) {
-	const { editing, setEditing, commit, cancel } = inlineEdit;
+export function NameInput({ inlineEditor, screenRect, labelHeight }: NameInputProps) {
+	const { editing, setEditing, commit, cancel } = inlineEditor;
 	if (!editing) return null;
 	return (
 		<input

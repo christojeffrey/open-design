@@ -6,10 +6,10 @@ import { type ElementNode, type Path, stringAttribute, elements, isComponentTag,
 import { SYSTEM_PAGE } from "../core/tokens";
 import { TEMPLATES, addFrame, addSection, fitView, insertComponent, insertMarkup, isPositioned, pageNode, nodePosition } from "./actions";
 import { type Rect, containsPoint, elementFor, hitNode, overlaps, setBoxes, worldRect } from "./boxes";
-import { type Drop, containerOf, reorderDrop } from "./canvas/drop-target";
+import { type Drop, insertTargetAt, reorderDrop } from "./canvas/drop-target";
 import { FrameLayer } from "./canvas/frame-layer";
 import { FrameWorld } from "./canvas/frame-world";
-import { NameInput, useInlineEdit } from "./canvas/inline-edit";
+import { NameInput, useInlineEditor } from "./canvas/inline-edit";
 import { useHeldKeys, useWheelNavigation } from "./canvas/input";
 import { type Measure, measureLines } from "./canvas/measure";
 import { CanvasLabels, Distances, LayoutGrids, SnapGuides, box } from "./canvas/overlays";
@@ -23,8 +23,8 @@ import { TextEditor, isStyledElement } from "./canvas/text-editor";
 import { Rulers } from "./rulers";
 import { edit } from "./page-edits";
 import { prefsAtom } from "./prefs.atoms";
-import { cssVersionAtom, currentPageAtom, makePrimary, pageNameAtom, primarySelectionAtom, projectAtom, select, selectedAtom, toggleSelect, viewAtom, viewsAtom } from "./project.atoms";
-import { editingTextAtom, hoverAtom, menuAtom, setTool, toast, toolAtom } from "./ui.atoms";
+import { cssVersionAtom, currentPageAtom, makePrimary, pageNameAtom, primarySelectionAtom, projectAtom, select, selectedPathsAtom, toggleSelect, viewAtom, viewsAtom } from "./project.atoms";
+import { textEditRequestAtom, hoverAtom, layoutVersionAtom, menuAtom, setTool, toast, toolAtom } from "./ui.atoms";
 import { eventElement } from "./ui";
 
 type Start = { path: Path; x: number; y: number };
@@ -45,15 +45,17 @@ export function Canvas() {
 	const project = useAtomValue(projectAtom);
 	const cssVersion = useAtomValue(cssVersionAtom);
 	const selection = useAtomValue(primarySelectionAtom);
-	const selected = useAtomValue(selectedAtom);
+	const selected = useAtomValue(selectedPathsAtom);
 	const hover = useAtomValue(hoverAtom);
 	const view = useAtomValue(viewAtom);
 	const pageName = useAtomValue(pageNameAtom);
 	const tool = useAtomValue(toolAtom);
 	const prefs = useAtomValue(prefsAtom);
-	const editingText = useAtomValue(editingTextAtom);
-	const inlineEdit = useInlineEdit(page);
-	const { editing, setEditing } = inlineEdit;
+	const editingText = useAtomValue(textEditRequestAtom);
+	// The outlines measure the frames, so the canvas renders again when a frame has drawn.
+	const layoutVersion = useAtomValue(layoutVersionAtom);
+	const inlineEditor = useInlineEditor(page, layoutVersion);
+	const { editing, setEditing } = inlineEditor;
 
 	const canvasRef = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ w: 0, h: 0 });
@@ -135,11 +137,11 @@ export function Canvas() {
 	// ── Hit helpers ─────────────────────────────────────────────
 	const sectionAt = (x: number, y: number) => [...sections].reverse().find((sectionBox) => containsPoint(sectionBox, x, y));
 
-	/** The container under a point that takes new layers, with the index at its end. */
-	const containerAt = (x: number, y: number) => {
+	/** The container under a point that takes new layers, with the index for that point. */
+	const insertTargetAtPoint = (x: number, y: number) => {
 		const hit = hitNode(x, y);
 		if (!hit || findItem(hit.box.root)?.kind !== "frame") return null;
-		return containerOf(page, hit.path, { x, y });
+		return insertTargetAt(page, hit.path, { x, y });
 	};
 
 	const startMove = (event: React.PointerEvent, paths: Path[]) => {
@@ -155,9 +157,9 @@ export function Canvas() {
 
 	const clickSelect = (event: React.PointerEvent | React.MouseEvent, path: Path): Path[] => {
 		if (event.shiftKey) toggleSelect(path);
-		else if (!getDefaultStore().get(selectedAtom).includes(path)) select(path);
+		else if (!getDefaultStore().get(selectedPathsAtom).includes(path)) select(path);
 		else makePrimary(path);
-		return getDefaultStore().get(selectedAtom);
+		return getDefaultStore().get(selectedPathsAtom);
 	};
 
 	const hoverPathAt = (event: React.MouseEvent, x: number, y: number): Path | null => {
@@ -216,7 +218,7 @@ export function Canvas() {
 				return;
 			}
 			if (!event.shiftKey) select(null);
-			setDrag({ kind: "marquee", worldX: worldPoint.x, worldY: worldPoint.y, pressX: event.clientX, pressY: event.clientY, base: event.shiftKey ? getDefaultStore().get(selectedAtom) : [] });
+			setDrag({ kind: "marquee", worldX: worldPoint.x, worldY: worldPoint.y, pressX: event.clientX, pressY: event.clientY, base: event.shiftKey ? getDefaultStore().get(selectedPathsAtom) : [] });
 			return;
 		}
 		if (findItem(hit.box.root)?.kind === "board") {
@@ -250,7 +252,7 @@ export function Canvas() {
 			const hits = items.filter((item) => item.kind !== "board" && overlaps(item, rect)).map((item) => item.root);
 			const next = [...drag.base, ...hits.filter((hitPath) => !drag.base.includes(hitPath))];
 			const store = getDefaultStore();
-			if (next.join() !== store.get(selectedAtom).join()) store.set(selectedAtom, next);
+			if (next.join() !== store.get(selectedPathsAtom).join()) store.set(selectedPathsAtom, next);
 		} else if (drag.kind === "move") {
 			if (!far && !drag.moved) return;
 			if (!drag.moved) setDrag({ ...drag, moved: true });
@@ -303,7 +305,7 @@ export function Canvas() {
 
 	const finishCreate = (createDrag: Extract<Drag, { kind: "create" }>) => {
 		const rect = createDrag.moved && createRect && createRect.w > 2 && createRect.h > 2 ? createRect : null;
-		const container = containerAt(createDrag.worldX, createDrag.worldY);
+		const container = insertTargetAtPoint(createDrag.worldX, createDrag.worldY);
 		if (tool === "frame") {
 			if (container) insertMarkup(TEMPLATES.frame(rect?.w, rect?.h), container);
 			else addFrame(rect ? { w: rect.w, h: rect.h } : { w: 1440, h: 900 }, rect ? { x: rect.x, y: rect.y } : { x: Math.round(createDrag.worldX), y: Math.round(createDrag.worldY) });
@@ -368,7 +370,7 @@ export function Canvas() {
 		const label = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-label]")?.getAttribute("data-label");
 		if (label) {
 			const node = pageNode(label, page);
-			if (node && node.tag !== "Component") setEditing({ path: label, attribute: "name", value: stringAttribute(node, "name") ?? "" });
+			if (node && node.tag !== "Component") setEditing({ path: label, field: "name", value: stringAttribute(node, "name") ?? "" });
 			return;
 		}
 		const worldPoint = toWorld(event.clientX, event.clientY);
@@ -379,14 +381,14 @@ export function Canvas() {
 		const leafText = (node: ElementNode | undefined) => (node && elements(node.children).length === 0 && node.tag !== "Frame" ? elementText(node) : undefined);
 		const text = leafText(currentNode);
 		if (current && text !== undefined && isWithin(hit.path, current)) {
-			setEditing({ path: current, attribute: "text", value: text });
+			setEditing({ path: current, field: "text", value: text });
 			return;
 		}
 		const deeper = deeperPath(hit.path, hit.box.root);
 		if (!deeper) return;
 		select(deeper);
 		const deeperText = leafText(pageNode(deeper, page));
-		if (deeperText !== undefined) setEditing({ path: deeper, attribute: "text", value: deeperText });
+		if (deeperText !== undefined) setEditing({ path: deeper, field: "text", value: deeperText });
 	};
 
 	const onContextMenu = (event: React.MouseEvent) => {
@@ -394,7 +396,7 @@ export function Canvas() {
 		const worldPoint = toWorld(event.clientX, event.clientY);
 		const path = hoverPathAt(event, worldPoint.x, worldPoint.y);
 		if (!path) select(null);
-		else if (!getDefaultStore().get(selectedAtom).includes(path)) select(path);
+		else if (!getDefaultStore().get(selectedPathsAtom).includes(path)) select(path);
 		getDefaultStore().set(menuAtom, { x: event.clientX, y: event.clientY, items: canvasMenu() });
 	};
 
@@ -403,7 +405,7 @@ export function Canvas() {
 		if (!data) return;
 		event.preventDefault();
 		const worldPoint = toWorld(event.clientX, event.clientY);
-		const container = containerAt(worldPoint.x, worldPoint.y);
+		const container = insertTargetAtPoint(worldPoint.x, worldPoint.y);
 		if (!container) return toast("Drop it on a frame", "error");
 		const dropped: unknown = JSON.parse(data);
 		const kind = typeof dropped === "object" && dropped !== null ? Reflect.get(dropped, "kind") : undefined;
@@ -443,9 +445,9 @@ export function Canvas() {
 		}
 	}
 
-	const editRect = editing?.attribute === "text" ? worldRect(editing.path) : null;
-	const editElement = editing?.attribute === "text" ? elementFor(editing.path) : null;
-	const editLabel = editing?.attribute === "name" ? (findItem(editing.path) ?? sections.find((sectionBox) => sectionBox.path === editing.path)) : null;
+	const editRect = editing?.field === "text" ? worldRect(editing.path) : null;
+	const editElement = editing?.field === "text" ? elementFor(editing.path) : null;
+	const editLabel = editing?.field === "name" ? (findItem(editing.path) ?? sections.find((sectionBox) => sectionBox.path === editing.path)) : null;
 	const editLabelScreen = editLabel ? toScreen(editLabel) : null;
 
 	const dragging = !!drag && (drag.kind === "resize" || drag.kind === "create" || (drag.kind === "move" && drag.moved) || (drag.kind === "reorder" && drag.active));
@@ -532,13 +534,10 @@ export function Canvas() {
 					element={editElement}
 					screenRect={toScreen(editRect)}
 					zoom={currentView.zoom}
-					value={editing.value}
-					onChange={(value) => setEditing({ ...editing, value })}
-					onCommit={inlineEdit.commit}
-					onCancel={inlineEdit.cancel}
+					inlineEditor={inlineEditor}
 				/>
 			)}
-			{editLabelScreen && <NameInput inlineEdit={inlineEdit} screenRect={editLabelScreen} labelHeight={sections.some((sectionBox) => sectionBox.path === editing?.path) ? 26 : 22} />}
+			{editLabelScreen && <NameInput inlineEditor={inlineEditor} screenRect={editLabelScreen} labelHeight={sections.some((sectionBox) => sectionBox.path === editing?.path) ? 26 : 22} />}
 			<CommentLayer items={items} toScreen={toScreen} size={size} />
 			{prefs.rulers && <Rulers view={currentView} width={size.w} height={size.h} selection={selectionBounds} />}
 			{items.length === 0 && page && !page.error && (

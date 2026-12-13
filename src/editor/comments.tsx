@@ -6,7 +6,7 @@ import type { Rect } from "./boxes";
 import { centerView } from "./actions";
 import { type Item, layoutPage } from "./layout";
 import { saveComments } from "./page-edits";
-import { authorAtom, commentsAtom, pageNameAtom, pagesAtom, projectAtom, selectedAtom, viewAtom } from "./project.atoms";
+import { authorAtom, commentsAtom, pageNameAtom, pagesAtom, projectAtom, selectedPathsAtom, viewAtom, findPage } from "./project.atoms";
 import { commentThreadAtom } from "./ui.atoms";
 import { Icon, IconButton } from "./ui";
 
@@ -39,7 +39,7 @@ function worldPoint(comment: Comment, frameItems: Map<string, Item>): Point | nu
 
 /** The frames of the page by frame id, at their canvas position. */
 function frameItemsById(page: string, items: Item[]): Map<string, Item> {
-	const frames = getDefaultStore().get(pagesAtom).find((candidatePage) => candidatePage.name === page)?.frames ?? [];
+	const frames = findPage(page)?.frames ?? [];
 	const byRoot = new Map(items.map((item) => [item.root, item]));
 	const map = new Map<string, Item>();
 	for (const frame of frames) {
@@ -238,11 +238,11 @@ function Thread({ page, comment, at }: { page: string; comment: Comment; at: Poi
 /** Opens a thread: shows its page and moves the view to its pin. */
 function openThread(page: string, comment: Comment): void {
 	const store = getDefaultStore();
-	const target = store.get(pagesAtom).find((candidatePage) => candidatePage.name === page);
+	const target = findPage(page);
 	const { items } = layoutPage(target, store.get(projectAtom), new Map());
 	const point = worldPoint(comment, frameItemsById(page, items));
 	store.set(pageNameAtom, page);
-	store.set(selectedAtom, []);
+	store.set(selectedPathsAtom, []);
 	store.set(commentThreadAtom, { page, id: comment.id });
 	// The pin goes left of the center, so that the thread fits on its right.
 	const zoom = store.get(viewAtom)?.zoom ?? 1;

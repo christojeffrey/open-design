@@ -1,7 +1,7 @@
 import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 import { spacingClass } from "../../core/classes";
-import { nodeClasses, insertNode, removeAttribute, removeNode, setAttributes, setClasses, setTag, setText } from "../../core/edit";
+import { nodeClasses, insertNode, removeNode, setAttributes, setClasses, setTag, setText, swapComponent } from "../../core/edit";
 import { ICONS, iconFileName } from "../../core/icons";
 import { type ElementNode, type Path, numberAttribute, stringAttribute, childPath, elements, elementText } from "../../core/parse";
 import { PAGE_SUFFIX } from "../../core/project";
@@ -28,7 +28,7 @@ export function Header({ icon, iconClassName, title, kind, node, children }: { i
 				<span className="insp-name">{title}</span>
 				<span className="insp-kind">{kind}</span>
 			</div>
-			<button type="button" className="location" title="Show the code" onClick={() => setPrefs({ showRight: true, rightTab: "code" })}>
+			<button type="button" className="location" title="Show the code" onClick={() => setPrefs({ rightTab: "code" })}>
 				{location}
 			</button>
 			{children}
@@ -213,11 +213,7 @@ export function InstanceDesign({ path, node }: { path: Path; node: ElementNode }
 	const project = useAtomValue(projectAtom);
 	const componentDefinition = project.components.get(node.tag);
 	const swap = (to: string) =>
-		edit((text) => {
-			const props = node.attributes.filter((attribute) => !LAYER_ATTRIBUTES.includes(attribute.name));
-			const bare = props.reduce((source, attribute) => removeAttribute(source, path, attribute.name), text);
-			return { source: setTag(bare, path, to), path };
-		});
+		edit((text) => ({ source: swapComponent(text, path, to, LAYER_ATTRIBUTES), path }));
 	return (
 		<>
 			<PanelSection title="Instance" id="instance">

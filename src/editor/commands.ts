@@ -38,7 +38,7 @@ import {
 import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { redo, undo } from "./page-edits";
 import { type Prefs, prefsAtom, setPrefs } from "./prefs.atoms";
-import { currentPageAtom, pageNameAtom, primarySelectionAtom, projectAtom, selectedAtom } from "./project.atoms";
+import { currentPageAtom, pageNameAtom, primarySelectionAtom, projectAtom, selectedPathsAtom } from "./project.atoms";
 import { paletteOpenAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toast, toastFailure } from "./ui.atoms";
 
 export type Command = {
@@ -56,8 +56,8 @@ export type Command = {
 };
 
 const store = getDefaultStore();
-const hasSelection = () => store.get(selectedAtom).length > 0;
-const single = () => store.get(selectedAtom).length === 1;
+const hasSelection = () => store.get(selectedPathsAtom).length > 0;
+const single = () => store.get(selectedPathsAtom).length === 1;
 const notSystem = () => store.get(pageNameAtom) !== SYSTEM_PAGE;
 const notLibrary = () => !isLibraryPage(store.get(pageNameAtom));
 type BooleanPref = { [Key in keyof Prefs]: Prefs[Key] extends boolean ? Key : never }[keyof Prefs];
@@ -103,8 +103,7 @@ export const COMMANDS: Command[] = [
 			const page = store.get(currentPageAtom);
 			const selection = store.get(primarySelectionAtom);
 			if (!page || !selection) return;
-			navigator.clipboard.writeText(nodeSource(page.text, selection)).catch(toastFailure);
-			toast("Copied the markup");
+			navigator.clipboard.writeText(nodeSource(page.text, selection)).then(() => toast("Copied the markup"), toastFailure);
 		},
 	},
 

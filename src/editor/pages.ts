@@ -2,7 +2,7 @@
 import { getDefaultStore } from "jotai";
 import { PAGE_NAME, PAGE_SUFFIX } from "../core/project";
 import { externalPageChange } from "./page-edits";
-import { pagesAtom, select } from "./project.atoms";
+import { pagesAtom, select, findPage } from "./project.atoms";
 import { confirm, prompt, toast, toastFailure } from "./ui.atoms";
 
 const NEW_PAGE = `<Section name="Main" x={0} y={0}>\n\t<Frame id="main" name="Main" x={0} y={0} w={1440} h={900} class="bg-background">\n\t</Frame>\n</Section>\n`;
@@ -44,7 +44,7 @@ export function renamePage(name: string): void {
 			if (getDefaultStore().get(pagesAtom).some((page) => page.name === to)) return `A page ${to} exists`;
 			fetch(`/api/page/${name}/rename`, { method: "POST", body: JSON.stringify({ to }) }).then(async (response) => {
 				if (!response.ok) return toast(await response.text(), "error");
-				const text = getDefaultStore().get(pagesAtom).find((page) => page.name === name)?.text ?? "";
+				const text = findPage(name)?.text ?? "";
 				externalPageChange(to, text);
 				externalPageChange(name, null);
 				select(null, to);
@@ -55,7 +55,7 @@ export function renamePage(name: string): void {
 }
 
 export function duplicatePage(name: string): void {
-	const page = getDefaultStore().get(pagesAtom).find((candidate) => candidate.name === name);
+	const page = findPage(name);
 	if (!page) return;
 	let suffix = 2;
 	while (getDefaultStore().get(pagesAtom).some((candidate) => candidate.name === `${name}-${suffix}`)) suffix++;
@@ -63,7 +63,7 @@ export function duplicatePage(name: string): void {
 }
 
 export function deletePage(name: string): void {
-	const page = getDefaultStore().get(pagesAtom).find((candidate) => candidate.name === name);
+	const page = findPage(name);
 	confirm({
 		title: `Delete ${name}?`,
 		message: `This deletes ${name}${PAGE_SUFFIX} and its ${page?.frames.length ?? 0} frames from the folder. Only git or a backup can bring it back.`,

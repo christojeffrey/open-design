@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, uniqueIds, unwrapNode, wrapNodes } from "../src/core/edit";
+import { duplicateNode, insertMany, insertNode, moveNode, nodeSource, removalOrder, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, uniqueIds, unwrapNode, wrapNodes, swapComponent } from "../src/core/edit";
 import { ParseError, nodeAt, parse, elementText } from "../src/core/parse";
 import { buildProject, checkProject, loadPage, renderFrameHtml } from "../src/core/project";
 
@@ -285,3 +285,10 @@ test("elementText reads back the characters that are stored as entities", () => 
 
 	expect(paragraph && elementText(paragraph)).toBe("R&D <b> 1 > 0 {x}");
 });
+
+test("swapComponent keeps the children and the layer attributes of the instance", () => {
+	const source = '<Button intent="primary" class="w-full">\n\t<b>Save</b>\n</Button>\n';
+
+	expect(swapComponent(source, "0", "Link", ["class"])).toBe('<Link class="w-full">\n\t<b>Save</b>\n</Link>\n');
+});
+

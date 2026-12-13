@@ -99,7 +99,6 @@ export function writeProperty(classes: string[], id: PropertyId, value: string |
 	return kept;
 }
 
-/** Writes several properties in order. */
 export function writeProperties(classes: string[], changes: [PropertyId, string | null][]): string[] {
 	return changes.reduce((written, [id, value]) => writeProperty(written, id, value), classes);
 }

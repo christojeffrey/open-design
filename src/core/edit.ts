@@ -228,6 +228,14 @@ export function duplicateNode(source: string, path: Path): { source: string; pat
 	return insertNode(source, parent, index, text);
 }
 
+/** Changes the component of an instance. The props of the old component go; the children and `keptAttributes` stay. */
+export function swapComponent(source: string, path: Path, component: string, keptAttributes: string[]): string {
+	const node = mustFind(parse(source), path);
+	const props = node.attributes.filter((attribute) => !keptAttributes.includes(attribute.name));
+	const withoutProps = props.reduce((text, attribute) => removeAttribute(text, path, attribute.name), source);
+	return setTag(withoutProps, path, component);
+}
+
 export function setTag(source: string, path: Path, tag: string): string {
 	const node = mustFind(parse(source), path);
 	const closed = node.selfClosing ? source : splice(source, node.closeStart + 2, node.closeStart + 2 + node.tag.length, tag);
@@ -282,7 +290,7 @@ export function wrapNodes(source: string, paths: Path[], open: string): { source
 	if (paths.some((path) => parentPath(path) !== parent)) throw new Error("select siblings to group them");
 	const sorted = removalOrder(paths).reverse();
 	const texts = sorted.map((sortedPath) => nodeSource(source, sortedPath));
-	const first = Number(sorted[0].split(".").pop());
+	const first = childIndex(sorted[0]);
 	let next = source;
 	for (const removedPath of removalOrder(paths)) next = removeNode(next, removedPath);
 	const tag = /^<([\w.-]+)/.exec(open)?.[1] ?? "div";

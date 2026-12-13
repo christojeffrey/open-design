@@ -266,7 +266,6 @@ export function isWithin(path: Path, root: Path): boolean {
 	return path === root || path.startsWith(`${root}.`);
 }
 
-/** The place of a node among its sibling elements. */
 export function childIndex(path: Path): number {
 	return Number(path.slice(path.lastIndexOf(".") + 1));
 }

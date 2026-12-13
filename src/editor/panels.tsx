@@ -1,7 +1,7 @@
 /** Top bar, floating toolbar, problems, play mode and panel resizers. */
 import { getDefaultStore, useAtomValue } from "jotai";
 import { useEffect, useRef, useState } from "react";
-import { type ElementNode, type Path, childPath, elements } from "../core/parse";
+import { type Path, walk } from "../core/parse";
 import { PAGE_SUFFIX, findFrame, renderFrameHtml } from "../core/project";
 import { SYSTEM_PAGE } from "../core/tokens";
 import { fitView, insertComponent, insertTarget, selectionBounds, startPlay, zoomBy, zoomTo } from "./actions";
@@ -10,7 +10,7 @@ import { FrameView } from "./frame-view";
 import { commandItem, mainMenu } from "./menus";
 import { useProblems } from "./problems";
 import { DEFAULT_PREFS, prefsAtom, setPrefs } from "./prefs.atoms";
-import { cssVersionAtom, pageNameAtom, pagesAtom, projectAtom, rootAtom, saveStateAtom, select, selectedAtom, viewAtom } from "./project.atoms";
+import { cssVersionAtom, pageNameAtom, projectAtom, folderPathAtom, saveStateAtom, select, selectedPathsAtom, viewAtom, findPage } from "./project.atoms";
 import { type Tool, menuAtom, paletteOpenAtom, playStackAtom, problemsOpenAtom, setTool, toolAtom } from "./ui.atoms";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
@@ -20,7 +20,7 @@ function folderName(root: string): string {
 }
 
 export function TopBar() {
-	const root = useAtomValue(rootAtom);
+	const root = useAtomValue(folderPathAtom);
 	const page = useAtomValue(pageNameAtom);
 	const { status, message } = useAtomValue(saveStateAtom);
 	const zoom = useAtomValue(viewAtom)?.zoom ?? 1;
@@ -103,7 +103,7 @@ export function Toolbar() {
 	const tool = useAtomValue(toolAtom);
 	const page = useAtomValue(pageNameAtom);
 	const project = useAtomValue(projectAtom);
-	const selected = useAtomValue(selectedAtom);
+	const selected = useAtomValue(selectedPathsAtom);
 	const [anchor, setAnchor] = useState<DOMRect | null>(null);
 	const [query, setQuery] = useState("");
 	const system = page === SYSTEM_PAGE;
@@ -204,18 +204,12 @@ export function ProblemsPanel() {
 
 /** Selects the deepest layer that holds a line of a page. */
 function goToLine(pageName: string, line: number): void {
-	const page = getDefaultStore().get(pagesAtom).find((page) => page.name === pageName);
+	const page = findPage(pageName);
 	let best: Path | null = null;
 	if (page?.designTree) {
-		const visit = (nodes: ElementNode[], base: Path | null) =>
-			nodes.forEach((node, index) => {
-				const path = childPath(base, index);
-				if (node.line <= line && node.endLine >= line) {
-					best = path;
-					visit(elements(node.children), path);
-				}
-			});
-		visit(elements(page.designTree.children), null);
+		walk(page.designTree.children, (node, path) => {
+			if (node.line <= line && node.endLine >= line) best = path;
+		});
 	}
 	select(best, pageName);
 }
@@ -329,7 +323,7 @@ export function Play() {
 
 /** Zoom buttons at the bottom right of the canvas. */
 export function ZoomControls() {
-	const hasSelection = useAtomValue(selectedAtom).length > 0;
+	const hasSelection = useAtomValue(selectedPathsAtom).length > 0;
 	return (
 		<div className="zoom-controls">
 			<IconButton icon="Minus" title="Zoom out (⌘-)" onClick={() => zoomBy(0.5)} />

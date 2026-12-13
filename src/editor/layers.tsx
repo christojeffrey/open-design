@@ -15,7 +15,7 @@ import { usePalette } from "./palette";
 import { openSystem } from "./system";
 import { edit } from "./page-edits";
 import { prefsAtom, setPrefs } from "./prefs.atoms";
-import { currentPageAtom, pageNameAtom, pagesAtom, primarySelectionAtom, projectAtom, select, selectedAtom, toggleSelect } from "./project.atoms";
+import { currentPageAtom, pageNameAtom, pagesAtom, primarySelectionAtom, projectAtom, select, selectedPathsAtom, toggleSelect } from "./project.atoms";
 import { type MenuItem, hoverAtom, menuAtom, toastFailure } from "./ui.atoms";
 import { Icon, IconButton, type IconName, PanelSection, Swatch, plural } from "./ui";
 
@@ -144,7 +144,7 @@ type LayerRow = { path: Path; node: ElementNode; depth: number; hiddenParent: bo
 
 function LayerTree() {
 	const page = useAtomValue(currentPageAtom);
-	const selected = useAtomValue(selectedAtom);
+	const selected = useAtomValue(selectedPathsAtom);
 	const hover = useAtomValue(hoverAtom);
 	const [collapsed, setCollapsed] = useState(new Set<Path>());
 	const [query, setQuery] = useState("");
@@ -253,7 +253,7 @@ function LayerTree() {
 				onContextMenu={(event) => {
 					event.preventDefault();
 					const store = getDefaultStore();
-					if (!store.get(selectedAtom).includes(path)) select(path);
+					if (!store.get(selectedPathsAtom).includes(path)) select(path);
 					store.set(menuAtom, { x: event.clientX, y: event.clientY, items: canvasMenu() });
 				}}
 				onMouseEnter={() => getDefaultStore().set(hoverAtom, path)}
@@ -352,7 +352,7 @@ function Assets() {
 	const project = useAtomValue(projectAtom);
 	const counts = useMemo(() => instanceCounts(project), [project]);
 	const palette = usePalette();
-	const selected = useAtomValue(selectedAtom);
+	const selected = useAtomValue(selectedPathsAtom);
 	const [query, setQuery] = useState("");
 	const normalizedQuery = query.trim().toLowerCase();
 	const byPage = new Map<string, string[]>();

@@ -1,7 +1,7 @@
 import { getDefaultStore } from "jotai";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { edit, externalPageChange, loadProject, undo } from "../src/editor/page-edits";
-import { pagesAtom, selectedAtom } from "../src/editor/project.atoms";
+import { pagesAtom, selectedPathsAtom } from "../src/editor/project.atoms";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
@@ -21,11 +21,11 @@ beforeEach(() => {
 
 describe("a change made outside the editor", () => {
 	test("keeps a multi-selection when another page is deleted", () => {
-		store.set(selectedAtom, ["0.0", "0.1"]);
+		store.set(selectedPathsAtom, ["0.0", "0.1"]);
 
 		externalPageChange("second", null);
 
-		expect(store.get(selectedAtom)).toEqual(["0.0", "0.1"]);
+		expect(store.get(selectedPathsAtom)).toEqual(["0.0", "0.1"]);
 	});
 });
 

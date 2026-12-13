@@ -33,9 +33,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 const STORAGE_KEY = "open-design-prefs";
 
-function storedPrefs(): Prefs {
-	// The tests run without a browser, which has no localStorage.
-	if (typeof localStorage === "undefined") return DEFAULT_PREFS;
+function loadPrefs(): Prefs {
 	try {
 		return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") };
 	} catch {
@@ -43,7 +41,7 @@ function storedPrefs(): Prefs {
 	}
 }
 
-export const prefsAtom = atom(storedPrefs());
+export const prefsAtom = atom(loadPrefs());
 
 export function setPrefs(patch: Partial<Prefs>): void {
 	const store = getDefaultStore();

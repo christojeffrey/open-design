@@ -9,13 +9,13 @@ import { commandFor, eventKey } from "./commands";
 import { Inspector } from "./inspector";
 import { LeftPanel } from "./layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./menus";
-import { externalCommentsChange, externalPageChange, loadProject } from "./page-edits";
+import { setCommentsSource, externalPageChange, loadProject } from "./page-edits";
 import { Play, ProblemsPanel, Resizer, Toolbar, TopBar, ZoomControls } from "./panels";
 import { prefsAtom } from "./prefs.atoms";
-import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, rootAtom, saveStateAtom, select, selectedAtom } from "./project.atoms";
+import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, folderPathAtom, saveStateAtom, select, selectedPathsAtom } from "./project.atoms";
 import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playStackAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toolAtom } from "./ui.atoms";
 import { isTyping } from "./ui";
-import { followHash, writeHashOnSelectionChange } from "./url-hash";
+import { followHash, writeHashOnPageOrSelectionChange } from "./url-hash";
 
 const store = getDefaultStore();
 
@@ -25,7 +25,7 @@ function connect(): void {
 		const message: ServerMessage = JSON.parse(event.data);
 		if (message.type === "page") externalPageChange(message.name, message.text);
 		if (message.type === "remove") externalPageChange(message.name, null);
-		if (message.type === "comments") externalCommentsChange(message.name, message.text);
+		if (message.type === "comments") setCommentsSource(message.name, message.text);
 		if (message.type === "css") {
 			store.set(cssVersionAtom, message.version);
 			store.set(cssErrorAtom, message.error);
@@ -45,13 +45,12 @@ function connect(): void {
 	};
 }
 
-/** Closes or leaves the innermost thing that is open. */
 function escape(): void {
 	if (store.get(menuAtom)) store.set(menuAtom, null);
 	else if (store.get(commentThreadAtom)) store.set(commentThreadAtom, null);
 	else if (store.get(problemsOpenAtom)) store.set(problemsOpenAtom, false);
 	else if (store.get(toolAtom) !== "move") setTool("move");
-	else if (store.get(selectedAtom).length > 1) select(store.get(primarySelectionAtom));
+	else if (store.get(selectedPathsAtom).length > 1) select(store.get(primarySelectionAtom));
 	else selectParent();
 }
 
@@ -90,13 +89,12 @@ function onKeyDown(event: KeyboardEvent): void {
 	command.run();
 }
 
-/** Whether a clipboard event belongs to a text field or a dialog, not to the canvas. */
-function isClipboardForText(): boolean {
+function isClipboardOutsideCanvas(): boolean {
 	return isTyping() || store.get(modalAtom) !== null;
 }
 
 function onCopy(event: ClipboardEvent): void {
-	if (isClipboardForText()) return;
+	if (isClipboardOutsideCanvas()) return;
 	const text = copySelection();
 	if (text === null) return;
 	event.clipboardData?.setData("text/plain", text);
@@ -104,13 +102,13 @@ function onCopy(event: ClipboardEvent): void {
 }
 
 function onCut(event: ClipboardEvent): void {
-	if (isClipboardForText()) return;
+	if (isClipboardOutsideCanvas()) return;
 	onCopy(event);
 	cutSelection();
 }
 
 function onPaste(event: ClipboardEvent): void {
-	if (isClipboardForText()) return;
+	if (isClipboardOutsideCanvas()) return;
 	const text = event.clipboardData?.getData("text/plain");
 	if (!text) return;
 	event.preventDefault();
@@ -118,7 +116,7 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function App() {
-	const loaded = useAtomValue(rootAtom) !== "";
+	const loaded = useAtomValue(folderPathAtom) !== "";
 	const cssError = useAtomValue(cssErrorAtom);
 	const pageName = useAtomValue(pageNameAtom);
 	const prefs = useAtomValue(prefsAtom);
@@ -191,7 +189,7 @@ function App() {
 	);
 }
 
-writeHashOnSelectionChange();
+writeHashOnPageOrSelectionChange();
 loadProject(await (await fetch("/api/project")).json());
 connect();
 const rootElement = document.getElementById("root");

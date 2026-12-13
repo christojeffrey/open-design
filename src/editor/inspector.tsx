@@ -3,7 +3,7 @@ import { useAtomValue } from "jotai";
 import { nodeClasses } from "../core/edit";
 import { stringAttribute, isComponentTag } from "../core/parse";
 import { SYSTEM_PAGE } from "../core/tokens";
-import { createComponentFromSelection, isPositioned } from "./actions";
+import { createComponentFromSelection, isPositioned, pageNode } from "./actions";
 import { CodeTab } from "./inspector/code-tab";
 import { Attributes, DesignSections, OtherClasses } from "./inspector/design-sections";
 import { capitalized } from "./inspector/fields";
@@ -13,13 +13,13 @@ import { PageDesign } from "./inspector/page-design";
 import { PrototypeTab } from "./inspector/prototype-tab";
 import { CollectionDesign, TextStyleDesign, VariableDesign } from "./inspector/system-designs";
 import { prefsAtom, setPrefs } from "./prefs.atoms";
-import { pageNameAtom, primarySelectionAtom, projectAtom, selectedAtom, selectedNodeAtom } from "./project.atoms";
+import { pageNameAtom, primarySelectionAtom, projectAtom, selectedPathsAtom, currentPageAtom } from "./project.atoms";
 import { Icon, IconButton, type IconName } from "./ui";
 
 export function Inspector() {
-	const node = useAtomValue(selectedNodeAtom);
 	const path = useAtomValue(primarySelectionAtom);
-	const count = useAtomValue(selectedAtom).length;
+	const node = pageNode(path, useAtomValue(currentPageAtom));
+	const count = useAtomValue(selectedPathsAtom).length;
 	const tab = useAtomValue(prefsAtom).rightTab;
 	const pageName = useAtomValue(pageNameAtom);
 	const project = useAtomValue(projectAtom);
