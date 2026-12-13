@@ -16,7 +16,7 @@ import { openSystem } from "./system";
 import { edit } from "./page-edits";
 import { prefsAtom, setPrefs } from "./prefs.atoms";
 import { currentPageAtom, pageNameAtom, pagesAtom, primarySelectionAtom, projectAtom, select, selectedAtom, toggleSelect } from "./project.atoms";
-import { type MenuItem, hoverAtom, menuAtom } from "./ui.atoms";
+import { type MenuItem, hoverAtom, menuAtom, toastFailure } from "./ui.atoms";
 import { Icon, IconButton, type IconName, PanelSection, Swatch, plural } from "./ui";
 
 function layerIcon(node: ElementNode): { icon: IconName; tone?: "comp" | "frame" } {
@@ -115,7 +115,7 @@ function Pages() {
 					{system ? (
 						<PageRow name={system.name} label="System" icon="Palette" frames={null} error={system.error} active={page === system.name} />
 					) : (
-						<button type="button" className="page-row ghost" onClick={openSystem}>
+						<button type="button" className="page-row ghost" onClick={() => openSystem().catch(toastFailure)}>
 							<Icon name="Palette" size={12} />
 							<span>Add the system page</span>
 						</button>
@@ -438,7 +438,7 @@ function Assets() {
 					))}
 				</div>
 			</PanelSection>
-			<PanelSection title={`Text styles · ${project.system.textStyles.length}`} id="assets-type" actions={<IconButton icon="Settings2" title="Open the system page" onClick={openSystem} />}>
+			<PanelSection title={`Text styles · ${project.system.textStyles.length}`} id="assets-type" actions={<IconButton icon="Settings2" title="Open the system page" onClick={() => openSystem().catch(toastFailure)} />}>
 				{project.system.textStyles.length === 0 && <p className="hint">No text styles. Add them on the system page.</p>}
 				{project.system.textStyles.map((textStyle) => (
 					<button key={textStyle.name} type="button" className="list-btn" onClick={() => select(textStyle.path, SYSTEM_PAGE)}>

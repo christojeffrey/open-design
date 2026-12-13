@@ -7,7 +7,7 @@ import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, pageNode } from
 import { COMMANDS, type Command, command, keyLabel } from "./commands";
 import { importSystem } from "./system";
 import { pageNameAtom, primarySelectionAtom, projectAtom, select, selectedAtom } from "./project.atoms";
-import { type MenuItem, type Modal, menuAtom, modalAtom, paletteOpenAtom, shortcutsOpenAtom, toastAtom } from "./ui.atoms";
+import { type MenuItem, type Modal, menuAtom, modalAtom, paletteOpenAtom, shortcutsOpenAtom, toastAtom, toastFailure } from "./ui.atoms";
 import { Icon } from "./ui";
 
 /** The menu item of a command, with its first key, its enabled state and, for a view toggle, its check mark. */
@@ -67,7 +67,7 @@ export function canvasMenu(): MenuItem[] {
 export function mainMenu(): MenuItem[] {
 	const group = (name: Command["group"]) => COMMANDS.filter((entry) => entry.group === name).map((entry) => commandItem(entry.id));
 	return [
-		{ label: "Page", items: [...group("Page"), "separator", { label: "Import variables from the project CSS", run: importSystem }] },
+		{ label: "Page", items: [...group("Page"), "separator", { label: "Import variables from the project CSS", run: () => importSystem().catch(toastFailure) }] },
 		{ label: "Edit", items: group("Edit") },
 		{ label: "View", items: group("View") },
 		{ label: "Object", items: group("Object") },

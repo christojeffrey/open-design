@@ -2,6 +2,7 @@
 import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
 import { cssVersionAtom } from "./project.atoms";
+import { toastFailure } from "./ui.atoms";
 
 export type ColorToken = { name: string; value: string };
 
@@ -18,7 +19,8 @@ export function usePalette(): ColorToken[] {
 			.then((list: ColorToken[]) => {
 				cache = { version, tokens: list };
 				if (alive) setTokens(list);
-			});
+			})
+			.catch(toastFailure);
 		return () => {
 			alive = false;
 		};

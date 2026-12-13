@@ -3,7 +3,7 @@ import { getDefaultStore } from "jotai";
 import { PAGE_NAME, PAGE_SUFFIX } from "../core/project";
 import { externalPageChange } from "./page-edits";
 import { pagesAtom, select } from "./project.atoms";
-import { confirm, prompt, toast } from "./ui.atoms";
+import { confirm, prompt, toast, toastFailure } from "./ui.atoms";
 
 const NEW_PAGE = `<Section name="Main" x={0} y={0}>\n\t<Frame id="main" name="Main" x={0} y={0} w={1440} h={900} class="bg-background">\n\t</Frame>\n</Section>\n`;
 const PAGE_NAME_RULE = "Use letters, digits, - and _";
@@ -26,7 +26,7 @@ export function newPage(): void {
 		onSubmit: (name) => {
 			if (!PAGE_NAME.test(name)) return PAGE_NAME_RULE;
 			if (getDefaultStore().get(pagesAtom).some((page) => page.name === name)) return `A page ${name} exists`;
-			createPage(name);
+			createPage(name).catch(toastFailure);
 			return null;
 		},
 	});
@@ -48,7 +48,7 @@ export function renamePage(name: string): void {
 				externalPageChange(to, text);
 				externalPageChange(name, null);
 				select(null, to);
-			});
+			}).catch(toastFailure);
 			return null;
 		},
 	});
@@ -59,7 +59,7 @@ export function duplicatePage(name: string): void {
 	if (!page) return;
 	let suffix = 2;
 	while (getDefaultStore().get(pagesAtom).some((candidate) => candidate.name === `${name}-${suffix}`)) suffix++;
-	createPage(`${name}-${suffix}`, page.text);
+	createPage(`${name}-${suffix}`, page.text).catch(toastFailure);
 }
 
 export function deletePage(name: string): void {
@@ -73,7 +73,7 @@ export function deletePage(name: string): void {
 			fetch(`/api/page/${name}/delete`, { method: "POST" }).then(async (response) => {
 				if (!response.ok) return toast(await response.text(), "error");
 				externalPageChange(name, null);
-			});
+			}).catch(toastFailure);
 		},
 	});
 }

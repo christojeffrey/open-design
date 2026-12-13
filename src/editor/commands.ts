@@ -39,7 +39,7 @@ import { deletePage, duplicatePage, newPage, renamePage } from "./pages";
 import { redo, undo } from "./page-edits";
 import { type Prefs, prefsAtom, setPrefs } from "./prefs.atoms";
 import { currentPageAtom, pageNameAtom, primarySelectionAtom, projectAtom, selectedAtom } from "./project.atoms";
-import { paletteOpenAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toast } from "./ui.atoms";
+import { paletteOpenAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toast, toastFailure } from "./ui.atoms";
 
 export type Command = {
 	id: string;
@@ -103,7 +103,7 @@ export const COMMANDS: Command[] = [
 			const page = store.get(currentPageAtom);
 			const selection = store.get(primarySelectionAtom);
 			if (!page || !selection) return;
-			navigator.clipboard.writeText(nodeSource(page.text, selection));
+			navigator.clipboard.writeText(nodeSource(page.text, selection)).catch(toastFailure);
 			toast("Copied the markup");
 		},
 	},

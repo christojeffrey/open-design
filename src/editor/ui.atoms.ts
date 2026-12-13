@@ -40,6 +40,11 @@ export function toast(text: string, tone: "info" | "error" = "info"): void {
 	}, tone === "error" ? 6000 : 2500);
 }
 
+/** Catches the promise of an event handler, which has no caller to catch it. */
+export function toastFailure(error: unknown): void {
+	toast(error instanceof Error ? error.message : String(error), "error");
+}
+
 export function setTool(tool: Tool): void {
 	const store = getDefaultStore();
 	store.set(toolAtom, tool);

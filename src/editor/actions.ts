@@ -26,7 +26,7 @@ import { type SectionBox, bounds, layoutPage } from "./layout";
 import { createPage } from "./pages";
 import { edit } from "./page-edits";
 import { currentPageAtom, pagesAtom, primarySelectionAtom, projectAtom, select, selectedAtom, viewAtom } from "./project.atoms";
-import { editingTextAtom, playStackAtom, prompt, toast } from "./ui.atoms";
+import { editingTextAtom, playStackAtom, prompt, toast, toastFailure } from "./ui.atoms";
 
 const VOID = new Set(["input", "img", "br", "hr", "Icon", "Text", "Prop", "Variant", "Slot", "Variable", "TextStyle"]);
 const POSITIONED = new Set(["Frame", "Section", "Component"]);
@@ -428,7 +428,7 @@ export function addSection(at?: { x: number; y: number }): void {
 function addToComponentsPage(markup: string, { open }: { open: boolean }): void {
 	const components = store.get(pagesAtom).find((page) => page.name === COMPONENTS_PAGE);
 	if (!components?.designTree) {
-		createPage(COMPONENTS_PAGE, `${markup}\n`, { open });
+		createPage(COMPONENTS_PAGE, `${markup}\n`, { open }).catch(toastFailure);
 		return;
 	}
 	const index = elements(components.designTree.children).length;

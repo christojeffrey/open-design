@@ -7,6 +7,7 @@ import { prefsAtom, setPrefs } from "../prefs.atoms";
 import { currentPageAtom, projectAtom, select } from "../project.atoms";
 import { addCollection, addTextStyle, importSystem, openSystem } from "../system";
 import { Icon, IconButton, PanelSection, Swatch, plural } from "../ui";
+import { toastFailure } from "../ui.atoms";
 
 export function PageDesign() {
 	const page = useAtomValue(currentPageAtom);
@@ -25,7 +26,7 @@ export function PageDesign() {
 					<button type="button" className="btn wide" onClick={addTextStyle}>
 						<Icon name="Plus" /> Text style
 					</button>
-					<button type="button" className="btn wide" onClick={importSystem}>
+					<button type="button" className="btn wide" onClick={() => importSystem().catch(toastFailure)}>
 						<Icon name="Download" /> Import from the project CSS
 					</button>
 				</PanelSection>
@@ -82,7 +83,7 @@ export function PageDesign() {
 				{check("pixelGrid", "Pixel grid at 800%")}
 				{check("dotGrid", "Dot grid (always; it shows while you drag)")}
 			</PanelSection>
-			<PanelSection title="Colors" id="colors" actions={<IconButton icon="Settings2" title="Open the system page" onClick={openSystem} />}>
+			<PanelSection title="Colors" id="colors" actions={<IconButton icon="Settings2" title="Open the system page" onClick={() => openSystem().catch(toastFailure)} />}>
 				<div className="swatch-grid">
 					{palette.map((token) => (
 						<span key={token.name} title={`${token.name}: ${token.value}`}>

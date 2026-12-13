@@ -5,7 +5,7 @@ import type { Path } from "../../core/parse";
 import { PAGE_SUFFIX } from "../../core/project";
 import { edit } from "../page-edits";
 import { currentPageAtom } from "../project.atoms";
-import { toast } from "../ui.atoms";
+import { toast, toastFailure } from "../ui.atoms";
 import { IconButton } from "../ui";
 import { Row } from "./fields";
 
@@ -37,7 +37,7 @@ export function CodeTab({ path }: { path: Path | null }) {
 					Reset
 				</button>
 				<span className="spacer" />
-				<IconButton icon="Copy" title="Copy" onClick={() => navigator.clipboard.writeText(text).then(() => toast("Copied the markup"))} />
+				<IconButton icon="Copy" title="Copy" onClick={() => navigator.clipboard.writeText(text).then(() => toast("Copied the markup"), toastFailure)} />
 			</Row>
 			<p className="hint">{path ? "The markup of the selected layer." : `The whole ${page?.name}${PAGE_SUFFIX}.`} Apply writes it to the file.</p>
 		</div>
