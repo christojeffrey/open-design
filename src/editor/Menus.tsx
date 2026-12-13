@@ -5,7 +5,7 @@ import { SYSTEM_PAGE } from "../core/tokens";
 import { FRAME_PRESETS, addFrame, insertComponent, insertTarget, pageNode } from "./actions";
 import { COMMANDS, type Command, command, keyLabel } from "./commands";
 import { importSystem } from "./system";
-import { type MenuItem, type Modal, getState, select, setState, useStore } from "./store";
+import { type MenuItem, type Modal, getState, primarySelection, select, setState, useStore } from "./store";
 import { Icon } from "./ui";
 
 /** The menu item of a command, with its first key, its enabled state and, for a view toggle, its check mark. */
@@ -15,7 +15,8 @@ export function commandItem(id: string, label?: string): MenuItem {
 }
 
 export function canvasMenu(): MenuItem[] {
-	const { selected, selection, page } = getState();
+	const { selected, page } = getState();
+	const selection = primarySelection();
 	if (selected.length === 0) {
 		return [
 			commandItem("edit.paste", "Paste here"),

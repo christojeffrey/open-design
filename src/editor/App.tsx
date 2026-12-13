@@ -7,7 +7,7 @@ import { Inspector } from "./Inspector";
 import { LeftPanel } from "./Layers";
 import { CommandPalette, ContextMenu, ModalHost, Shortcuts, Toast } from "./Menus";
 import { Play, ProblemsPanel, Resizer, SourcePanel, Toolbar, TopBar, ZoomControls } from "./Panels";
-import { externalCommentsChange, externalPageChange, followHash, getState, loadProject, setState, useStore } from "./store";
+import { externalCommentsChange, externalPageChange, followHash, getState, loadProject, primarySelection, select, setState, useStore } from "./store";
 import type { ServerMessage } from "../server/server";
 import { isTyping } from "./ui";
 
@@ -53,7 +53,7 @@ function onKeyDown(event: KeyboardEvent): void {
 		else if (state.commentThread) setState({ commentThread: null });
 		else if (state.showProblems) setState({ showProblems: false });
 		else if (state.tool !== "move") setTool("move");
-		else if (state.selected.length > 1) setState({ selection: state.selection, selected: state.selection ? [state.selection] : [] });
+		else if (state.selected.length > 1) select(primarySelection(state));
 		else selectParent();
 		return;
 	}

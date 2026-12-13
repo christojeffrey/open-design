@@ -9,7 +9,7 @@ import { FrameView } from "./FrameView";
 import { goToLine } from "./Layers";
 import { commandItem, mainMenu } from "./Menus";
 import { useProblems } from "./problems";
-import { DEFAULT_PREFS, type Tool, currentPage, getState, setPrefs, setState, useStore } from "./store";
+import { type Tool, DEFAULT_PREFS, currentPage, getState, primarySelection, setPrefs, setState, useStore } from "./store";
 import { Icon, IconButton, type IconName, Popover, plural } from "./ui";
 
 
@@ -233,7 +233,7 @@ const LINE_OVERSCAN = 20;
 
 export function SourcePanel() {
 	const page = useStore(currentPage);
-	const selection = useStore((state) => state.selection);
+	const selection = useStore(primarySelection);
 	const open = useStore((state) => state.prefs.showSource);
 	const height = useStore((state) => state.prefs.sourceHeight);
 	const node = page?.designTree && selection ? nodeAt(page.designTree, selection) : undefined;

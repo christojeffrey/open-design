@@ -23,7 +23,7 @@ import { SYSTEM_PAGE } from "../core/tokens";
 import { type Rect, worldRect } from "./boxes";
 import { type SectionBox, bounds, layoutPage } from "./layout";
 import { createPage } from "./pages";
-import { type Tool, currentPage, edit, getState, prompt, select, selectMany, setState, toast } from "./store";
+import { type Tool, currentPage, edit, getState, primarySelection, prompt, select, selectMany, setState, toast } from "./store";
 
 const VOID = new Set(["input", "img", "br", "hr", "Icon", "Text", "Prop", "Variant", "Slot", "Variable", "TextStyle"]);
 const POSITIONED = new Set(["Frame", "Section", "Component"]);
@@ -59,7 +59,7 @@ export function canHaveChildren(node: ElementNode): boolean {
 }
 
 /** Where a new element goes: into the selected container, else after the selected element. */
-export function insertTarget(path: Path | null = getState().selection): { parent: Path; index: number } | null {
+export function insertTarget(path: Path | null = primarySelection()): { parent: Path; index: number } | null {
 	const node = pageNode(path);
 	if (!node || !path) return null;
 	if (node.tag === "Section" || node.tag === "Component" || node.tag === "Collection") return null;
@@ -147,7 +147,7 @@ export function paste(text: string = clipboard): void {
 		pasted = `<p>${escapeDesignText(pasted)}</p>`;
 		nodes = elements(parse(pasted).children);
 	}
-	const { selection } = getState();
+	const selection = primarySelection();
 	const topLevel = nodes.every((node) => POSITIONED.has(node.tag));
 	if (topLevel) {
 		pasted = uniqueIds(pasted, new Set(page.frames.map((frame) => frame.id)));
@@ -175,7 +175,7 @@ export function paste(text: string = clipboard): void {
 
 /** Moves the selection one place earlier or later among its siblings. */
 export function shiftSelection(delta: -1 | 1): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	const page = currentPage();
 	if (!selection || !page?.designTree) return;
 	const parent = parentPath(selection);
@@ -211,7 +211,7 @@ export function nodePosition(path: Path, node: ElementNode): { x: number; y: num
 }
 
 export function arrowKey(dx: number, dy: number): void {
-	const node = pageNode(getState().selection);
+	const node = pageNode(primarySelection());
 	if (!node) return;
 	if (isPositioned(node)) nudgeSelection(dx, dy);
 	else shiftSelection(dx + dy < 0 ? -1 : 1);
@@ -251,7 +251,7 @@ export function wrapSelectionInFlex(): void {
 }
 
 export function ungroupSelection(): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	const node = pageNode(selection);
 	if (!node || !selection || POSITIONED.has(node.tag) || isComponentTag(node.tag) || elements(node.children).length === 0) {
 		return toast("Select a group to ungroup", "error");
@@ -277,7 +277,7 @@ export function toggleAttribute(name: "hidden" | "locked", paths = topSelection(
 }
 
 export function selectAll(): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	const page = currentPage();
 	if (!page?.designTree) return;
 	const parent = selection ? parentPath(selection) : null;
@@ -289,7 +289,7 @@ export function selectAll(): void {
 }
 
 export function selectChildren(): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	const node = pageNode(selection);
 	if (!node || !selection) return;
 	const kids = elements(node.children).map((_, index) => childPath(selection, index));
@@ -297,12 +297,12 @@ export function selectChildren(): void {
 }
 
 export function selectParent(): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	select(selection ? parentPath(selection) : null);
 }
 
 export function selectSibling(delta: 1 | -1): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	if (!selection) return;
 	const parent = parentPath(selection);
 	const page = currentPage();
@@ -375,7 +375,7 @@ export function addFrame(size: { w: number; h: number }, at?: { x: number; y: nu
 	const frameText = (x: number, y: number) =>
 		`<Frame id="${id}" name="${name}" x={${Math.round(x)}} y={${Math.round(y)}} w={${Math.round(size.w)}} h={${Math.round(size.h)}} class="bg-background">\n</Frame>`;
 	const { sections } = layoutPage(page, getState().project, new Map());
-	const { selection } = getState();
+	const selection = primarySelection();
 	const inside = at
 		? sections.find((sectionBox) => at.x >= sectionBox.x && at.y >= sectionBox.y && at.x < sectionBox.x + sectionBox.w && at.y < sectionBox.y + sectionBox.h)
 		: sections.find((sectionBox) => selection && (selection === sectionBox.path || selection.startsWith(`${sectionBox.path}.`)));
@@ -434,7 +434,8 @@ export const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]*$/;
 
 export function createComponentFromSelection(): void {
 	const page = currentPage();
-	const { selection, project } = getState();
+	const { project } = getState();
+	const selection = primarySelection();
 	const node = pageNode(selection, page);
 	if (!page || !node || !selection || POSITIONED.has(node.tag) || node.tag === "Icon") return toast("Select one layer inside a frame", "error");
 	prompt({
@@ -472,7 +473,7 @@ export function newComponent(): void {
 }
 
 export function goToMainComponent(): void {
-	const node = pageNode(getState().selection);
+	const node = pageNode(primarySelection());
 	const componentDefinition = node && getState().project.components.get(node.tag);
 	if (componentDefinition) select(componentDefinition.path, componentDefinition.page);
 }
@@ -585,16 +586,16 @@ export function setTool(tool: Tool): void {
 }
 
 export function startPlay(): void {
-	const state = getState();
+	const selection = primarySelection();
 	const page = currentPage();
 	if (!page) return;
-	const frame = page.frames.find((frame) => state.selection && (state.selection === frame.path || state.selection.startsWith(`${frame.path}.`))) ?? page.frames[0];
+	const frame = page.frames.find((frame) => selection && (selection === frame.path || selection.startsWith(`${frame.path}.`))) ?? page.frames[0];
 	if (!frame) return toast("This page has no frame to play", "error");
 	setState({ play: { stack: [`${page.name}#${frame.id}`] } });
 }
 
 export function renameSelection(): void {
-	const { selection } = getState();
+	const selection = primarySelection();
 	const node = pageNode(selection);
 	if (!node || !selection) return;
 	prompt({
