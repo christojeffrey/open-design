@@ -22,6 +22,12 @@
 			"csp": null
 		}
 	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEwNDk2NEMwNjEwQTEzMzkKUldRNUV3cGh3R1JKRUp2MUJhWmZKdlV0NTJKUnJPOVFKZzY0Z0F2OWlhNHp3WjI4OGsxQkh6TUoK",
+			"endpoints": ["https://github.com/christojeffrey/open-design/releases/latest/download/latest.json"]
+		}
+	},
 	"bundle": {
 		"active": true,
 		"targets": ["app", "dmg"],
