@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder, HELP_SUBMENU_ID};
 use tauri::{AppHandle, Manager, RunEvent, Url};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
@@ -186,17 +186,20 @@ pub fn run() {
             let folder_menu = SubmenuBuilder::new(app, "Folder").item(&open).item(&close).build()?;
             let menu = Menu::default(app.handle())?;
             menu.insert(&folder_menu, 1)?;
-            // latest.json lists only the macOS builds, so only the macOS app can update itself.
-            if cfg!(target_os = "macos") {
-                let update = MenuItemBuilder::with_id("check-for-update", "Check for Updates…").build(app)?;
-                if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
-                    app_menu.insert(&update, 1)?;
-                }
-                app.manage(UpdateMenuItem(update));
-                // A development run has no app bundle for an update to replace.
-                if !tauri::is_dev() {
-                    check_for_update(app.handle(), UpdateCheck::Launch);
-                }
+            let update = MenuItemBuilder::with_id("check-for-update", "Check for Updates…").build(app)?;
+            // macOS has it below About in the app menu, the first one. Windows has no app menu, so it goes in Help.
+            let (update_menu, position) = if cfg!(target_os = "macos") {
+                (menu.items()?.into_iter().next(), 1)
+            } else {
+                (menu.get(HELP_SUBMENU_ID), 0)
+            };
+            if let Some(update_menu) = update_menu.as_ref().and_then(|item| item.as_submenu()) {
+                update_menu.insert(&update, position)?;
+            }
+            app.manage(UpdateMenuItem(update));
+            // A development run has no installed app for an update to replace.
+            if !tauri::is_dev() {
+                check_for_update(app.handle(), UpdateCheck::Launch);
             }
             app.set_menu(menu)?;
             Ok(())

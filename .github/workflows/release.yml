@@ -115,9 +115,15 @@ jobs:
             dist/open-design-cli-macos-${{ matrix.arch }}.tar.gz
             dist/open-design-macos-${{ matrix.arch }}.dmg
 
+  windows:
+    name: Windows
+    if: github.event_name == 'release'
+    uses: ./.github/workflows/windows.yml
+    secrets: inherit
+
   update-manifest:
     name: Upload latest.json for the app's updater
-    needs: build
+    needs: [build, windows]
     if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-latest
     steps:
@@ -131,7 +137,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern '*.app.tar.gz.sig' --dir "$RUNNER_TEMP/release"
+          gh release download "$GITHUB_REF_NAME" --pattern '*.sig' --dir "$RUNNER_TEMP/release"
           bun scripts/update-manifest.ts "$GITHUB_REF_NAME" "$RUNNER_TEMP/release" > "$RUNNER_TEMP/latest.json"
           gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/latest.json" --clobber
 
