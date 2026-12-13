@@ -1,6 +1,6 @@
 # open-design
 
-A local design editor. The canvas and a text file are the same design: a canvas edit writes the file, and a file edit (bash, an agent, git) updates the open canvas.
+A local design editor. The canvas and a text file are the same design. A canvas edit writes the file, and a file edit (bash, an agent, git) updates the open canvas.
 
 ## Install
 
@@ -30,25 +30,43 @@ In Claude Code you can also add this repository as a plugin marketplace:
 /plugin install open-design@open-design
 ```
 
-## Use
+## Open a folder
+
+A design folder is any folder of `*.design.jsx` files. To make one, create an empty folder, open it, and add a page with the **+** button above **Pages**.
+
+- In the app, click **Open folder…** (⌘O, or Ctrl+O on Windows) and pick the folder. The start page lists the folders that you opened before.
+- With the CLI, run `open-design dev <folder>` and open http://localhost:4400. Pass `--port` to use another port. The server accepts connections from this machine only, unless you pass `--host`.
+
+## Edit
+
+1. Press **F** and drag on the empty canvas to draw a frame.
+2. Press **R** or **T** and drag or click inside the frame to add a rectangle or a text.
+3. Double-click a text to type over it, and press Enter to keep it.
+4. Drag a layer to move or reorder it, and drag a handle to resize it.
+5. Change size, layout, colors and effects in the **Design** panel on the right, or edit the markup in the **Code** panel.
+6. Press ⌘Z to undo, and **P** to play the prototype.
+
+Each change is saved to the `.design.jsx` file at once. When another program edits the file, the open canvas follows.
+
+## Commands
 
 ```bash
-open-design dev ~/design/screens                # editor at http://localhost:4400
-open-design check ~/design/screens              # problems; exit 1 on an error
-open-design render ~/design/screens [filter]    # PNGs to <folder>/out/
-open-design comments ~/design/screens           # open comments
-opd check ~/design/screens                      # opd is the same command
+open-design dev <folder>               # editor at http://localhost:4400
+open-design check <folder>             # problems; exit 1 on an error
+open-design render <folder> [filter]   # PNGs to <folder>/out/
+open-design comments <folder>          # open comments
+opd check <folder>                     # opd is the same command
 ```
 
 `dev` takes `--port <number>`, and `--host <address>` to open the editor to other devices. `--host 0.0.0.0` lets everyone on your network read and change the design files.
 
-From a checkout, `bun install` and then `bun src/cli.ts <command> <folder>` (or `bun run dev <folder>`).
+From a checkout, run `bun install`, and then `bun src/cli.ts <command> <folder>`.
 
 ## Folder
 
 ```
 <folder>/
-  design.config.json      { "css": "~/projects/my-app/src/index.css" }
+  design.config.json      { "css": "~/projects/my-app/src/index.css" } (optional)
   system.design.jsx       variables, color modes and text styles (optional)
   components.design.jsx   shared components
   <feature>.design.jsx    one page per feature
@@ -71,14 +89,18 @@ From a checkout, `bun install` and then `bun src/cli.ts <command> <folder>` (or 
 
 ## Format rules
 
-- Values are strings. Numbers use `{0}`. No other `{…}`, no imports, no JavaScript. Comments use `{/* … */}`.
+- Values are strings. Numbers use `{0}`. A file has no other `{…}`, no imports, and no JavaScript. Comments use `{/* … */}`.
 - `class` takes Tailwind classes. The CSS is compiled from the project CSS of `design.config.json`, so the app's tokens work (`bg-primary`, `border-border`).
-- `goto="#id"` links to a frame of the same page; `goto="page#id"` links to another page. Play mode follows them.
+- `goto="#id"` links to a frame of the same page. `goto="page#id"` links to another page. Play mode follows both.
 - `<Icon name="truck" />` is a lucide icon.
-- In a component: `<Prop name="variant" values="default outline" default="default" />` is a variant property; a `<Prop>` with no `values` is a text prop. `<Variant variant="outline" class="…" />` adds classes when every attribute matches. The first other element is the root; it gets the variant classes and the instance `class`, merged like `cn()`. `<Slot />` renders the instance children. `<Text prop="label" />` and `"{{label}}"` in an attribute render a prop value.
+- In a component, `<Prop name="variant" values="default outline" default="default" />` is a variant property. A `<Prop>` with no `values` is a text prop.
+- `<Variant variant="outline" class="…" />` adds classes when every attribute matches.
+- The first other element of a component is its root. The root gets the variant classes and the instance `class`, merged like `cn()`.
+- `<Slot />` renders the instance children. `<Text prop="label" />` and `"{{label}}"` in an attribute render a prop value.
 - A desktop frame `X` needs a mobile frame `X-mobile` (`check` warns).
-- Frame attributes: `theme="dark"` renders the frame in that mode; `grid="columns:12 gutter:24 margin:80"` draws a layout grid on the canvas.
-- Layer attributes: `name="…"` is the layer name in the editor; `hidden` hides the layer; `locked` makes the canvas skip it on click. None of them reach the rendered HTML.
+- Frame attributes: `theme="dark"` renders the frame in that mode. `grid="columns:12 gutter:24 margin:80"` draws a layout grid on the canvas.
+- Layer attributes: `name="…"` names the layer in the editor. `hidden` hides the layer. `locked` makes a canvas click skip it.
+- The rendered HTML has none of the three layer attributes.
 
 ## System page
 
@@ -91,18 +113,25 @@ From a checkout, `bun install` and then `bun src/cli.ts <command> <folder>` (or 
 <TextStyle name="title" class="text-xl font-semibold tracking-tight" />
 ```
 
-- The first mode goes on `:root`; each other mode goes on `.<mode>` and `[data-mode="<mode>"]`.
+- The first mode goes on `:root`. Each other mode goes on `.<mode>` and `[data-mode="<mode>"]`.
 - A color variable becomes a Tailwind color: `bg-primary`, `text-primary`.
 - A font variable becomes `font-<name>`. A text style becomes the class `type-<name>`.
 - In the editor: Pages → "Add the system page", then "Import from the project CSS" reads `:root` and `.dark` of the project CSS.
 
 ## Editor
 
-- Canvas: rulers, smart guides and snapping, a dot grid while you drag, a pixel grid from 800%, layout grids, marquee and multi-select, resize handles, Alt for distances.
-- Tools: Move V, Hand H, Frame F, Section ⇧S, Rectangle R, Text T, Comment C. Draw a frame on empty canvas, or a rectangle or text inside a frame.
-- Left panel: pages (the Library group holds System and Components; feature pages can be added, renamed, duplicated and deleted), layers (search, hide, lock, drag to reorder), assets (components, elements, lucide icons, text styles, colors), comments. Drag an asset onto a frame.
-- Right panel: Design shows visual controls: size (Fixed, Hug, Fill), layout (block, row, column, grid; a 3×3 alignment grid; gap; space-between), padding, typography, background, border, effects. Each control writes one Tailwind class, and its tooltip names that class. "Other" lists the classes that no control owns. Then Prototype (links and play) and Code (the selected source).
-- ⌘K opens the command palette; ⇧⌘? lists every shortcut. Both side panels collapse (⌥⌘1, ⌥⌘2) and resize.
+- Canvas: rulers, smart guides, snapping, and layout grids. A dot grid shows while you drag, and a pixel grid shows from 800%.
+- Selection: marquee, multi-select, resize handles, and Alt for distances.
+- Tools: Move V, Hand H, Frame F, Section ⇧S, Rectangle R, Text T, Comment C.
+- Left panel, pages: the Library group holds System and Components. You can add, rename, duplicate, and delete feature pages.
+- Left panel, layers: search, hide, lock, and drag to reorder.
+- Left panel, assets: components, elements, lucide icons, text styles, and colors. Drag an asset onto a frame.
+- Left panel, comments: the comments of every page.
+- Right panel, Design: size (Fixed, Hug, Fill), layout, padding, typography, background, border, and effects. Each control writes one Tailwind class, and its tooltip names that class. "Other" lists the classes that no control owns.
+- Right panel, layout: block, row, column, or grid, with a 3×3 alignment grid, gap, and space-between.
+- Right panel, Prototype and Code: links and play, and the markup of the selection.
+- ⌘K opens the command palette, and ⇧⌘? lists every shortcut.
+- Both side panels collapse (⌥⌘1, ⌥⌘2) and resize.
 
 ## Comments
 
@@ -114,7 +143,7 @@ The comments of `transfer.design.jsx` are in `transfer.comments.jsx`, one elemen
 ```
 
 - A comment is pinned to a frame id and a point in that frame, so it stays in place when the layers change. A comment with no `frame` is pinned to the canvas.
-- The text is one paragraph. Write `&`, `<`, `>`, `{`, `}` as `&amp;`, `&lt;`, `&gt;`, `&#123;`, `&#125;`.
+- The text is one paragraph. Write `&`, `<`, `>`, `{`, and `}` as XML entities, such as `&amp;` and `&lt;`, or `&#123;` for `{`.
 - In the editor: press C and click to add a comment; click a pin to reply, resolve or delete. The Comments tab lists the comments of every page.
 - For an agent: `open-design comments <folder>` lists the open comments with their file line. To reply, add a `<Reply>` line after the thread. To resolve, set `status="resolved"`.
 - `by` is the user that runs the editor server. Comments have no undo.
@@ -125,34 +154,52 @@ Each canvas edit splices only the text it changes: one attribute, one text, or w
 
 ## Tech stack
 
-Bun (server, bundler, tests), TypeScript, React 19 (editor UI), Tailwind CSS 4 compiler (`@tailwindcss/node`, `@tailwindcss/oxide`), tailwind-merge, lucide icons, Playwright Chromium (PNG render). The parser and the edits are in `src/core/` and have no dependencies.
+Bun (server, bundler, tests), TypeScript, React 19 (editor UI), Tailwind CSS 4 compiler (`@tailwindcss/node`, `@tailwindcss/oxide`), tailwind-merge, lucide icons, Playwright Chromium (PNG render). The parser and the edits are in `src/core/`.
 
 ## Develop
 
+You need [Bun](https://bun.sh). The desktop app also needs [Rust](https://rustup.rs).
+
 ```bash
 bun install
+bun run dev <folder>            # editor on a design folder
 bun test
 bun run typecheck
 bun run build:cli               # dist/open-design, one executable for this machine
-bun run build:app               # the desktop app; needs Rust (https://rustup.rs)
+bun run build:app               # the desktop app for this machine
 bun bench/measure.ts <design folder> <out folder>   # canvas performance
 ```
 
-- `src-tauri/` is the desktop app: a window around `open-design dev`. It bundles `open-design` as a sidecar, starts it on a free port for the folder you open, and keeps a list of recent folders.
-- `site/` is the landing page. `.github/workflows/pages.yml` publishes it to GitHub Pages.
+| Folder | What it holds |
+|---|---|
+| `src/core/` | the parser, the text edits, and the render of a page |
+| `src/server/` | the editor server, the CSS compile, and the token import |
+| `src/commands/` | one file for each command of `open-design` |
+| `src/editor/` | the React editor |
+| `src-tauri/` | the desktop app: a window around `open-design dev`, with a list of recent folders |
+| `site/` | the landing page, which `.github/workflows/pages.yml` publishes to GitHub Pages |
 
 ## Release
 
-Publish a GitHub release with a tag like `v0.2.0`. `.github/workflows/release.yml` then:
+1. Merge the changes into `main`.
+2. Publish a GitHub release with a new tag like `v0.3.1`:
 
-1. sets that version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` for the build,
-2. builds `open-design` and the app on Apple Silicon and Intel runners, and tests them,
-3. uploads `open-design-cli-macos-{arm64,x64}.tar.gz` and `open-design-macos-{arm64,x64}.dmg` to the release,
-4. uploads the signed update files and `latest.json`, which the installed app reads to update itself,
-5. writes `Formula/open-design-cli.rb` with the new checksums and commits it to `main`.
+   ```bash
+   gh release create v0.3.1 --target main --generate-notes
+   ```
 
-A release needs the updater signing key in the `TAURI_SIGNING_PRIVATE_KEY` secret. Keep a copy of the key: installed apps reject an update that another key signed.
+3. Wait for the **Release** workflow. Then check that the release has the `.dmg`, `.exe`, `.zip` and `.tar.gz` files and `latest.json`.
 
-It also calls `.github/workflows/windows.yml`, which builds the Windows x64 CLI and app and uploads `open-design-cli-windows-x64.zip` and `open-design-windows-x64-setup.exe`.
+The workflow `.github/workflows/release.yml` takes the version from the tag, so do not edit a version by hand.
 
-The macOS app is ad-hoc signed. To sign and notarize it, add the `APPLE_*` secrets listed at the top of the workflow.
+1. It sets the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` for the build.
+2. It builds and tests `open-design` and the app on Apple Silicon and Intel.
+3. It calls `.github/workflows/windows.yml` for Windows x64.
+4. It uploads `latest.json`, which the installed app reads to update itself.
+5. It commits the new checksums to `Formula/open-design-cli.rb` on `main`.
+
+A prerelease gets the files, but no `latest.json` and no formula change.
+
+A release needs the updater signing key in the `TAURI_SIGNING_PRIVATE_KEY` secret. Keep a copy of the key, because installed apps reject an update that another key signed.
+
+The macOS app is ad-hoc signed. To sign and notarize it, add the `APPLE_*` secrets listed at the top of `release.yml`.
