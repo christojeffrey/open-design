@@ -414,7 +414,8 @@ export function Attributes({ path, node, skip }: { path: Path; node: ElementNode
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				onKeyDown={(event) => {
-					if (event.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name)) {
+					const taken = node.attributes.some((attribute) => attribute.name === name);
+					if (event.key === "Enter" && /^[a-zA-Z][\w-]*$/.test(name) && !taken) {
 						edit((text) => setAttribute(text, path, name, ""));
 						setName("");
 					}
