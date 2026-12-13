@@ -6,6 +6,8 @@ type Props = {
 	/** The root path of this box, to find its content from the overlay. */
 	root: string;
 	html: string;
+	/** The content elements mount in load order, so the stacking order is set on each one. */
+	order: number;
 	x: number;
 	y: number;
 	width: number;
@@ -15,7 +17,7 @@ type Props = {
 	onMeasure?: (width: number, height: number) => void;
 };
 
-export function FrameContent({ root, html, x, y, width, height, showsContent, onMeasure }: Props) {
+export function FrameContent({ root, html, order, x, y, width, height, showsContent, onMeasure }: Props) {
 	const ref = useRef<HTMLDivElement>(null);
 
 	useLayoutEffect(() => {
@@ -51,5 +53,5 @@ export function FrameContent({ root, html, x, y, width, height, showsContent, on
 		return () => host.ownerDocument.removeEventListener("restyle", measureContent);
 	}, [html]);
 
-	return <div ref={ref} data-root={root} style={{ left: x, top: y, width, height, contentVisibility: showsContent ? "visible" : "hidden" }} />;
+	return <div ref={ref} data-root={root} style={{ zIndex: order, left: x, top: y, width, height, contentVisibility: showsContent ? "visible" : "hidden" }} />;
 }

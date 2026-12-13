@@ -90,12 +90,13 @@ export function FrameLayer({ items, world, view, canvasSize, offsetOf, pinnedRoo
 		.join("\n");
 	const frames = useMemo(() => {
 		const shown = new Set(shownRoots.split("\n"));
-		return items.map((item) => {
+		return items.map((item, order) => {
 			const offset = offsetOf(item.root);
 			return (
 				<CanvasFrame
 					key={item.root}
 					item={item}
+					order={order}
 					x={item.x + (offset?.dx ?? 0)}
 					y={item.y + (offset?.dy ?? 0)}
 					mounted={mounted.has(item.root)}
@@ -112,6 +113,8 @@ export function FrameLayer({ items, world, view, canvasSize, offsetOf, pinnedRoo
 
 type CanvasFrameProps = {
 	item: Item;
+	/** The place of the frame in the page: a later frame draws over an earlier one. */
+	order: number;
 	x: number;
 	y: number;
 	mounted: boolean;
@@ -121,7 +124,7 @@ type CanvasFrameProps = {
 	onMeasure: (root: Path, width: number, height: number) => void;
 };
 
-const CanvasFrame = memo(function CanvasFrame({ item, x, y, mounted, showsContent, world, onMeasure }: CanvasFrameProps) {
+const CanvasFrame = memo(function CanvasFrame({ item, order, x, y, mounted, showsContent, world, onMeasure }: CanvasFrameProps) {
 	const html = useMemo(() => (mounted ? item.renderHtml() : ""), [item, mounted]);
 	return (
 		<div className={`frame ${item.kind}`} data-root={item.root} style={{ left: x, top: y, width: item.w, height: item.h, contentVisibility: showsContent ? "visible" : "hidden" }}>
@@ -130,6 +133,7 @@ const CanvasFrame = memo(function CanvasFrame({ item, x, y, mounted, showsConten
 				createPortal(
 					<FrameContent
 						root={item.root}
+						order={order}
 						html={html}
 						x={x}
 						y={y}
