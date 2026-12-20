@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * open-design dev <folder>                 open the editor on a design folder; --host, --port
- * open-design check <folder>               list problems; exit 1 on an error
+ * open-design check <folder>               list problems; exit 1 on an error; --layout, --browser
  * open-design render <folder> [filter]     write PNGs of the frames to <folder>/out/; --browser
  * open-design comments <folder>            list the open comments of each page
  * open-design --version                    print the version
@@ -21,6 +21,7 @@ const { values: flags, positionals } = parseArgs({
 		host: { type: "string" },
 		port: { type: "string", default: "4400" },
 		browser: { type: "string" },
+		layout: { type: "boolean", default: false },
 		version: { type: "boolean", short: "v" },
 	},
 });
@@ -37,13 +38,13 @@ const commands: Record<string, () => Promise<void>> = {
 		const port = Number(flags.port);
 		return runDev({ folderPath, host: flags.host, port });
 	},
-	check: () => runCheck(folderPath),
+	check: () => runCheck({ folderPath, layout: flags.layout, browserPath: flags.browser }),
 	render: () => renderPngs(folderPath, filter, flags.browser),
 	comments: () => listOpenComments(folderPath),
 };
 const run = commands[command ?? ""];
 if (!run) {
-	console.log("usage: open-design dev|check|render|comments <folder> [filter] [--host <address>] [--port <number>] [--browser <path>]");
+	console.log("usage: open-design dev|check|render|comments <folder> [filter] [--layout] [--host <address>] [--port <number>] [--browser <path>]");
 	process.exit(2);
 }
 await run();

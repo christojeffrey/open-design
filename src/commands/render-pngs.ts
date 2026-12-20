@@ -1,17 +1,10 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { componentKey, frameKey } from "../core/frames";
 import type { Size } from "../core/geometry";
 import { COMPONENTS_PAGE, type Project } from "../core/project";
+import { launchBrowser } from "../server/browser";
 import { startServer } from "../server/server";
-
-const SYSTEM_BROWSERS = [
-	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-	"/Applications/Chromium.app/Contents/MacOS/Chromium",
-	"/usr/bin/google-chrome",
-	"/usr/bin/chromium",
-	"/usr/bin/chromium-browser",
-];
 
 /** A null `size` is a component set: its picture is as large as its content. */
 type ScreenshotJob = { key: string; file: string; size: Size | null };
@@ -58,16 +51,4 @@ function screenshotJobs(project: Project, outputFolder: string): ScreenshotJob[]
 		});
 		return [...frameJobs, ...componentJobs];
 	});
-}
-
-/** `--browser`, else Playwright's Chromium, else an installed Chrome or Chromium. */
-async function launchBrowser(browserPath: string | undefined) {
-	const { chromium } = await import("playwright");
-	const playwrightPath = chromium.executablePath();
-	const executablePath = browserPath ?? (existsSync(playwrightPath) ? undefined : SYSTEM_BROWSERS.find((path) => existsSync(path)));
-	if (!executablePath && !existsSync(playwrightPath)) {
-		console.error("open-design render needs Chrome or Chromium. Install Google Chrome, or pass --browser with the path of a Chromium executable.");
-		process.exit(1);
-	}
-	return chromium.launch({ executablePath });
 }
