@@ -3,7 +3,7 @@ import { componentNameFromKey } from "../core/frames";
 import { PAGE_NAME_PATTERN, type Project, findFrame, renderComponentHtml, renderFrameHtml } from "../core/project";
 import type { ProjectResponse } from "../core/protocol";
 import { SYSTEM_PAGE, systemColorTokens } from "../core/tokens";
-import type { DesignConfig } from "./config";
+import { DESIGN_FILE_SUFFIX, type DesignConfig } from "./config";
 import { containerCss } from "./css";
 import type { DesignFolder } from "./design-folder";
 import { colorTokens, importSystemFromCss } from "./import-tokens";
@@ -79,7 +79,7 @@ export function colorTokensResponse(config: DesignConfig, folder: DesignFolder):
 }
 
 export function importSystemResponse(config: DesignConfig): Response {
-	if (!config.css) return new Response("design.config.json has no css", { status: 400 });
+	if (!config.css) return new Response(`the ${DESIGN_FILE_SUFFIX} file has no css`, { status: 400 });
 	const systemPageText = importSystemFromCss(config.css);
 	return new Response(systemPageText);
 }

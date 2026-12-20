@@ -30,11 +30,11 @@ In Claude Code you can also add this repository as a plugin marketplace:
 /plugin install open-design@open-design
 ```
 
-## Open a folder
+## Open a design
 
-A design folder is any folder of `*.design.jsx` files. To make one, create an empty folder, open it, and add a page with the **+** button above **Pages**.
+A design is a folder with one `<name>.opd` file and its `*.design.jsx` pages. To make one, click **New design…** (⌘N, or Ctrl+N on Windows), save the `.opd` file in an empty folder, and add a page with the **+** button above **Pages**.
 
-- In the app, click **Open folder…** (⌘O, or Ctrl+O on Windows) and pick the folder. The start page lists the folders that you opened before.
+- In the app, click **Open design…** (⌘O, or Ctrl+O on Windows) and pick the `.opd` file, or double-click the `.opd` file in Finder or Explorer. The start page lists the designs that you opened before.
 - With the CLI, run `open-design dev <folder>` and open http://localhost:4400. Pass `--port` to use another port. The server accepts connections from this machine only, unless you pass `--host`.
 
 ## Edit
@@ -66,7 +66,7 @@ From a checkout, run `bun install`, and then `bun src/cli.ts <command> <folder>`
 
 ```
 <folder>/
-  design.config.json      { "css": "~/projects/my-app/src/index.css" } (optional)
+  <name>.opd              { "css": "~/projects/my-app/src/index.css" }; the css setting is optional
   system.design.jsx       variables, color modes and text styles (optional)
   components.design.jsx   shared components
   <feature>.design.jsx    one page per feature
@@ -90,7 +90,7 @@ From a checkout, run `bun install`, and then `bun src/cli.ts <command> <folder>`
 ## Format rules
 
 - Values are strings. Numbers use `{0}`. A file has no other `{…}`, no imports, and no JavaScript. Comments use `{/* … */}`.
-- `class` takes Tailwind classes. The CSS is compiled from the project CSS of `design.config.json`, so the app's tokens work (`bg-primary`, `border-border`).
+- `class` takes Tailwind classes. The CSS is compiled from the project CSS of the `.opd` file, so the app's tokens work (`bg-primary`, `border-border`).
 - `goto="#id"` links to a frame of the same page. `goto="page#id"` links to another page. Play mode follows both.
 - `<Icon name="truck" />` is a lucide icon.
 - In a component, `<Prop name="variant" values="default outline" default="default" />` is a variant property. A `<Prop>` with no `values` is a text prop.

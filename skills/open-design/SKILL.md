@@ -1,6 +1,6 @@
 ---
 name: open-design
-description: Read, write and check open-design files, the plain-text `*.design.jsx` pages of the open-design editor (a canvas that is also a text file). Use when a folder has `*.design.jsx`, `components.design.jsx`, `system.design.jsx` or `design.config.json` files; when asked to design, mock up or change screens, frames, components or design tokens in such a folder; or to read and reply to `*.comments.jsx` design comments.
+description: Read, write and check open-design files, the plain-text `*.design.jsx` pages of the open-design editor (a canvas that is also a text file). Use when a folder has `*.design.jsx`, `components.design.jsx`, `system.design.jsx` or `*.opd` files; when asked to design, mock up or change screens, frames, components or design tokens in such a folder; or to read and reply to `*.comments.jsx` design comments.
 ---
 
 # open-design
@@ -9,11 +9,11 @@ An open-design folder is a design as text. Each `<page>.design.jsx` file is a pa
 
 ## Workflow
 
-1. **Read before writing.** Read `components.design.jsx` (the components you can use as tags), `system.design.jsx` if present (tokens), `design.config.json` (the app CSS, whose Tailwind tokens such as `bg-primary` work), and a page close to what you are making. Reuse components and tokens instead of raw values.
+1. **Read before writing.** Read `components.design.jsx` (the components you can use as tags), `system.design.jsx` if present (tokens), the `.opd` file (the app CSS, whose Tailwind tokens such as `bg-primary` work), and a page close to what you are making. Reuse components and tokens instead of raw values.
 2. **Edit the text.** Keep the file's indentation (tabs) and attribute order. Change only the lines you mean to change: the person may have the canvas open.
 3. **Check.** Run `open-design check <folder>`. It prints `file:line level message` and exits 1 on an error. Fix every error; fix warnings unless there is a reason not to.
 4. **Look at it.** Run `open-design render <folder> <page>#<frame-id>` to write a PNG to `<folder>/out/<page>/<frame-id>.png`, then view the PNG. The filter matches part of `page#frame`; `<page>#` renders a whole page. Rendering needs Google Chrome, or a Chromium path in `--browser`.
-5. To show the person, tell them to open the folder in the open-design app, or run `open-design dev <folder>` (editor at http://localhost:4400).
+5. To show the person, tell them to open the `.opd` file in the open-design app, or run `open-design dev <folder>` (editor at http://localhost:4400).
 
 `opd` is the same command as `open-design`. Install: `brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design && brew install christojeffrey/open-design/open-design-cli`, or download the app from https://github.com/christojeffrey/open-design/releases/latest. If neither is installed, still edit the files, and say that you could not check them.
 
@@ -21,7 +21,7 @@ An open-design folder is a design as text. Each `<page>.design.jsx` file is a pa
 
 ```
 <folder>/
-  design.config.json      { "css": "~/projects/my-app/src/index.css" }   the app's CSS (optional)
+  <name>.opd              { "css": "~/projects/my-app/src/index.css" }   the design file; css is the app's CSS (optional)
   system.design.jsx       variables, color modes and text styles (optional)
   components.design.jsx   shared components
   <feature>.design.jsx    one page per feature, e.g. checkout.design.jsx
