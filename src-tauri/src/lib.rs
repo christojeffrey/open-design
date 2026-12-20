@@ -1,7 +1,8 @@
 //! The open-design app: a window around the `open-design dev` editor server.
 //!
-//! The window starts on the start page (ui/index.html), which lists recent folders. Opening a folder starts the
-//! bundled `open-design` executable on a free port and points the window at it. Only one folder is open at a time.
+//! The window starts on the start page (ui/index.html), which lists recent folders. Opening a design (its `.opd`
+//! file, or its folder from the recent list) starts the bundled `open-design` executable on the folder, on a free
+//! port, and points the window at it. Only one folder is open at a time.
 
 mod update;
 
@@ -19,6 +20,7 @@ use tauri_plugin_shell::ShellExt;
 use update::{check_for_update, UpdateCheck, UpdateMenuItem};
 
 const MAX_RECENT: usize = 8;
+const DESIGN_FILE_EXTENSION: &str = "opd";
 const READY_LINE: &str = "open-design:";
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -82,22 +84,62 @@ fn recent_folders(app: AppHandle) -> Vec<String> {
     read_recent(&app)
 }
 
-/// Opens `path`, or a folder the user picks when `path` is None. Resolves false when the user cancels.
+fn is_design_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == DESIGN_FILE_EXTENSION)
+}
+
+fn find_design_file(folder: &Path) -> Result<Option<PathBuf>, String> {
+    let entries = fs::read_dir(folder).map_err(|error| error.to_string())?;
+    Ok(entries.filter_map(|entry| entry.ok()).map(|entry| entry.path()).find(|path| is_design_file(path)))
+}
+
+/// Opens the design at `path`, an `.opd` file or a design folder, or an `.opd` file the user picks when `path` is
+/// None. Resolves false when the user cancels.
 #[tauri::command]
-async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, String> {
-    let folder = match path {
+async fn open_design(app: AppHandle, path: Option<String>) -> Result<bool, String> {
+    let path = match path {
         Some(path) => PathBuf::from(path),
-        None => match app.dialog().file().set_title("Open a design folder").blocking_pick_folder() {
-            Some(picked) => picked.into_path().map_err(|error| error.to_string())?,
-            None => return Ok(false),
-        },
+        None => {
+            let dialog = app.dialog().file().set_title("Open a design").add_filter("open-design", &[DESIGN_FILE_EXTENSION]);
+            match dialog.blocking_pick_file() {
+                Some(picked) => picked.into_path().map_err(|error| error.to_string())?,
+                None => return Ok(false),
+            }
+        }
     };
+    let folder = if is_design_file(&path) { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path };
+    start_editor(&app, folder).await
+}
+
+/// Writes an empty `.opd` file where the user picks, and opens its folder. Resolves false when the user cancels.
+#[tauri::command]
+async fn new_design(app: AppHandle) -> Result<bool, String> {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("New design")
+        .add_filter("open-design", &[DESIGN_FILE_EXTENSION])
+        .set_file_name(format!("untitled.{DESIGN_FILE_EXTENSION}"));
+    let Some(picked) = dialog.blocking_save_file() else { return Ok(false) };
+    let design_file = picked.into_path().map_err(|error| error.to_string())?;
+    let folder = design_file.parent().map(Path::to_path_buf).unwrap_or_default();
+    // An existing .opd file stays as it is, because replacing it would lose its css setting.
+    if !design_file.exists() {
+        if let Some(other_design_file) = find_design_file(&folder)? {
+            return Err(format!("{} already has a design: {}", folder.display(), other_design_file.display()));
+        }
+        fs::write(&design_file, "{}\n").map_err(|error| error.to_string())?;
+    }
+    start_editor(&app, folder).await
+}
+
+async fn start_editor(app: &AppHandle, folder: PathBuf) -> Result<bool, String> {
     if !folder.is_dir() {
         return Err(format!("{} is not a folder", folder.display()));
     }
     let folder_text = folder.to_string_lossy().to_string();
 
-    stop_server(&app);
+    stop_server(app);
     let port = free_port()?;
     let (mut events, child) = app
         .shell()
@@ -130,7 +172,7 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
     .await
     .unwrap_or(false);
     if !ready {
-        stop_server(&app);
+        stop_server(app);
         let detail = output.trim();
         return Err(if detail.is_empty() { "open-design did not start".to_string() } else { detail.to_string() });
     }
@@ -150,7 +192,7 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
         }
     });
 
-    remember(&app, &folder_text);
+    remember(app, &folder_text);
     let window = app.get_webview_window("main").ok_or("no window")?;
     let name = folder.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or(folder_text.clone());
     let _ = window.set_title(&format!("{name} — open-design"));
@@ -159,11 +201,21 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
     Ok(true)
 }
 
-fn open_from_menu(app: &AppHandle) {
+/// Opens the design at `path`, or the one the user picks when `path` is None, and shows an error in a dialog.
+fn open_design_in_background(app: &AppHandle, path: Option<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = open_folder(app.clone(), None).await {
-            app.dialog().message(error).title("Could not open the folder").blocking_show();
+        if let Err(error) = open_design(app.clone(), path).await {
+            app.dialog().message(error).title("Could not open the design").blocking_show();
+        }
+    });
+}
+
+fn new_design_in_background(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = new_design(app.clone()).await {
+            app.dialog().message(error).title("Could not create the design").blocking_show();
         }
     });
 }
@@ -180,16 +232,17 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Editor { server: Mutex::new(None), start_url: Mutex::new(None) })
-        .invoke_handler(tauri::generate_handler![recent_folders, open_folder])
+        .invoke_handler(tauri::generate_handler![recent_folders, open_design, new_design])
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
                 *app.state::<Editor>().start_url.lock().unwrap() = window.url().ok();
             }
-            let open = MenuItemBuilder::with_id("open-folder", "Open Folder…").accelerator("CmdOrCtrl+O").build(app)?;
-            let close = MenuItemBuilder::with_id("close-folder", "Close Folder").accelerator("CmdOrCtrl+Shift+W").build(app)?;
-            let folder_menu = SubmenuBuilder::new(app, "Folder").item(&open).item(&close).build()?;
+            let new = MenuItemBuilder::with_id("new-design", "New Design…").accelerator("CmdOrCtrl+N").build(app)?;
+            let open = MenuItemBuilder::with_id("open-design", "Open Design…").accelerator("CmdOrCtrl+O").build(app)?;
+            let close = MenuItemBuilder::with_id("close-design", "Close Design").accelerator("CmdOrCtrl+Shift+W").build(app)?;
+            let design_menu = SubmenuBuilder::new(app, "Design").item(&new).item(&open).item(&close).build()?;
             let menu = Menu::default(app.handle())?;
-            menu.insert(&folder_menu, 1)?;
+            menu.insert(&design_menu, 1)?;
             let update = MenuItemBuilder::with_id("check-for-update", "Check for Updates…").build(app)?;
             // macOS has it below About in the app menu, the first one. Windows has no app menu, so it goes in Help.
             let (update_menu, position) = if cfg!(target_os = "macos") {
@@ -206,20 +259,30 @@ pub fn run() {
                 check_for_update(app.handle(), UpdateCheck::Launch);
             }
             app.set_menu(menu)?;
+            // Windows starts the app with the path of a double-clicked .opd file. macOS sends RunEvent::Opened.
+            if let Some(design_file) = std::env::args().skip(1).find(|argument| is_design_file(Path::new(argument))) {
+                open_design_in_background(app.handle(), Some(design_file));
+            }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open-folder" => open_from_menu(app),
-            "close-folder" => show_start_page(app),
+            "new-design" => new_design_in_background(app),
+            "open-design" => open_design_in_background(app, None),
+            "close-design" => show_start_page(app),
             "check-for-update" => check_for_update(app, UpdateCheck::Menu),
             _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building open-design");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
-            stop_server(app);
+    app.run(|app, event| match event {
+        RunEvent::Exit => stop_server(app),
+        RunEvent::Opened { urls } => {
+            let design_file = urls.iter().filter_map(|url| url.to_file_path().ok()).find(|path| is_design_file(path));
+            if let Some(design_file) = design_file {
+                open_design_in_background(app, Some(design_file.to_string_lossy().to_string()));
+            }
         }
+        _ => {}
     });
 }

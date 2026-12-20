@@ -4,9 +4,9 @@
  *
  * Writes the test folders `frames-50`, `frames-150` and `frames-300` into <out folder>. Each has one page `bench`
  * with that many frames, copied in turn from the frames of the page of <design folder> that has the most frames,
- * with its components, system and config. Also copies the whole design folder to `copy`.
+ * with its components, system and .opd file. Also copies the whole design folder to `copy`.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expandHome } from "../src/server/utils";
 
@@ -38,9 +38,8 @@ for (const count of FRAME_COUNTS) {
 	const folder = join(out, `frames-${count}`);
 	rmSync(folder, { recursive: true, force: true });
 	mkdirSync(folder, { recursive: true });
-	for (const file of ["components.design.jsx", "system.design.jsx", "design.config.json"]) {
-		if (existsSync(join(SOURCE, file))) cpSync(join(SOURCE, file), join(folder, file));
-	}
+	const sharedFiles = readdirSync(SOURCE).filter((file) => file === "components.design.jsx" || file === "system.design.jsx" || file.endsWith(".opd"));
+	for (const file of sharedFiles) cpSync(join(SOURCE, file), join(folder, file));
 	const frames = Array.from({ length: count }, (_, index) => {
 		const frame = sourceFrames[index % sourceFrames.length] ?? "";
 		const x = (index % FRAMES_PER_ROW) * COLUMN_WIDTH;
