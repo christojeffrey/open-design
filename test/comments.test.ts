@@ -47,6 +47,13 @@ describe("comments file", () => {
 		expect(result.error).toBe('1:13 expected "string" or {number}');
 	});
 
+	test("a comment in Play mode keeps the question that was open", () => {
+		const { text: source } = addComment("", { ...NEW, question: "What about RFID?", text: "One" });
+		const { comments } = readComments(source);
+		expect(comments[0].question).toBe("What about RFID?");
+		expect(formatComments("transfer", comments, new Set(["receive-mobile"]))[0]).toBe('transfer.comments.jsx:1  c1  open  #receive-mobile "What about RFID?" (24, 310)  jeff: One');
+	});
+
 	test("the terminal format marks a comment whose frame is gone", () => {
 		const { comments } = readComments(addComment("", { ...NEW, text: "One" }).text);
 		expect(formatComments("transfer", comments, new Set())[0]).toBe("transfer.comments.jsx:1  c1  open  #receive-mobile (frame gone) (24, 310)  jeff: One");

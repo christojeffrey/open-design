@@ -60,6 +60,9 @@ Page names are lowercase with hyphens. The page name is the file name without `.
 - Write `&`, `<`, `>`, `{`, `}` in text as `&amp;`, `&lt;`, `&gt;`, `&#123;`, `&#125;`.
 - `<Icon name="truck" class="size-4" />` is a lucide icon, by its kebab-case name.
 - `goto="#id"` links to a frame of the same page, and `goto="page#id"` to another page. Play mode follows them.
+- `<Frame … notes>` holds notes, such as the rules of a feature. Each layer in it with an `id` and a text is one note, and its id is unique in the folder. `note-ids="SC-12 SC-13"` on any layer of any page points to two notes. `check` reports an id that has no note, or that has two. With Show notes, Play mode shows a dot on that layer, and the text when you point at it.
+- The page `product` is about the whole product. It comes before the feature pages.
+- In Play mode, Space and → go to the next frame of the section, in the order of the file, and ← goes back. Auto-play does it every 6.5 seconds. So a section of frames is also a presentation. `<details name="questions"><summary>…</summary>…</details>` is a question that opens on a click, one at a time.
 - Frame attributes: `theme="dark"` renders the frame in that color mode; `grid="columns:12 gutter:24 margin:80"` draws a layout grid on the canvas.
 - Layer attributes for the editor only: `name="…"` (layer name), `hidden`, `locked`.
 
@@ -111,6 +114,7 @@ One element per line:
 <Reply to="c1" by="claude" at="2026-12-12 16:50">Made the total text-2xl.</Reply>
 ```
 
+- `question="What about RFID?"` on a comment is the `<details>` question that was open in Play mode, so the comment is about the screen that this question shows.
 - `open-design comments <folder>` lists the open comments with their file and line.
 - To answer, make the change in the page, then add a `<Reply to="<id>" by="claude" at="YYYY-MM-DD HH:MM">…</Reply>` line right after the thread (after its last reply). Say what you changed. Set `status="resolved"` on the `<Comment>` only when the person asked you to resolve it or the change clearly settles it.
 - Keep each comment and reply on one line, as one paragraph, with the same escapes as page text.

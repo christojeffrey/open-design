@@ -6,6 +6,7 @@
  *
  * A comment is pinned to a frame id and a point in that frame, because layer paths change on every edit.
  * A comment with no `frame` is pinned to a point of the canvas.
+ * `question` is the summary of the `<details>` that was open in Play mode, because its screen shows only then.
  * The text is one paragraph; `&`, `<`, `>`, `{` and `}` are written as HTML entities.
  */
 import { applyToEach, insertNode, removeNode, setAttribute, sortForRemoval } from "./edit";
@@ -29,6 +30,7 @@ export type Comment = {
 	frame: string | null;
 	x: number;
 	y: number;
+	question: string | null;
 	by: string;
 	at: string;
 	status: CommentStatus;
@@ -37,7 +39,7 @@ export type Comment = {
 	path: Path;
 	line: number;
 };
-export type NewComment = { frame: string | null; x: number; y: number; by: string; at: string; text: string };
+export type NewComment = { frame: string | null; x: number; y: number; question?: string | null; by: string; at: string; text: string };
 
 export function commentsFileName(pageName: string): string {
 	return `${pageName}${COMMENTS_SUFFIX}`;
@@ -65,6 +67,7 @@ export function readComments(text: string): { comments: Comment[]; error: null }
 				frame: stringAttribute(node, "frame") ?? null,
 				x: numberAttribute(node, "x"),
 				y: numberAttribute(node, "y"),
+				question: stringAttribute(node, "question") ?? null,
 				by: stringAttribute(node, "by") ?? "",
 				at: stringAttribute(node, "at") ?? "",
 				status: stringAttribute(node, "status") === "resolved" ? "resolved" : "open",
@@ -89,7 +92,8 @@ export function addComment(text: string, newComment: NewComment): { text: string
 	const { comments } = readComments(text);
 	const id = nextCommentId(comments);
 	const frame = newComment.frame ? ` frame=${quote(newComment.frame)}` : "";
-	const markup = `<Comment id=${quote(id)}${frame} x={${Math.round(newComment.x)}} y={${Math.round(newComment.y)}} by=${quote(newComment.by)} at=${quote(newComment.at)} status="open">${encodeText(newComment.text)}</Comment>`;
+	const question = newComment.question ? ` question=${quote(newComment.question)}` : "";
+	const markup = `<Comment id=${quote(id)}${frame} x={${Math.round(newComment.x)}} y={${Math.round(newComment.y)}}${question} by=${quote(newComment.by)} at=${quote(newComment.at)} status="open">${encodeText(newComment.text)}</Comment>`;
 	const designTree = parse(text);
 	const topLevelCount = elements(designTree.children).length;
 	const inserted = insertNode(text, DOCUMENT_ROOT, topLevelCount, markup);
@@ -136,7 +140,7 @@ export function isFrameGone(comment: Comment, frameIds: ReadonlySet<string>): bo
 export function formatComments(pageName: string, comments: Comment[], frameIds: ReadonlySet<string>): string[] {
 	const lines: string[] = [];
 	for (const comment of comments) {
-		const where = comment.frame ? `#${comment.frame}${isFrameGone(comment, frameIds) ? " (frame gone)" : ""}` : "canvas";
+		const where = comment.frame ? `#${comment.frame}${isFrameGone(comment, frameIds) ? " (frame gone)" : ""}${comment.question ? ` "${comment.question}"` : ""}` : "canvas";
 		lines.push(`${pageName}${COMMENTS_SUFFIX}:${comment.line}  ${comment.id}  ${comment.status}  ${where} (${comment.x}, ${comment.y})  ${comment.by}: ${comment.text}`);
 		for (const reply of comment.replies) lines.push(`    ${reply.by}: ${reply.text}`);
 	}

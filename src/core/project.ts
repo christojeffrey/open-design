@@ -15,6 +15,8 @@ import {
 
 export const PAGE_SUFFIX = ".design.jsx";
 export const COMPONENTS_PAGE = "components";
+/** The page about the whole product. It comes before the feature pages and opens first. */
+const PRODUCT_PAGE = "product";
 export const PAGE_NAME_PATTERN = /^[\w-]+$/;
 
 type PageError = { message: string; line: number; column: number };
@@ -154,5 +156,6 @@ export function frameKeys(project: Project): Set<string> {
 
 function pageRank(pageName: string): number {
 	if (pageName === SYSTEM_PAGE) return 0;
-	return pageName === COMPONENTS_PAGE ? 1 : 2;
+	if (pageName === COMPONENTS_PAGE) return 1;
+	return pageName === PRODUCT_PAGE ? 2 : 3;
 }

@@ -14,7 +14,7 @@ export type Modal =
 	| { kind: "confirm"; title: string; message: string; submit: string; danger?: boolean; onSubmit: () => void };
 
 type OpenThread = { pageName: string; id: string };
-export type DraftComment = { pageName: string } & Pick<NewComment, "frame" | "x" | "y">;
+export type DraftComment = { pageName: string } & Pick<NewComment, "frame" | "x" | "y" | "question">;
 
 type ToastTone = "info" | "error";
 
@@ -59,6 +59,11 @@ export function setTool(tool: Tool): void {
 	const store = getDefaultStore();
 	store.set(toolAtom, tool);
 	store.set(menuAtom, null);
+}
+
+export function toggleCommentTool(): void {
+	const isCommenting = getDefaultStore().get(toolAtom) === "comment";
+	setTool(isCommenting ? "move" : "comment");
 }
 
 export function prompt(options: Omit<Extract<Modal, { kind: "prompt" }>, "kind">): void {

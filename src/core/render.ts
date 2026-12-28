@@ -8,12 +8,12 @@ import { type TailwindGroup, collectGroups, isNeverShown } from "./hidden";
 import { iconByKebabName } from "./icons";
 import { type AttributeValue, type DesignTree, type ElementNode, type Node, type Path, numberAttribute, stringAttribute, childPath, elements, isComponentTag, hasAttribute, attributesExceptClass, DOCUMENT_ROOT } from "./parse";
 
-export const LAYER_ATTRIBUTES = ["class", "goto", "name", "hidden", "locked"];
+export const LAYER_ATTRIBUTES = ["class", "goto", "note-ids", "name", "hidden", "locked"];
 
 const VOID_TAGS = new Set(["input", "img", "br", "hr", "meta", "link"]);
 const LEAF_TAGS = new Set(["input", "img", "br", "hr", "Icon", "Text", "Prop", "Variant", "Slot", "Variable", "TextStyle"]);
 const INSTANCE_ATTRIBUTES_THAT_ARE_NOT_PROPS = new Set([...LAYER_ATTRIBUTES, "id"]);
-const NON_HTML_ATTRIBUTES = new Set(["goto", "class", "name", "locked"]);
+const NON_HTML_ATTRIBUTES = new Set(["goto", "note-ids", "class", "name", "locked"]);
 const MAX_VARIANT_CELLS = 36;
 const NO_PAGE_PATH = null;
 const NO_SECTION = null;
@@ -60,6 +60,7 @@ type RenderedHtml = { html: string; problems: Problem[] };
 type InstanceRootAttributes = {
 	"data-node": string | null;
 	"data-goto": string | null;
+	"data-note-ids": string | null;
 	"data-instance": string;
 	hidden: string | null;
 	"data-locked": string | null;
@@ -263,7 +264,8 @@ function renderChildren(nodes: Node[], parent: Path | null, scope: RenderScope, 
 	for (const node of nodes) {
 		if (node.type === "text") {
 			const value = substitute(node.value, scope);
-			const html = escapeText(value);
+			const escaped = escapeText(value);
+			const html = `${node.hasSpaceBefore ? " " : ""}${escaped}${node.hasSpaceAfter ? " " : ""}`;
 			parts.push({ html, problems: [] });
 		} else if (node.type === "element") {
 			const path = parent === null ? null : childPath(parent, index);
@@ -312,7 +314,9 @@ function renderSlot(node: ElementNode, scope: RenderScope, context: RenderContex
 function renderHtmlElement(node: ElementNode, path: Path | null, scope: RenderScope, context: RenderContext, instanceRoot?: InstanceRootOverrides): RenderedHtml {
 	const attributes: Record<string, string | null> = {};
 	for (const attribute of node.attributes) {
-		if (NON_HTML_ATTRIBUTES.has(attribute.name)) continue;
+		// The browser keeps one `<details>` open among those with the same name.
+		const isDetailsName = node.tag === "details" && attribute.name === "name";
+		if (NON_HTML_ATTRIBUTES.has(attribute.name) && !isDetailsName) continue;
 		attributes[attribute.name] = attribute.value === true ? "" : substituteValue(attribute.value, scope);
 	}
 	if (path && hasAttribute(node, "locked")) attributes["data-locked"] = "";
@@ -322,6 +326,7 @@ function renderHtmlElement(node: ElementNode, path: Path | null, scope: RenderSc
 	const htmlAttributes: Record<string, string | null> = { class: classes || null, ...attributes, ...instanceRoot?.attributes };
 	htmlAttributes["data-node"] = path ?? instanceRoot?.attributes["data-node"] ?? null;
 	htmlAttributes["data-goto"] = goto ? gotoFrameKey(context.pageName, goto) : (instanceRoot?.attributes["data-goto"] ?? null);
+	htmlAttributes["data-note-ids"] = stringAttribute(node, "note-ids") ?? instanceRoot?.attributes["data-note-ids"] ?? null;
 	if (node.tag === "input" || node.tag === "textarea") htmlAttributes.readonly = "";
 	const openAttributes = attributesHtml(htmlAttributes);
 	const open = `<${node.tag}${openAttributes}>`;
@@ -423,6 +428,7 @@ function renderInstance(node: ElementNode, path: Path | null, scope: RenderScope
 		attributes: {
 			"data-node": path ?? instanceRoot?.attributes["data-node"] ?? null,
 			"data-goto": goto ? gotoFrameKey(context.pageName, goto) : (instanceRoot?.attributes["data-goto"] ?? null),
+			"data-note-ids": stringAttribute(node, "note-ids") ?? instanceRoot?.attributes["data-note-ids"] ?? null,
 			"data-instance": definition.name,
 			hidden: hidden ? "" : (instanceRoot?.attributes.hidden ?? null),
 			"data-locked": locked ? "" : (instanceRoot?.attributes["data-locked"] ?? null),

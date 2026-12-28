@@ -23,10 +23,10 @@ import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySel
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { Toast } from "./toast";
 import { Toolbar } from "./toolbar";
-import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playFrameKeysAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toolAtom } from "./ui.atoms";
+import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playFrameKeysAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toggleCommentTool, toolAtom } from "./ui.atoms";
 import { eventElement, isTyping } from "./ui";
 import { followHash, followSelectionInHash } from "./url-hash";
-import { goBackInPlay } from "./view-actions";
+import { goBackInPlay, stepInPlay } from "./view-actions";
 
 const store = getDefaultStore();
 
@@ -78,11 +78,25 @@ function closeTopmost(): void {
 	} else selectParent();
 }
 
+function closeTopmostInPlay(): void {
+	if (store.get(commentThreadAtom)) store.set(commentThreadAtom, null);
+	else if (store.get(toolAtom) === "comment") setTool("move");
+	else store.set(playFrameKeysAtom, null);
+}
+
 function onKeyDown(event: KeyboardEvent): void {
 	const playFrameKeys = store.get(playFrameKeysAtom);
 	if (playFrameKeys) {
-		if (event.key === "Escape") store.set(playFrameKeysAtom, null);
+		const control = eventElement(event.target);
+		if (control?.closest("textarea")) return;
+		if (event.key === "Escape") closeTopmostInPlay();
 		if (event.key === "Backspace") goBackInPlay();
+		if (control?.closest("select")) return;
+		const hasModifier = event.metaKey || event.ctrlKey || event.altKey;
+		if (event.key.toLowerCase() === "c" && !hasModifier) toggleCommentTool();
+		if (event.key === "ArrowLeft") stepInPlay(-1);
+		const isSpaceOnStage = event.key === " " && !control?.closest("button, input");
+		if (event.key === "ArrowRight" || isSpaceOnStage) stepInPlay(1);
 		return;
 	}
 	if (store.get(modalAtom) || store.get(paletteOpenAtom)) return;

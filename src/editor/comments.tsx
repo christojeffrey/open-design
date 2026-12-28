@@ -11,12 +11,13 @@ import type {
 	CommentPopoverProps,
 	CommentRowProps,
 	CommentThreadPopoverProps,
+	NewCommentPopoverProps,
 } from "./comments.types";
 import { layoutPage } from "./layout";
 import type { LayoutBox } from "./layout.types";
 import { saveComments } from "./page-edits";
 import { commentAuthorAtom, commentTextsAtom, pageNameAtom, pagesAtom, projectAtom, selectedPathsAtom, currentViewAtom, findPage } from "./project.atoms";
-import { type DraftComment, commentThreadAtom } from "./ui.atoms";
+import { type DraftComment, commentThreadAtom, playFrameKeysAtom } from "./ui.atoms";
 import { Checkbox, Icon, IconButton } from "./ui";
 import { centerView } from "./view-actions";
 
@@ -41,7 +42,9 @@ export function startCommentAt(point: Point, boxes: LayoutBox[]): void {
 export function CommentLayer({ boxes, toScreen, canvasSize }: CommentLayerProps) {
 	const pageName = useAtomValue(pageNameAtom);
 	const thread = useAtomValue(commentThreadAtom);
+	const isPlaying = useAtomValue(playFrameKeysAtom) !== null;
 	const comments = usePageComments(pageName);
+	if (isPlaying) return null;
 	const frameBoxes = frameBoxesById(pageName, boxes);
 	const openId = thread && thread.pageName === pageName && "id" in thread ? thread.id : null;
 	const screenPoint = (point: Point) => toScreen({ x: point.x, y: point.y, w: 0, h: 0 });
@@ -69,14 +72,20 @@ export function CommentLayer({ boxes, toScreen, canvasSize }: CommentLayerProps)
 				<CommentPin key={comment.id} comment={comment} position={position} isOpen={comment.id === openId} onClick={() => togglePin(comment.id)} />
 			))}
 			{newComment && (
-				<>
-					<span className="comment-pin draft" style={{ left: newComment.pin.x, top: newComment.pin.y }} />
-					<CommentPopover key={`${newComment.draft.x},${newComment.draft.y}`} position={newComment.popover} label="New comment">
-						<CommentComposer placeholder="Add a comment…" submit="Post" onPost={(text) => postComment(newComment.draft, text)} />
-					</CommentPopover>
-				</>
+				<NewCommentPopover draft={newComment.draft} pin={newComment.pin} position={newComment.popover} />
 			)}
 			{openPin && openPosition && <CommentThreadPopover pageName={pageName} comment={openPin.comment} position={openPosition} />}
+		</>
+	);
+}
+
+export function NewCommentPopover({ draft, pin, position }: NewCommentPopoverProps) {
+	return (
+		<>
+			<span className="comment-pin draft" style={{ left: pin.x, top: pin.y }} />
+			<CommentPopover key={`${draft.x},${draft.y}`} position={position} label="New comment">
+				<CommentComposer placeholder="Add a comment…" submit="Post" onPost={(text) => postComment(draft, text)} />
+			</CommentPopover>
 		</>
 	);
 }
@@ -149,7 +158,7 @@ export function useOpenCommentCount(): number {
 	}, [commentTexts]);
 }
 
-function CommentPin({ comment, position, isOpen, onClick }: CommentPinProps) {
+export function CommentPin({ comment, position, isOpen, onClick }: CommentPinProps) {
 	const className = `comment-pin${isOpen ? " open" : ""}${comment.status === "resolved" ? " resolved" : ""}`;
 	const initial = authorInitial(comment.by);
 	return (
@@ -222,7 +231,7 @@ function CommentMessage({ message }: CommentMessageProps) {
 	);
 }
 
-function CommentThreadPopover({ pageName, comment, position }: CommentThreadPopoverProps) {
+export function CommentThreadPopover({ pageName, comment, position }: CommentThreadPopoverProps) {
 	const resolved = comment.status === "resolved";
 	const resolveIcon = resolved ? "RotateCcw" : "Check";
 	const resolveTitle = resolved ? "Reopen" : "Resolve";
@@ -247,6 +256,7 @@ function CommentThreadPopover({ pageName, comment, position }: CommentThreadPopo
 				<span className="muted">
 					{comment.id}
 					{comment.frame ? ` · #${comment.frame}` : ""}
+					{comment.question ? ` · ${comment.question}` : ""}
 				</span>
 				<span className="spacer" />
 				<IconButton icon={resolveIcon} title={resolveTitle} onClick={toggleResolved} />
@@ -269,7 +279,7 @@ function CommentRow({ pageName, comment, isActive, isFrameMissing }: CommentRowP
 	const className = `comment-row${isActive ? " active" : ""}${isResolved ? " resolved" : ""}`;
 	const initial = authorInitial(comment.by);
 	const goneNote = isFrameMissing ? " (frame gone)" : "";
-	const locationLabel = comment.frame ? `#${comment.frame}${goneNote}` : "canvas";
+	const locationLabel = comment.frame ? `#${comment.frame}${goneNote}${comment.question ? ` · ${comment.question}` : ""}` : "canvas";
 	const replyCount = comment.replies.length;
 	const replyNote = replyCount > 0 ? ` · ${replyCount} ${replyCount === 1 ? "reply" : "replies"}` : "";
 	return (
@@ -291,7 +301,7 @@ function CommentRow({ pageName, comment, isActive, isFrameMissing }: CommentRowP
 	);
 }
 
-function usePageComments(pageName: string): Comment[] {
+export function usePageComments(pageName: string): Comment[] {
 	const text = useAtomValue(commentTextsAtom)[pageName];
 	return useMemo(() => readComments(text ?? "").comments, [text]);
 }
@@ -325,7 +335,7 @@ function frameBoxesById(pageName: string, boxes: LayoutBox[]): Map<string, Layou
 	return boxesById;
 }
 
-function closeThread(): void {
+export function closeThread(): void {
 	store.set(commentThreadAtom, null);
 }
 
@@ -335,18 +345,20 @@ function authorInitial(authorName: string): string {
 }
 
 function postComment(draft: DraftComment, commentText: string): void {
-	const { pageName, frame, x, y } = draft;
+	const { pageName, frame, x, y, question } = draft;
 	const text = store.get(commentTextsAtom)[pageName] ?? "";
 	const by = store.get(commentAuthorAtom);
 	const now = new Date();
 	const at = formatLocalTime(now);
-	const addedComment = addComment(text, { frame, x, y, by, at, text: commentText });
+	const addedComment = addComment(text, { frame, x, y, question, by, at, text: commentText });
 	saveComments(pageName, addedComment.text);
-	store.set(commentThreadAtom, { pageName, id: addedComment.id });
+	// In Play mode an open thread would take the next C key into its reply box.
+	const isPlaying = store.get(playFrameKeysAtom) !== null;
+	store.set(commentThreadAtom, isPlaying ? null : { pageName, id: addedComment.id });
 }
 
 /** Right of the pin, or left of it when the canvas has no room on the right. */
-function popoverPosition(pin: Rect, canvasSize: Size): Point {
+export function popoverPosition(pin: Point, canvasSize: Size): Point {
 	const rightOfPin = pin.x + 34;
 	const leftOfPin = Math.max(8, pin.x - POPOVER_WIDTH - 8);
 	const x = rightOfPin + POPOVER_WIDTH > canvasSize.w - 8 ? leftOfPin : rightOfPin;

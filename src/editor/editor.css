@@ -363,7 +363,19 @@ code { font-family: var(--mono); font-size: 10.5px; background: var(--ui-bg-2); 
 .play-bar button:hover:not(:disabled) { background: var(--ui-dark-bg-2); }
 .play-bar select { background: var(--ui-dark-bg-2); color: var(--ui-dark-text); border: 1px solid var(--ui-dark-border); height: 28px; border-radius: 5px; }
 .check.dark { color: var(--ui-dark-text-2); }
-.play-stage { margin-top: 12px; box-shadow: 0 8px 40px rgb(0 0 0 / 0.5); background: white; overflow: hidden; }
+.play-body { position: relative; margin-top: 12px; }
+.play-notes { position: absolute; inset: 0; pointer-events: none; }
+.note-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #7c3aed; border: 2px solid white; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.note-outline { position: absolute; border-radius: 6px; outline: 2px solid #7c3aed; outline-offset: 2px; }
+.note-text { position: absolute; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 8px; background: #1e1b2e; color: white; font-size: 14px; line-height: 1.45; box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); }
+.note-text p { margin: 0; }
+.note-text small { display: block; font-size: 11px; color: #b9a8f5; }
+.play-comments { position: absolute; inset: 0; pointer-events: none; color: var(--ui-text); }
+.play-comments > * { pointer-events: auto; }
+.play-comments > .draft { pointer-events: none; }
+.play-comment-target { position: absolute; inset: 0; }
+.play-bar button.active { background: var(--ui-accent); border-color: var(--ui-accent); }
+.play-stage { box-shadow: 0 8px 40px rgb(0 0 0 / 0.5); background: white; overflow: hidden; }
 .play-help { margin-top: 12px; }
 
 /* A narrow canvas: the zoom controls go above the toolbar. */
