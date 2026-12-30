@@ -55,15 +55,16 @@ export function openDesignFolder(folderPath: string, onChange: (message: DesignF
 	};
 	const readIfChanged = (file: string): string | null => {
 		const path = pathOf(file);
-		let modifiedTime: number;
 		try {
-			modifiedTime = statSync(path).mtimeMs;
+			const modifiedTime = statSync(path).mtimeMs;
+			if (lastSeenModifiedTimes.get(file) === modifiedTime) return null;
+			const text = readFileSync(path, "utf8");
+			lastSeenModifiedTimes.set(file, modifiedTime);
+			return text;
 		} catch {
+			// A file that cannot be read must not stop the server, which has the other folders too.
 			return null;
 		}
-		if (lastSeenModifiedTimes.get(file) === modifiedTime) return null;
-		lastSeenModifiedTimes.set(file, modifiedTime);
-		return readFileSync(path, "utf8");
 	};
 	const listDesignFiles = () =>
 		readdirSync(folderPath).flatMap((file): DesignFile[] => {
@@ -191,16 +192,21 @@ export function openDesignFolder(folderPath: string, onChange: (message: DesignF
 			}
 			return true;
 		},
-		/** Returns the function that stops watching. */
-		startWatching(): () => void {
+		/** Returns the function that stops watching. `onFolderRemoved` hears that the folder itself is gone. */
+		startWatching(onFolderRemoved: () => void): () => void {
 			let debounceTimer: Timer | undefined;
+			const rescanFolder = () => {
+				if (existsSync(folderPath)) rescan();
+				else onFolderRemoved();
+			};
 			const watcher = watch(folderPath, () => {
 				clearTimeout(debounceTimer);
-				debounceTimer = setTimeout(rescan, 30);
+				debounceTimer = setTimeout(rescanFolder, 30);
 			});
-			const pollTimer = setInterval(rescan, 500);
+			const pollTimer = setInterval(rescanFolder, 500);
 			return () => {
 				watcher.close();
+				clearTimeout(debounceTimer);
 				clearInterval(pollTimer);
 			};
 		},

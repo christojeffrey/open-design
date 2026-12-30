@@ -4,13 +4,13 @@ import { componentKey, frameKey } from "../core/frames";
 import type { Size } from "../core/geometry";
 import { COMPONENTS_PAGE, type Project } from "../core/project";
 import { launchBrowser } from "../server/browser";
-import { startServer } from "../server/server";
+import { serveFolder } from "../server/server";
 
 /** A null `size` is a component set: its picture is as large as its content. */
 type ScreenshotJob = { key: string; file: string; size: Size | null };
 
 export async function renderPngs(folderPath: string, filter: string, browserPath: string | undefined): Promise<void> {
-	const server = await startServer({ folderPath, port: 0, watchFiles: false });
+	const server = await serveFolder(folderPath);
 	await server.framesScanned();
 	const project = server.project();
 	const outputFolder = join(folderPath, "out");

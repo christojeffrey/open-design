@@ -8,7 +8,7 @@ const WORLD_STYLE = ".frame-world{position:absolute;left:0;top:0;transform-origi
 export function FrameWorld({ cssVersion, view, onWorldReady }: FrameWorldProps) {
 	const [frameDocument, setFrameDocument] = useState<Document | null>(null);
 	const [world, setWorld] = useState<HTMLElement | null>(null);
-	useStylesheetSwap(frameDocument, `/api/css?v=${cssVersion}&frameUnits=1`, announceRestyle);
+	useStylesheetSwap(frameDocument, `css?v=${cssVersion}&frameUnits=1`, announceRestyle);
 
 	useEffect(() => {
 		if (!frameDocument) return;
@@ -28,7 +28,7 @@ export function FrameWorld({ cssVersion, view, onWorldReady }: FrameWorldProps) 
 		if (world) world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
 	}, [world, view]);
 
-	return <iframe title="frames" src="/api/frame-shell" className="frame-world-iframe" onLoad={(event) => setFrameDocument(event.currentTarget.contentDocument)} />;
+	return <iframe title="frames" src="api/frame-shell" className="frame-world-iframe" onLoad={(event) => setFrameDocument(event.currentTarget.contentDocument)} />;
 }
 
 function announceRestyle(frameDocument: Document) {

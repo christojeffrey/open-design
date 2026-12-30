@@ -14,7 +14,7 @@ export const TOKEN_NAME_RULE = "Use lowercase letters, digits and -";
 const store = getDefaultStore();
 
 export async function importSystem(): Promise<void> {
-	const response = await fetch("/api/system/import", { method: "POST" });
+	const response = await fetch("api/system/import", { method: "POST" });
 	if (!response.ok) return toastResponse(response);
 	const text = await response.text();
 	const existingPage = findPage(SYSTEM_PAGE);

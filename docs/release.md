@@ -7,7 +7,7 @@
    gh release create v0.3.1 --target main --generate-notes
    ```
 
-3. Wait for the **Release** workflow. Then check that the release has the `.dmg`, `.exe`, `.zip` and `.tar.gz` files and `latest.json`.
+3. Wait for the **Release** workflow. Then check that the release has the `.dmg`, `.exe`, `.zip` and `.app.tar.gz` files and `latest.json`.
 
 The workflow `.github/workflows/release.yml` takes the version from the tag, so do not edit a version by hand.
 
@@ -15,9 +15,9 @@ The workflow `.github/workflows/release.yml` takes the version from the tag, so 
 2. It builds and tests `open-design` and the app on Apple Silicon and Intel.
 3. It calls `.github/workflows/windows.yml` for Windows x64.
 4. It uploads `latest.json`, which the installed app reads to update itself.
-5. It commits the new checksums to `Formula/open-design-cli.rb` on `main`.
+5. It commits the new version and checksums to `Casks/open-design.rb` on `main`.
 
-A prerelease gets the files, but no `latest.json` and no formula change.
+A prerelease gets the files, but no `latest.json` and no cask change.
 
 A release needs the updater signing key in the `TAURI_SIGNING_PRIVATE_KEY` secret. Keep a copy of the key, because installed apps reject an update that another key signed.
 

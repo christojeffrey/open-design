@@ -10,7 +10,7 @@ const NEW_PAGE = `<Section name="Main" x={0} y={0}>\n\t<Frame id="main" name="Ma
 const PAGE_NAME_RULE = "Use letters, digits, - and _";
 
 export async function createPage(pageName: string, text = NEW_PAGE, { open = true } = {}): Promise<void> {
-	const response = await fetch(`/api/page/${pageName}`, { method: "PUT", body: text });
+	const response = await fetch(`api/page/${pageName}`, { method: "PUT", body: text });
 	if (!response.ok) return toast(`Cannot create ${pageName}: ${response.status}`, "error");
 	receivePageText(pageName, text);
 	if (open) showPage(pageName);
@@ -43,7 +43,7 @@ export function renamePage(pageName: string): void {
 			if (!PAGE_NAME_PATTERN.test(newPageName)) return PAGE_NAME_RULE;
 			if (findPage(newPageName)) return `A page ${newPageName} exists`;
 			const body = JSON.stringify({ to: newPageName });
-			fetch(`/api/page/${pageName}/rename`, { method: "POST", body }).then(async (response) => {
+			fetch(`api/page/${pageName}/rename`, { method: "POST", body }).then(async (response) => {
 				if (!response.ok) return toastResponse(response);
 				const text = findPage(pageName)?.text ?? "";
 				receivePageText(newPageName, text);
@@ -71,7 +71,7 @@ export function deletePage(pageName: string): void {
 		submit: "Delete page",
 		danger: true,
 		onSubmit: () => {
-			fetch(`/api/page/${pageName}/delete`, { method: "POST" }).then(async (response) => {
+			fetch(`api/page/${pageName}/delete`, { method: "POST" }).then(async (response) => {
 				if (!response.ok) return toastResponse(response);
 				removePage(pageName);
 			}).catch(toastFailure);

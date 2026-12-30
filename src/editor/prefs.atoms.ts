@@ -47,6 +47,15 @@ export function setPreferences(patch: Partial<Preferences>): void {
 	store.set(preferencesAtom, preferences);
 }
 
+/** Each tab has its own editor and they share the stored preferences, so a change in one tab must reach the others. */
+export function followStoredPreferences(): void {
+	window.addEventListener("storage", (event) => {
+		if (event.key !== STORAGE_KEY) return;
+		const preferences = loadPreferences();
+		getDefaultStore().set(preferencesAtom, preferences);
+	});
+}
+
 function loadPreferences(): Preferences {
 	try {
 		const preferencesText = localStorage.getItem(STORAGE_KEY) ?? "{}";

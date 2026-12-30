@@ -1,32 +1,32 @@
-//! The open-design app: a window around the `open-design dev` editor server.
+//! The open-design app: a window around the editor server that it runs.
 //!
-//! The window starts on the start page (ui/index.html), which lists recent folders. Opening a folder starts the
-//! bundled `open-design` executable on a free port and points the window at it. Only one folder is open at a time.
+//! The window shows the start page (ui/index.html), which lists recent folders, while no folder is open. Otherwise it
+//! shows the server's page, which has a tab for each open folder.
 
+mod server;
+#[cfg(target_os = "macos")]
+mod terminal_command;
 mod update;
 
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
 
+use server::{first_open_folder, open_folder_in_server, start_server, stop_server, FolderTab, Server, SERVER_URL};
+#[cfg(target_os = "macos")]
+use server::start_stopped_server;
 use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder, HELP_SUBMENU_ID};
 use tauri::{AppHandle, Manager, RunEvent, Url};
-use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_shell::process::{CommandChild, CommandEvent};
-use tauri_plugin_shell::ShellExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogBuilder};
 use update::{check_for_update, UpdateCheck, UpdateMenuItem};
 
 const MAX_RECENT: usize = 8;
-const READY_LINE: &str = "open-design:";
-const START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The running `open-design dev` server, and the URL of the start page to come back to.
-struct Editor {
-    server: Mutex<Option<CommandChild>>,
-    start_url: Mutex<Option<Url>>,
-}
+/// `SHOW_FOLDER_EVENT` and `CLOSE_SHOWN_FOLDER_EVENT` in src/core/protocol.ts.
+const SHOW_FOLDER_EVENT: &str = "open-design-show-folder";
+const CLOSE_SHOWN_FOLDER_EVENT: &str = "open-design-close-shown-folder";
+
+/// The address that Tauri gives ui/index.html. The Chromium runtime cannot report it at launch.
+const START_PAGE_URL: &str = "http://tauri.localhost/";
 
 fn recent_file(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|dir| dir.join("recent.json"))
@@ -55,25 +55,52 @@ fn remember(app: &AppHandle, folder: &str) {
     }
 }
 
-fn free_port() -> Result<u16, String> {
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-    let port = listener.local_addr().map_err(|error| error.to_string())?.port();
-    Ok(port)
-}
-
-fn stop_server(app: &AppHandle) {
-    if let Some(child) = app.state::<Editor>().server.lock().unwrap().take() {
-        let _ = child.kill();
+/// Follows a change of the open folders, which comes from the page, this app or a terminal.
+fn follow_open_folders(app: &AppHandle, previous_folders: &[FolderTab], folders: &[FolderTab]) {
+    for folder in folders.iter().filter(|folder| !previous_folders.contains(folder)) {
+        remember(app, &folder.path);
+    }
+    match (previous_folders, folders) {
+        ([], [first, ..]) => show_tab(app, first),
+        ([_, ..], []) => load_page(app, START_PAGE_URL),
+        // The page follows the other changes by itself, and a new load would lose its undo steps.
+        _ => {}
     }
 }
 
-fn show_start_page(app: &AppHandle) {
-    stop_server(app);
-    let Some(window) = app.get_webview_window("main") else { return };
-    if let Some(url) = app.state::<Editor>().start_url.lock().unwrap().clone() {
-        let _ = window.navigate(url);
+fn show_tab(app: &AppHandle, folder: &FolderTab) {
+    load_page(app, &format!("{SERVER_URL}/{}/", folder.name));
+}
+
+/// The folder can come from a terminal while the window is behind others.
+pub fn show_opened_folder(app: &AppHandle, folder_name: &str) {
+    send_to_tabs_page(app, SHOW_FOLDER_EVENT, folder_name);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
-    let _ = window.set_title("open-design");
+}
+
+fn load_page(app: &AppHandle, page_url: &str) {
+    if let (Some(window), Ok(page_url)) = (app.get_webview_window("main"), Url::parse(page_url)) {
+        let _ = window.navigate(page_url);
+    }
+}
+
+/// The start page calls this when it loads. A terminal can open a folder during the launch, and the start page then
+/// loads over its tab.
+#[tauri::command]
+fn show_tab_if_folder_open(app: AppHandle) {
+    if let Some(folder) = first_open_folder(&app) {
+        show_tab(&app, &folder);
+    }
+}
+
+fn send_to_tabs_page(app: &AppHandle, event_name: &str, detail: &str) {
+    let detail = serde_json::json!({ "detail": detail });
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('{event_name}', {detail}))"));
+    }
 }
 
 /// The folders opened before, most recent first.
@@ -92,86 +119,38 @@ async fn open_folder(app: AppHandle, path: Option<String>) -> Result<bool, Strin
             None => return Ok(false),
         },
     };
-    if !folder.is_dir() {
-        return Err(format!("{} is not a folder", folder.display()));
-    }
-    let folder_text = folder.to_string_lossy().to_string();
-
-    stop_server(&app);
-    let port = free_port()?;
-    let (mut events, child) = app
-        .shell()
-        .sidecar("open-design-cli")
-        .map_err(|error| error.to_string())?
-        .args(["dev", folder_text.as_str(), "--port", port.to_string().as_str()])
-        .spawn()
-        .map_err(|error| format!("could not start open-design: {error}"))?;
-    let pid = child.pid();
-    *app.state::<Editor>().server.lock().unwrap() = Some(child);
-
-    // Wait for the line that says the server listens, and keep its error output in case it exits first.
-    let mut output = String::new();
-    let ready = tokio::time::timeout(START_TIMEOUT, async {
-        while let Some(event) = events.recv().await {
-            match event {
-                CommandEvent::Stdout(line) | CommandEvent::Stderr(line) => {
-                    let text = String::from_utf8_lossy(&line).to_string();
-                    if text.contains(READY_LINE) {
-                        return true;
-                    }
-                    output.push_str(&text);
-                }
-                CommandEvent::Terminated(_) | CommandEvent::Error(_) => return false,
-                _ => {}
-            }
-        }
-        false
-    })
-    .await
-    .unwrap_or(false);
-    if !ready {
-        stop_server(&app);
-        let detail = output.trim();
-        return Err(if detail.is_empty() { "open-design did not start".to_string() } else { detail.to_string() });
-    }
-
-    // Keep reading the server's output so that it never blocks on a full pipe, and come back to the start page
-    // if it exits on its own (not when another folder replaced it).
-    let watcher = app.clone();
-    tauri::async_runtime::spawn(async move {
-        while let Some(event) = events.recv().await {
-            if let CommandEvent::Terminated(_) = event {
-                let current = watcher.state::<Editor>().server.lock().unwrap().as_ref().map(|child| child.pid());
-                if current == Some(pid) {
-                    show_start_page(&watcher);
-                }
-                break;
-            }
-        }
-    });
-
-    remember(&app, &folder_text);
-    let window = app.get_webview_window("main").ok_or("no window")?;
-    let name = folder.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or(folder_text.clone());
-    let _ = window.set_title(&format!("{name} — open-design"));
-    let url = Url::parse(&format!("http://localhost:{port}/")).map_err(|error| error.to_string())?;
-    window.navigate(url).map_err(|error| error.to_string())?;
+    open_folder_in_server(&app, &folder).await?;
     Ok(true)
 }
 
-fn open_from_menu(app: &AppHandle) {
+pub fn pick_and_open_folder(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(error) = open_folder(app.clone(), None).await {
-            app.dialog().message(error).title("Could not open the folder").blocking_show();
+            tell(&app, "Could not open the folder", error);
         }
     });
+}
+
+fn tell(app: &AppHandle, title: &str, message: String) {
+    dialog_on_window(app, message).title(title).blocking_show();
+}
+
+/// Without a parent window, macOS draws the dialog as a system alert apart from the app.
+fn dialog_on_window(app: &AppHandle, message: String) -> MessageDialogBuilder<tauri::DynRuntime> {
+    let dialog = app.dialog().message(message);
+    match app.get_webview_window("main") {
+        Some(window) => dialog.parent(&window),
+        None => dialog,
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The app has no cookies or passwords to protect. With the system keychain, macOS asks for the user's password after
+    // each update, because an ad-hoc signed app gets a new signature.
     #[cfg(target_os = "macos")]
-    let runtime = tauri_runtime_cef::Cef::default();
+    let runtime = tauri_runtime_cef::Cef::default().secret_storage(tauri_runtime_cef::SecretStorage::Mock);
     #[cfg(not(target_os = "macos"))]
     let runtime = tauri_runtime_wry::Wry::default();
     let app = tauri::Builder::default()
@@ -179,12 +158,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(Editor { server: Mutex::new(None), start_url: Mutex::new(None) })
-        .invoke_handler(tauri::generate_handler![recent_folders, open_folder])
+        .manage(Server::new())
+        .invoke_handler(tauri::generate_handler![recent_folders, open_folder, show_tab_if_folder_open])
         .setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                *app.state::<Editor>().start_url.lock().unwrap() = window.url().ok();
-            }
+            start_server(app.handle());
             let open = MenuItemBuilder::with_id("open-folder", "Open Folder…").accelerator("CmdOrCtrl+O").build(app)?;
             let close = MenuItemBuilder::with_id("close-folder", "Close Folder").accelerator("CmdOrCtrl+Shift+W").build(app)?;
             let folder_menu = SubmenuBuilder::new(app, "Folder").item(&open).item(&close).build()?;
@@ -200,6 +177,11 @@ pub fn run() {
             if let Some(update_menu) = update_menu.as_ref().and_then(|item| item.as_submenu()) {
                 update_menu.insert(&update, position)?;
             }
+            #[cfg(target_os = "macos")]
+            if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+                let install = MenuItemBuilder::with_id("install-terminal-command", "Install Terminal Command…").build(app)?;
+                app_menu.insert(&install, 2)?;
+            }
             app.manage(UpdateMenuItem(update));
             // A development run has no installed app for an update to replace.
             if !tauri::is_dev() {
@@ -209,17 +191,21 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open-folder" => open_from_menu(app),
-            "close-folder" => show_start_page(app),
+            "open-folder" => pick_and_open_folder(app),
+            "close-folder" => send_to_tabs_page(app, CLOSE_SHOWN_FOLDER_EVENT, ""),
+            #[cfg(target_os = "macos")]
+            "install-terminal-command" => terminal_command::install_terminal_command(app),
             "check-for-update" => check_for_update(app, UpdateCheck::Menu),
             _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building open-design");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
-            stop_server(app);
-        }
+    app.run(|app, event| match event {
+        RunEvent::Exit => stop_server(app),
+        // `open-design open` sends this to the running app when the server does not answer.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => start_stopped_server(app),
+        _ => {}
     });
 }

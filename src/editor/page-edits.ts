@@ -15,12 +15,15 @@ const store = getDefaultStore();
 const undoStacks = new Map<string, string[]>();
 const redoStacks = new Map<string, string[]>();
 const savesAwaitingEcho = new Map<string, string[]>();
+/** The error message of each file whose newest text is not on disk, by the URL that saves it. */
+const failedSaves = new Map<string, string>();
 let saveChain: Promise<unknown> = Promise.resolve();
 
 export function loadProject(projectResponse: LoadedProject): void {
 	undoStacks.clear();
 	redoStacks.clear();
 	savesAwaitingEcho.clear();
+	failedSaves.clear();
 	const parsedPages = projectResponse.pages.map((pageFile) => parsePage(pageFile.name, pageFile.text));
 	const pages = sortPages(parsedPages);
 	const hash = readHash();
@@ -49,6 +52,7 @@ export function receivePageText(pageName: string, text: string): void {
 	const previousPage = findPage(pageName);
 	if (previousPage?.text === text) return;
 	savesAwaitingEcho.delete(pageName);
+	forgetFailedSave(pageSaveUrl(pageName));
 	// The outside change is one undo step, so that undo does not remove it together with the edit before it.
 	if (previousPage && !previousPage.error) recordUndoStep(pageName, previousPage.text);
 	const page = setPageText(pageName, text);
@@ -59,6 +63,8 @@ export function removePage(pageName: string): void {
 	undoStacks.delete(pageName);
 	redoStacks.delete(pageName);
 	savesAwaitingEcho.delete(pageName);
+	forgetFailedSave(pageSaveUrl(pageName));
+	forgetFailedSave(commentsSaveUrl(pageName));
 	const pages = store.get(pagesAtom).filter((page) => page.name !== pageName);
 	store.set(pagesAtom, pages);
 	if (store.get(pageNameAtom) !== pageName) return;
@@ -79,7 +85,14 @@ export function saveComments(pageName: string, text: string): Promise<unknown> {
 	// The server deletes a comments file that is saved blank.
 	const storedText = text.trim() ? text : null;
 	setCommentsText(pageName, storedText);
-	return queueSave(`/api/comments/${pageName}`, text);
+	return queueSave(commentsSaveUrl(pageName), text);
+}
+
+/** Saves the text that the user is typing, which is saved on blur, and waits for all earlier saves. False when a file is still not saved. */
+export async function saveOpenEdits(): Promise<boolean> {
+	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	await saveChain;
+	return failedSaves.size === 0;
 }
 
 /** Applies a text edit to a page, saves it, and records it for undo. Without a page name, the page on screen. */
@@ -143,6 +156,23 @@ function dropMissingSelection(page: Page): void {
 	store.set(selectedPathsAtom, (selectedPaths) => selectedPaths.filter((path) => nodeAt(designTree, path)));
 }
 
+function pageSaveUrl(pageName: string): string {
+	return `api/page/${pageName}`;
+}
+
+function commentsSaveUrl(pageName: string): string {
+	return `api/comments/${pageName}`;
+}
+
+function forgetFailedSave(url: string): void {
+	if (failedSaves.delete(url)) showSaveResult();
+}
+
+function showSaveResult(): void {
+	const [message] = failedSaves.values();
+	store.set(saveStateAtom, message === undefined ? { status: "saved" } : { status: "error", message });
+}
+
 /** Also shows the result in the save status. */
 function queueSave(url: string, text: string): Promise<unknown> {
 	store.set(saveStateAtom, { status: "saving" });
@@ -150,10 +180,12 @@ function queueSave(url: string, text: string): Promise<unknown> {
 		.then(() => fetch(url, { method: "PUT", body: text }))
 		.then((response) => {
 			if (!response.ok) throw new Error(`save failed: ${response.status}`);
-			store.set(saveStateAtom, { status: "saved" });
+			failedSaves.delete(url);
+			showSaveResult();
 		})
 		.catch((error: Error) => {
-			store.set(saveStateAtom, { status: "error", message: error.message });
+			failedSaves.set(url, error.message);
+			showSaveResult();
 			toastFailure(error);
 		});
 	return saveChain;
@@ -162,7 +194,7 @@ function queueSave(url: string, text: string): Promise<unknown> {
 function savePage(pageName: string, text: string): Promise<unknown> {
 	const awaitedTexts = savesAwaitingEcho.get(pageName) ?? [];
 	savesAwaitingEcho.set(pageName, [...awaitedTexts, text]);
-	return queueSave(`/api/page/${pageName}`, text);
+	return queueSave(pageSaveUrl(pageName), text);
 }
 
 function recordUndoStep(pageName: string, text: string): void {

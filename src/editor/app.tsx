@@ -13,11 +13,11 @@ import { Inspector } from "./inspector";
 import { LeftPanel } from "./layers";
 import { ContextMenu } from "./menus";
 import { ModalHost } from "./modal-dialog";
-import { setCommentsText, receivePageText, removePage, loadProject } from "./page-edits";
+import { setCommentsText, receivePageText, removePage, loadProject, saveOpenEdits } from "./page-edits";
 import { PanelResizer } from "./panel-resizer";
 import { TopBar, ZoomControls } from "./panels";
 import { PlayOverlay } from "./play";
-import { preferencesAtom } from "./prefs.atoms";
+import { followStoredPreferences, preferencesAtom } from "./prefs.atoms";
 import { ProblemsPanel } from "./problems-panel";
 import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, folderPathAtom, saveStateAtom, select, selectedPathsAtom } from "./project.atoms";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -33,7 +33,8 @@ const store = getDefaultStore();
 const ARROW_DIRECTIONS: Record<string, Offset> = { ArrowUp: { dx: 0, dy: -1 }, ArrowDown: { dx: 0, dy: 1 }, ArrowLeft: { dx: -1, dy: 0 }, ArrowRight: { dx: 1, dy: 0 } };
 
 function connect(): void {
-	const socketUrl = `${location.origin.replace("http", "ws")}/ws`;
+	const socketUrl = new URL("ws", location.href);
+	socketUrl.protocol = location.protocol.replace("http", "ws");
 	const socket = new WebSocket(socketUrl);
 	socket.onmessage = (event) => {
 		const message: ServerMessage = JSON.parse(event.data);
@@ -61,7 +62,7 @@ function connect(): void {
 }
 
 async function fetchProject(): Promise<void> {
-	const response = await fetch("/api/project");
+	const response = await fetch("api/project");
 	const projectResponse: ProjectResponse = await response.json();
 	loadProject(projectResponse);
 }
@@ -227,6 +228,8 @@ function App() {
 }
 
 followSelectionInHash();
+followStoredPreferences();
+window.saveOpenEdits = saveOpenEdits;
 await fetchProject();
 connect();
 const rootElement = document.getElementById("root");

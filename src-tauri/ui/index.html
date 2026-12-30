@@ -92,6 +92,7 @@
 
 			document.getElementById("open").addEventListener("click", () => open(null));
 
+			invoke("show_tab_if_folder_open");
 			invoke("recent_folders").then((folders) => {
 				const list = document.getElementById("recent");
 				for (const folder of folders) {

@@ -13,9 +13,9 @@ An open-design folder is a design as text. Each `<page>.design.jsx` file is a pa
 2. **Edit the text.** Keep the file's indentation (tabs) and attribute order. Change only the lines you mean to change: the person may have the canvas open.
 3. **Check.** Run `open-design check <folder>`. It prints `file:line level message` and exits 1 on an error. Fix every error; fix warnings unless there is a reason not to.
 4. **Look at it.** Run `open-design render <folder> <page>#<frame-id>` to write a PNG to `<folder>/out/<page>/<frame-id>.png`, then view the PNG. The filter matches part of `page#frame`; `<page>#` renders a whole page. Rendering needs Google Chrome, or a Chromium path in `--browser`.
-5. To show the person, tell them to open the folder in the open-design app, or run `open-design dev <folder>` (editor at http://localhost:4400).
+5. To show the person, run `open-design open <folder>`. It opens the folder as a tab in the open-design app. On Windows, the person opens the app first.
 
-`opd` is the same command as `open-design`. Install: `brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design && brew install christojeffrey/open-design/open-design-cli`, or download the app from https://github.com/christojeffrey/open-design/releases/latest. If neither is installed, still edit the files, and say that you could not check them.
+To install the app and the command on macOS, the person runs `brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design && brew install --cask christojeffrey/open-design/open-design`. Without Homebrew, they download the app from https://github.com/christojeffrey/open-design/releases/latest and choose **open-design → Install Terminal Command…** in its menu. On Windows, they download the app (`open-design-windows-x64-setup.exe`) and the command line zip (`open-design-cli-windows-x64.zip`) there. If it is not installed, still edit the files, and say that you could not check them.
 
 ## Folder
 

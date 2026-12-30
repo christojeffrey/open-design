@@ -1,5 +1,6 @@
 import { getDefaultStore } from "jotai";
 import type { Path } from "../core/parse";
+import { EDITOR_HASH_MESSAGE } from "../core/protocol";
 import { findPage, pageNameAtom, primarySelectionAtom, selectedPathsAtom } from "./project.atoms";
 
 export function readHash(): { pageName: string | null; path: Path | null } {
@@ -34,4 +35,6 @@ function writeHash(): void {
 	const path = store.get(primarySelectionAtom);
 	if (path) params.set("node", path);
 	history.replaceState(null, "", `#${params}`);
+	// The tab bar around the editor copies the hash into the address bar.
+	window.parent.postMessage(EDITOR_HASH_MESSAGE, location.origin);
 }
