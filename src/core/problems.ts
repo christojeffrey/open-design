@@ -77,7 +77,7 @@ function missingMobileProblems(pageName: string, frame: Frame, existingKeys: Set
 	return [{ pageName, line: frame.line, message: `frame "${frame.id}" has no mobile frame "${mobileId}"`, level: "warning" }];
 }
 
-function uniqueSortedProblems(problems: Problem[]): Problem[] {
+export function uniqueSortedProblems(problems: Problem[]): Problem[] {
 	const entries = problems.map((problem) => [`${problem.pageName}:${problem.line}:${problem.message}`, problem] as const);
 	const problemsByKey = new Map(entries);
 	return [...problemsByKey.values()].sort((first, second) => first.pageName.localeCompare(second.pageName) || first.line - second.line);

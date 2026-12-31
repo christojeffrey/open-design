@@ -5,7 +5,7 @@ A local design editor. The canvas and a text file are the same design. A canvas 
 ## Install
 
 - **App** (macOS): download `open-design-macos-arm64.dmg` (Apple Silicon) or `open-design-macos-x64.dmg` (Intel) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The app is not notarized: after the first launch, click Open Anyway in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/open-design.app`. The app offers to install a newer release when it starts, and from **open-design → Check for Updates…**.
-- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. For `open-design render`, pass `--browser` with the path of `chrome.exe`. The app offers to install a newer release when it starts, and from **Help → Check for Updates…**.
+- **App and CLI** (Windows x64): download `open-design-windows-x64-setup.exe` (app) or `open-design-cli-windows-x64.zip` (CLI) from the [latest release](https://github.com/christojeffrey/open-design/releases/latest). The files are not signed: in the SmartScreen warning, click More info → Run anyway. For `open-design render` and `check --layout`, pass `--browser` with the path of `chrome.exe`. The app offers to install a newer release when it starts, and from **Help → Check for Updates…**.
 - **CLI** (macOS), with Homebrew:
 
   ```bash
@@ -13,7 +13,7 @@ A local design editor. The canvas and a text file are the same design. A canvas 
   brew install christojeffrey/open-design/open-design-cli
   ```
 
-  It installs the commands `open-design` and its short alias `opd`. Use the full formula name: a plain `brew install open-design` installs an unrelated cask with that name. `open-design render` uses Google Chrome, or the Chromium executable that `--browser` names.
+  It installs the commands `open-design` and its short alias `opd`. Use the full formula name: a plain `brew install open-design` installs an unrelated cask with that name. `open-design render` and `check --layout` use Google Chrome, or the Chromium executable that `--browser` names.
 
 ## Agent skill
 
@@ -53,6 +53,7 @@ Each change is saved to the `.design.jsx` file at once. When another program edi
 ```bash
 open-design dev <folder>               # editor at http://localhost:4400
 open-design check <folder>             # problems; exit 1 on an error
+open-design check <folder> --layout    # also text that overlaps or is cut off in a drawn frame
 open-design render <folder> [filter]   # PNGs to <folder>/out/
 open-design comments <folder>          # open comments
 opd check <folder>                     # opd is the same command
@@ -66,7 +67,7 @@ From a checkout, run `bun install`, and then `bun src/cli.ts <command> <folder>`
 
 ```
 <folder>/
-  design.config.json      { "css": "~/projects/my-app/src/index.css" } (optional)
+  design.config.json      { "css": "~/projects/my-app/src/index.css", "copies": [] } (optional)
   system.design.jsx       variables, color modes and text styles (optional)
   components.design.jsx   shared components
   <feature>.design.jsx    one page per feature
@@ -132,6 +133,25 @@ From a checkout, run `bun install`, and then `bun src/cli.ts <command> <folder>`
 - Right panel, Prototype and Code: links and play, and the markup of the selection.
 - ⌘K opens the command palette, and ⇧⌘? lists every shortcut.
 - Both side panels collapse (⌥⌘1, ⌥⌘2) and resize.
+
+## Layout check
+
+`check --layout` draws each frame, except the note frames and the components page. It reports an error for two texts of one positioned layer that overlap, and for a text that a hidden overflow cuts off with no ellipsis. Put the class `text-clip` on a text that the design cuts on purpose.
+
+## Hand-built copies
+
+`check` reports a block that a page draws by hand although a component draws it. Declare each block in `design.config.json`:
+
+```json
+{
+	"copies": [
+		{ "component": "Toolbar", "element": "div flex gap-2 !flex-col", "has": ["SearchInput"] },
+		{ "component": "TwoLine", "element": "div flex flex-col", "children": ["p type-sm-medium", "p type-xs-regular"] }
+	]
+}
+```
+
+A selector is a tag (`*` for any), then what the element must have: a class, `!class` (must not have), `name="value"` or `!name="value"`. `children` must match the element children one for one. `has` needs one child for each selector. The components page and the body of a `<Component>` are not checked.
 
 ## Comments
 

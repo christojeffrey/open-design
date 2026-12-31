@@ -1,9 +1,18 @@
-import { findProblems, formatProblem } from "../core/problems";
+import { findCopyProblems } from "../core/copies";
+import { findProblems, formatProblem, uniqueSortedProblems } from "../core/problems";
+import { readDesignConfig } from "../server/config";
 import { readProject } from "../server/design-folder";
+import { findLayoutProblems } from "../server/layout";
 
-export async function runCheck(folderPath: string): Promise<void> {
+type CheckOptions = { folderPath: string; layout: boolean; browserPath: string | undefined };
+
+export async function runCheck({ folderPath, layout, browserPath }: CheckOptions): Promise<void> {
 	const project = readProject(folderPath);
-	const problems = findProblems(project);
+	const config = readDesignConfig(folderPath);
+	const fileProblems = findProblems(project);
+	const copyProblems = findCopyProblems(project, config.copies);
+	const layoutProblems = layout ? await findLayoutProblems(folderPath, browserPath) : [];
+	const problems = uniqueSortedProblems([...fileProblems, ...copyProblems, ...layoutProblems]);
 	for (const problem of problems) {
 		const line = formatProblem(problem);
 		console.log(line);
