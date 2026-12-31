@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { duplicateNode, insertMany, insertNode, moveNode, unindentedNodeMarkup, sortForRemoval, removeAttribute, removeNode, replaceNode, setAttribute, setTag, setText, renameTakenIds, unwrapNode, wrapNodes, swapComponent } from "../src/core/edit";
 import { ParseError, nodeAt, parse, elementText } from "../src/core/parse";
+import { noteTextsById, screenBeside } from "../src/core/notes";
 import { findProblems } from "../src/core/problems";
 import { buildProject, parsePage, renderFrameHtml } from "../src/core/project";
 
@@ -279,6 +280,53 @@ describe("render", () => {
 		expect(messages).toContain('goto "#nope" has no frame');
 		expect(messages).toContain('Button intent="big" is not one of: primary, secondary');
 		expect(messages).toContain('frame "receive" has no mobile frame "receive-mobile"');
+	});
+
+	test("a note on a layer points to a text of the notes frames", () => {
+		const page = `<Frame id="review" w={375}><p note-ids="SC-12 SC-99">Difference</p></Frame>\n<Frame id="rules" notes w={400}><p id="SC-12">Largest first.</p></Frame>\n`;
+		const project = buildProject([parsePage("stock-count", page)]);
+		expect(noteTextsById(project)).toEqual(new Map([["SC-12", "Largest first."]]));
+		expect(renderFrameHtml(project, project.pages[0].frames[0])).toContain('data-note-ids="SC-12 SC-99"');
+		expect(findProblems(project).map((problem) => problem.message)).toEqual(['note "SC-99" has no text in a <Frame notes>']);
+	});
+
+	test("a note serves every page, and its id is used one time", () => {
+		const rules = `<Frame id="rules" notes w={400}><p id="SC-12">Largest first.</p></Frame>\n`;
+		const screens = `<Frame id="review" w={375}><p note-ids="SC-12">Difference</p></Frame>\n`;
+		const project = buildProject([parsePage("count-prd", rules), parsePage("count", screens)]);
+		expect(findProblems(project)).toEqual([]);
+		const repeatedProject = buildProject([parsePage("count-prd", rules), parsePage("other-prd", rules)]);
+		expect(findProblems(repeatedProject).map((problem) => problem.message)).toEqual(['note "SC-12" is also in count-prd, line 1']);
+	});
+
+	test("the product page comes before the feature pages", () => {
+		const project = buildProject(["barcode", "product", "components"].map((name) => parsePage(name, "")));
+		expect(project.pages.map((page) => page.name)).toEqual(["components", "product", "barcode"]);
+	});
+
+	test("the screen beside a frame is in the same section", () => {
+		const page = `<Section name="Story"><Frame id="start" /><Frame id="count" /></Section>\n<Section name="Other"><Frame id="list" /></Section>\n`;
+		const parsedPage = parsePage("story", page);
+		const [start, count] = parsedPage.frames;
+		expect(screenBeside(parsedPage, start, 1)?.id).toBe("count");
+		expect(screenBeside(parsedPage, count, -1)?.id).toBe("start");
+		expect(screenBeside(parsedPage, start, -1)).toBeUndefined();
+		expect(screenBeside(parsedPage, count, 1)).toBeUndefined();
+	});
+
+	test("a space beside a tag on the same line stays, and a line break does not", () => {
+		const page = `<Frame id="why">\n\t<p>\n\t\tThe <b>worker</b> counts.\n\t</p>\n</Frame>\n`;
+		const project = buildProject([parsePage("prd", page)]);
+		const html = renderFrameHtml(project, project.pages[0].frames[0]);
+		expect(html).toContain(">The <b data-node=");
+		expect(html).toContain("</b> counts.</p>");
+	});
+
+	test("details keep their name, so the browser opens one at a time", () => {
+		const project = buildProject([parsePage("story", `<Frame id="count"><details name="questions"><summary name="Ask">RFID?</summary></details></Frame>\n`)]);
+		const html = renderFrameHtml(project, project.pages[0].frames[0]);
+		expect(html).toContain('<details name="questions"');
+		expect(html).not.toContain('name="Ask"');
 	});
 
 	test("a broken file keeps the last good tree", () => {

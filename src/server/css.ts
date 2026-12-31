@@ -27,13 +27,13 @@ export async function createCssCompiler(cssPath: string | null, systemPageCss = 
 			const contents = texts.map((content) => ({ content, extension: "html" }));
 			const candidates = scanner.scanFiles(contents);
 			const css = compiler.build(candidates);
-			// Asset URLs are relative to the CSS file; serve them through /asset/.
+			// Asset URLs are relative to the CSS file. The page loads the CSS from `/<folder>/api/css`, so this gives `/<folder>/asset/`.
 			return css.replace(ASSET, (_, quote: string, url: string) => {
 				const urlPath = url.split(/[?#]/)[0];
 				const assetFilePath = resolve(baseFolder, urlPath);
 				if (!existsSync(assetFilePath)) return `url(${quote}${url}${quote})`;
 				assets.add(assetFilePath);
-				return `url(${quote}/asset${assetFilePath}${quote})`;
+				return `url(${quote}../asset${assetFilePath}${quote})`;
 			});
 		},
 		assetPath(path) {

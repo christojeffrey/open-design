@@ -3,22 +3,40 @@ import { useEffect, useState } from "react";
 import { frameKey } from "../core/frames";
 import { findFrame, renderFrameHtml } from "../core/project";
 import { FrameDocument } from "./frame-view";
+import { closeThread } from "./comments";
+import { PlayComments } from "./play-comments";
+import { PlayNotes } from "./play-notes";
 import { cssVersionAtom, projectAtom } from "./project.atoms";
-import { playFrameKeysAtom } from "./ui.atoms";
+import { playFrameKeysAtom, toggleCommentTool, toolAtom } from "./ui.atoms";
 import { Checkbox, Icon } from "./ui";
-import { goBackInPlay } from "./view-actions";
+import { goBackInPlay, screenBesidePlayed, stepInPlay } from "./view-actions";
+
+const AUTO_PLAY_STEP_MS = 6500;
 
 export function PlayOverlay() {
 	const frameKeys = useAtomValue(playFrameKeysAtom);
 	const project = useAtomValue(projectAtom);
 	const cssVersion = useAtomValue(cssVersionAtom);
+	const isCommenting = useAtomValue(toolAtom) === "comment";
 	const [windowSize, setWindowSize] = useState({ w: window.innerWidth, h: window.innerHeight });
 	const [showsLinks, setShowsLinks] = useState(false);
+	const [showsNotes, setShowsNotes] = useState(false);
+	const [playsAlone, setPlaysAlone] = useState(false);
+	const [readyFrame, setReadyFrame] = useState<{ key: string; html: string; frameDocument: Document } | null>(null);
 	useEffect(() => {
 		const onResize = () => setWindowSize({ w: window.innerWidth, h: window.innerHeight });
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
+	useEffect(() => {
+		if (!playsAlone) return;
+		if (!frameKeys || !screenBesidePlayed(1)) return setPlaysAlone(false);
+		const timer = setTimeout(() => stepInPlay(1), AUTO_PLAY_STEP_MS);
+		return () => clearTimeout(timer);
+	}, [playsAlone, frameKeys]);
+	useEffect(() => {
+		if (isCommenting) setPlaysAlone(false);
+	}, [isCommenting]);
 	if (!frameKeys) return null;
 	const key = frameKeys[frameKeys.length - 1];
 	const frame = findFrame(project, key);
@@ -37,13 +55,18 @@ export function PlayOverlay() {
 	const sizeLabel = frame ? `${frame.w} × ${frame.h} · ${scalePercent}%` : "";
 	const html = frame ? renderFrameHtml(project, frame) : "";
 	const onReady = (frameDocument: Document) => {
+		setReadyFrame({ key, html, frameDocument });
+		forwardKeysToEditor(frameDocument);
 		if (!showsLinks) return;
 		for (const element of linkedElements(frameDocument)) element.style.outline = "2px solid rgb(13 153 255 / 0.6)";
 	};
 	const onClick = (event: MouseEvent, frameDocument: Document) => {
+		setPlaysAlone(false);
+		closeThread();
 		const view = frameDocument.defaultView;
 		const linkElement = view && event.target instanceof view.Element ? event.target.closest("[data-goto]") : null;
-		if (!linkElement) return flashLinks(frameDocument, showsLinks);
+		const isOwnControl = view && event.target instanceof view.Element && event.target.closest("details, a");
+		if (!linkElement) return isOwnControl ? undefined : flashLinks(frameDocument, showsLinks);
 		const gotoKey = linkElement.getAttribute("data-goto");
 		if (gotoKey && findFrame(project, gotoKey)) setFrameKeys([...frameKeys, gotoKey]);
 	};
@@ -63,6 +86,15 @@ export function PlayOverlay() {
 				<Checkbox isDark checked={showsLinks} onChange={setShowsLinks}>
 					Show links
 				</Checkbox>
+				<Checkbox isDark checked={showsNotes} onChange={setShowsNotes}>
+					Show notes
+				</Checkbox>
+				<Checkbox isDark checked={playsAlone} onChange={setPlaysAlone}>
+					Auto-play
+				</Checkbox>
+				<button type="button" className={isCommenting ? "active" : undefined} aria-pressed={isCommenting} title="Comment (C)" onClick={toggleCommentTool}>
+					<Icon name="MessageCircle" /> Comment
+				</button>
 				<span className="spacer" />
 				<span className="muted">{sizeLabel}</span>
 				<button type="button" onClick={close}>
@@ -70,17 +102,33 @@ export function PlayOverlay() {
 				</button>
 			</div>
 			{frame ? (
-				<div className="play-stage" style={{ width: frame.w * scale, height: frame.h * scale }}>
-					<div style={{ transform: `scale(${scale})`, transformOrigin: "0 0", width: frame.w, height: frame.h }}>
-						<FrameDocument key={`${key}${showsLinks}`} html={html} cssVersion={cssVersion} width={frame.w} height={frame.h} onReady={onReady} onClick={onClick} />
+				<div className="play-body">
+					<div className="play-stage" style={{ width: frame.w * scale, height: frame.h * scale }}>
+						<div style={{ transform: `scale(${scale})`, transformOrigin: "0 0", width: frame.w, height: frame.h }}>
+							<FrameDocument key={`${showsLinks}`} html={html} cssVersion={cssVersion} width={frame.w} height={frame.h} onReady={onReady} onClick={onClick} />
+						</div>
 					</div>
+					{showsNotes && readyFrame?.key === key && (
+						<PlayNotes key={`${key}${readyFrame.html}`} project={project} frameDocument={readyFrame.frameDocument} scale={scale} stageHeight={frame.h * scale} />
+					)}
+					{readyFrame?.key === key && <PlayComments key={key} frame={frame} frameDocument={readyFrame.frameDocument} html={readyFrame.html} scale={scale} />}
 				</div>
 			) : (
 				<div className="muted pad">No frame {key}</div>
 			)}
-			<div className="play-help muted">Click a linked layer to follow it. Backspace goes back, Esc closes.</div>
+			<div className="play-help muted">Click a linked layer to follow it. Space or → goes to the next screen of the section, ← to the one before. C and a click adds a comment. With Show notes, point at a dot to read its note. Backspace goes back, Esc closes.</div>
 		</div>
 	);
+}
+
+/** After a click in the frame, its document has the focus, so the editor gets no keys. Space still opens a focused question. */
+function forwardKeysToEditor(frameDocument: Document): void {
+	frameDocument.onkeydown = (event) => {
+		const opensQuestion = event.key === " " && frameDocument.activeElement?.tagName === "SUMMARY";
+		if (opensQuestion) return;
+		const editorEvent = new KeyboardEvent("keydown", { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey });
+		window.dispatchEvent(editorEvent);
+	};
 }
 
 function linkedElements(frameDocument: Document): NodeListOf<HTMLElement> {

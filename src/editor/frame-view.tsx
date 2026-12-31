@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FrameDocumentProps } from "./frame-view.types";
 import { bumpLayout } from "./ui.atoms";
 
+/** `href` is relative to the frame shell, `/<folder>/api/frame-shell`. */
 export function useStylesheetSwap(frameDocument: Document | null, href: string, onSwap: (frameDocument: Document) => void) {
 	useEffect(() => {
 		if (!frameDocument) return;
@@ -32,7 +33,7 @@ export function FrameDocument({ html, cssVersion, width, height, onClick, onRead
 		bumpLayout();
 	}, [frameDocument, html]);
 
-	useStylesheetSwap(frameDocument, `/api/css?v=${cssVersion}`, bumpLayout);
+	useStylesheetSwap(frameDocument, `css?v=${cssVersion}`, bumpLayout);
 
 	useEffect(() => {
 		if (!frameDocument) return;
@@ -45,7 +46,7 @@ export function FrameDocument({ html, cssVersion, width, height, onClick, onRead
 		<iframe
 			ref={ref}
 			title="frame"
-			src="/api/frame-shell"
+			src="api/frame-shell"
 			className="frame-iframe interactive"
 			style={{ width, height }}
 			onLoad={() => setFrameDocument(ref.current?.contentDocument ?? null)}

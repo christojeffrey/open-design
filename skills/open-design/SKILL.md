@@ -13,9 +13,9 @@ An open-design folder is a design as text. Each `<page>.design.jsx` file is a pa
 2. **Edit the text.** Keep the file's indentation (tabs) and attribute order. Change only the lines you mean to change: the person may have the canvas open.
 3. **Check.** Run `open-design check <folder>`. It prints `file:line level message` and exits 1 on an error. Fix every error; fix warnings unless there is a reason not to.
 4. **Look at it.** Run `open-design render <folder> <page>#<frame-id>` to write a PNG to `<folder>/out/<page>/<frame-id>.png`, then view the PNG. The filter matches part of `page#frame`; `<page>#` renders a whole page. Rendering needs Google Chrome, or a Chromium path in `--browser`.
-5. To show the person, tell them to open the folder in the open-design app, or run `open-design dev <folder>` (editor at http://localhost:4400).
+5. To show the person, run `open-design open <folder>`. It opens the folder as a tab in the open-design app. On Windows, the person opens the app first.
 
-`opd` is the same command as `open-design`. Install: `brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design && brew install christojeffrey/open-design/open-design-cli`, or download the app from https://github.com/christojeffrey/open-design/releases/latest. If neither is installed, still edit the files, and say that you could not check them.
+To install the app and the command on macOS, the person runs `brew tap christojeffrey/open-design https://github.com/christojeffrey/open-design && brew install --cask christojeffrey/open-design/open-design`. Without Homebrew, they download the app from https://github.com/christojeffrey/open-design/releases/latest and choose **open-design → Install Terminal Command…** in its menu. On Windows, they download the app (`open-design-windows-x64-setup.exe`) and the command line zip (`open-design-cli-windows-x64.zip`) there. If it is not installed, still edit the files, and say that you could not check them.
 
 ## Folder
 
@@ -60,6 +60,9 @@ Page names are lowercase with hyphens. The page name is the file name without `.
 - Write `&`, `<`, `>`, `{`, `}` in text as `&amp;`, `&lt;`, `&gt;`, `&#123;`, `&#125;`.
 - `<Icon name="truck" class="size-4" />` is a lucide icon, by its kebab-case name.
 - `goto="#id"` links to a frame of the same page, and `goto="page#id"` to another page. Play mode follows them.
+- `<Frame … notes>` holds notes, such as the rules of a feature. Each layer in it with an `id` and a text is one note, and its id is unique in the folder. `note-ids="SC-12 SC-13"` on any layer of any page points to two notes. `check` reports an id that has no note, or that has two. With Show notes, Play mode shows a dot on that layer, and the text when you point at it.
+- The page `product` is about the whole product. It comes before the feature pages.
+- In Play mode, Space and → go to the next frame of the section, in the order of the file, and ← goes back. Auto-play does it every 6.5 seconds. So a section of frames is also a presentation. `<details name="questions"><summary>…</summary>…</details>` is a question that opens on a click, one at a time.
 - Frame attributes: `theme="dark"` renders the frame in that color mode; `grid="columns:12 gutter:24 margin:80"` draws a layout grid on the canvas.
 - Layer attributes for the editor only: `name="…"` (layer name), `hidden`, `locked`.
 
@@ -111,6 +114,7 @@ One element per line:
 <Reply to="c1" by="claude" at="2026-12-12 16:50">Made the total text-2xl.</Reply>
 ```
 
+- `question="What about RFID?"` on a comment is the `<details>` question that was open in Play mode, so the comment is about the screen that this question shows.
 - `open-design comments <folder>` lists the open comments with their file and line.
 - To answer, make the change in the page, then add a `<Reply to="<id>" by="claude" at="YYYY-MM-DD HH:MM">…</Reply>` line right after the thread (after its last reply). Say what you changed. Set `status="resolved"` on the `<Comment>` only when the person asked you to resolve it or the change clearly settles it.
 - Keep each comment and reply on one line, as one paragraph, with the same escapes as page text.

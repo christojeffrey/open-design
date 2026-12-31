@@ -1,14 +1,18 @@
 import { userInfo } from "node:os";
+import { isAbsolute, resolve } from "node:path";
 import { componentNameFromKey } from "../core/frames";
 import { PAGE_NAME_PATTERN, type Project, findFrame, renderComponentHtml, renderFrameHtml } from "../core/project";
-import type { ProjectResponse } from "../core/protocol";
+import type { CheckoutResponse, OpenFolderResponse, ProjectResponse } from "../core/protocol";
 import { SYSTEM_PAGE, systemColorTokens } from "../core/tokens";
+import { errorMessage } from "../core/utils";
+import { findCheckout } from "./checkout";
 import type { DesignConfig } from "./config";
 import { containerCss } from "./css";
 import type { DesignFolder } from "./design-folder";
 import { colorTokens, importSystemFromCss } from "./import-tokens";
+import type { OpenFolder } from "./open-folders";
 import type { Stylesheet } from "./stylesheet";
-import { stringField } from "./utils";
+import { expandHome, stringField } from "./utils";
 
 const FRAME_STYLE = "html,body{margin:0;padding:0;overflow:hidden;background:transparent;min-width:0;min-height:0;width:auto;height:auto}";
 
@@ -39,7 +43,7 @@ export function cssResponse(request: Request, stylesheet: Stylesheet): Response 
 
 export function frameShellResponse(stylesheet: Stylesheet): Response {
 	const cssVersion = stylesheet.version();
-	return htmlResponse("", cssVersion);
+	return htmlResponse("", `css?v=${cssVersion}`);
 }
 
 export async function savePageResponse(pageName: string, request: Request, folder: DesignFolder, stylesheet: Stylesheet): Promise<Response> {
@@ -92,21 +96,45 @@ export function frameResponse(request: Request, folder: DesignFolder, stylesheet
 	if (!body) return new Response(`no frame ${key}`, { status: 404 });
 	const mode = frame ? (/\bdata-theme="([\w-]+)"/.exec(body)?.[1] ?? "") : "";
 	const cssVersion = stylesheet.version();
-	return htmlResponse(body, cssVersion, mode);
+	return htmlResponse(body, `api/css?v=${cssVersion}`, mode);
 }
 
 export function assetResponse(request: Request, stylesheet: Stylesheet): Response {
-	const url = new URL(request.url);
-	if (url.pathname.startsWith("/asset/")) {
-		const encodedPath = url.pathname.slice("/asset".length);
-		const requestedPath = decodeURIComponent(encodedPath);
-		const path = stylesheet.assetPath(requestedPath);
-		if (path) {
-			const file = Bun.file(path);
-			return new Response(file);
-		}
+	const { pathname } = new URL(request.url);
+	const encodedPath = pathname.replace(/^\/[^/]+\/asset/, "");
+	const requestedPath = decodeURIComponent(encodedPath);
+	const path = stylesheet.assetPath(requestedPath);
+	if (!path) return notFoundResponse();
+	const file = Bun.file(path);
+	return new Response(file);
+}
+
+export function checkoutResponse(): Response {
+	const response: CheckoutResponse = { checkout: findCheckout() };
+	return Response.json(response);
+}
+
+export async function openFolderResponse(request: Request, openFolder: (folderPath: string) => Promise<OpenFolder>): Promise<Response> {
+	const body: unknown = await request.json();
+	const typedPath = stringField(body, "path") ?? "";
+	const folderPath = expandHome(typedPath);
+	if (!isAbsolute(folderPath)) return openFolderErrorResponse("Enter the full path, from / or ~");
+	try {
+		const { name } = await openFolder(resolve(folderPath));
+		const response: OpenFolderResponse = { name };
+		return Response.json(response);
+	} catch (error) {
+		return openFolderErrorResponse(errorMessage(error));
 	}
+}
+
+export function notFoundResponse(): Response {
 	return new Response("not found", { status: 404 });
+}
+
+function openFolderErrorResponse(error: string): Response {
+	const response: OpenFolderResponse = { error };
+	return Response.json(response, { status: 400 });
 }
 
 function badPageNameResponse(): Response {
@@ -118,7 +146,8 @@ function componentHtml(project: Project, key: string): string {
 	return componentName === null ? "" : renderComponentHtml(project, componentName);
 }
 
-function htmlResponse(body: string, cssVersion: number, mode = ""): Response {
-	const document = `<!doctype html><html class="${mode}"><head><meta charset="utf-8"><link rel="stylesheet" href="/api/css?v=${cssVersion}"><style>${FRAME_STYLE}</style></head><body>${body}</body></html>`;
+/** `cssHref` is relative to the URL of the page. */
+function htmlResponse(body: string, cssHref: string, mode = ""): Response {
+	const document = `<!doctype html><html class="${mode}"><head><meta charset="utf-8"><link rel="stylesheet" href="${cssHref}"><style>${FRAME_STYLE}</style></head><body>${body}</body></html>`;
 	return new Response(document, { headers: { "content-type": "text/html" } });
 }

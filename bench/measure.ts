@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { type Page, chromium } from "playwright";
 import { nodeAt, parse } from "../src/core/parse";
 import { MIN_CONTENT_SIZE } from "../src/editor/canvas/frame-layer";
+import { openFolderInRunningServer } from "../src/server/join-server";
 
 const [source = "", outArgument = ""] = process.argv.slice(2);
 const out = resolve(outArgument);
@@ -49,8 +50,11 @@ writeFileSync(join(out, "results.json"), JSON.stringify(results, null, "\t"));
 
 async function measureFolder(folder: string, pageName: string, serverPort: number): Promise<Result> {
 	const startedAt = performance.now();
-	const server = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), "dev", folder, "--port", String(serverPort)], { stdout: "pipe", stderr: "inherit" });
-	await waitForLine(server.stdout, "open-design:");
+	const server = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), "app-server", "--port", String(serverPort)], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+	await waitForLine(server.stdout, "[]");
+	const opened = await openFolderInRunningServer(serverPort, { path: folder });
+	if (!opened || "error" in opened) throw new Error(opened?.error ?? "the server does not answer");
+	const folderUrl = `http://localhost:${serverPort}/${opened.name}/`;
 	const serverStartMillis = performance.now() - startedAt;
 
 	const page = await browser.newPage({ viewport: VIEWPORT });
@@ -60,7 +64,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	let cssRequests = 0;
 	let cssBytes = 0;
 	page.on("requestfinished", async (request) => {
-		if (!new URL(request.url()).pathname.startsWith("/api/css")) return;
+		if (!new URL(request.url()).pathname.endsWith("/api/css")) return;
 		cssRequests++;
 		cssBytes += Math.max(0, (await request.sizes()).responseBodySize);
 	});
@@ -69,7 +73,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 
 	await page.addInitScript(recordLongTasks);
 	const loadStartedAt = performance.now();
-	await page.goto(`http://localhost:${serverPort}/?run=${Date.now()}#page=${pageName}`);
+	await page.goto(`${folderUrl}editor?run=${Date.now()}#page=${pageName}`);
 	await page.waitForSelector(".world > .frame");
 	const canvasDrawnMillis = performance.now() - loadStartedAt;
 	await page.waitForFunction(framesInViewShown, MIN_CONTENT_SIZE, { polling: 100 });
@@ -113,7 +117,7 @@ async function measureFolder(folder: string, pageName: string, serverPort: numbe
 	await page.mouse.up();
 	const canvasEditMillis = Number(await (await page.waitForFunction(() => Reflect.get(window, "pointerUpToPaintMillis"))).jsonValue());
 
-	await page.evaluate(() => fetch("/api/frame-shell"));
+	await page.evaluate(() => fetch("api/frame-shell"));
 
 	const file = join(folder, `${pageName}.design.jsx`);
 	const marker = `Marker${Date.now()}`;

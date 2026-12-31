@@ -16,7 +16,7 @@ export function PageList() {
 	const isOpen = useAtomValue(preferencesAtom).pagesOpen;
 	const systemPage = pages.find((page) => page.name === SYSTEM_PAGE);
 	const componentsPage = pages.find((page) => page.name === COMPONENTS_PAGE);
-	const featurePages = pages.filter((page) => !isLibraryPage(page.name)).sort((first, second) => first.name.localeCompare(second.name));
+	const featurePages = pages.filter((page) => !isLibraryPage(page.name));
 	const foldIcon = isOpen ? "ChevronDown" : "ChevronRight";
 	const addSystemPage = () => openOrCreateSystemPage().catch(toastFailure);
 	return (

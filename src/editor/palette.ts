@@ -12,7 +12,7 @@ export function useColorTokens(): ColorToken[] {
 	useEffect(() => {
 		if (cache?.version === cssVersion) return setColorTokens(cache.tokens);
 		let alive = true;
-		fetch("/api/colors")
+		fetch("api/colors")
 			.then((response) => response.json())
 			.then((tokens: ColorToken[]) => {
 				cache = { version: cssVersion, tokens };

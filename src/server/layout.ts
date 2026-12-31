@@ -3,7 +3,7 @@ import { frameKey } from "../core/frames";
 import { COMPONENTS_PAGE } from "../core/project";
 import type { Problem } from "../core/render";
 import { launchBrowser } from "./browser";
-import { startServer } from "./server";
+import { serveFolder } from "./server";
 
 /** Frames that annotate the design. They are not screens. */
 const NOTE_PREFIX = "note-";
@@ -74,7 +74,7 @@ function textDefects(): string[] {
 
 /** One error for each frame with a defect. The components page and the note frames are not checked. */
 export async function findLayoutProblems(folderPath: string, browserPath: string | undefined): Promise<Problem[]> {
-	const server = await startServer({ folderPath, port: 0, watchFiles: false });
+	const server = await serveFolder(folderPath);
 	await server.framesScanned();
 	const frames = server
 		.project()

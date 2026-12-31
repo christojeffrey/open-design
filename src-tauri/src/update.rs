@@ -3,10 +3,11 @@
 use tauri::menu::MenuItem;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::{DialogExt, MessageDialogBuilder, MessageDialogButtons};
+use tauri_plugin_dialog::MessageDialogButtons;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::show_start_page;
+use crate::server::stop_server;
+use crate::{dialog_on_window, tell};
 
 /// Disabled while an update runs, so that a second one cannot start.
 pub struct UpdateMenuItem(pub MenuItem<tauri::DynRuntime>);
@@ -30,7 +31,7 @@ pub fn check_for_update(app: &AppHandle, check: UpdateCheck) {
 async fn offer_update(app: &AppHandle, check: UpdateCheck) {
     // The Windows installer cannot replace the open-design executable while the server runs.
     let app_handle = app.clone();
-    let updater = app.updater_builder().on_before_exit(move || show_start_page(&app_handle)).build();
+    let updater = app.updater_builder().on_before_exit(move || stop_server(&app_handle)).build();
     let found = match updater {
         Ok(updater) => updater.check().await,
         Err(error) => Err(error),
@@ -104,17 +105,4 @@ fn tell_install_failure(app: &AppHandle, error: tauri_plugin_updater::Error) {
 fn ask(app: &AppHandle, question: String, yes: &str) -> bool {
     let buttons = MessageDialogButtons::OkCancelCustom(yes.to_string(), "Later".to_string());
     dialog_on_window(app, question).buttons(buttons).blocking_show()
-}
-
-fn tell(app: &AppHandle, title: &str, message: String) {
-    dialog_on_window(app, message).title(title).blocking_show();
-}
-
-/// Without a parent window, macOS draws the dialog as a system alert apart from the app.
-fn dialog_on_window(app: &AppHandle, message: String) -> MessageDialogBuilder<tauri::DynRuntime> {
-    let dialog = app.dialog().message(message);
-    match app.get_webview_window("main") {
-        Some(window) => dialog.parent(&window),
-        None => dialog,
-    }
 }

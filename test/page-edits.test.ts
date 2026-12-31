@@ -2,8 +2,8 @@ import { getDefaultStore } from "jotai";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { elementText, nodeAt } from "../src/core/parse";
 import { paste } from "../src/editor/clipboard-actions";
-import { receivePageText, edit, loadProject, removePage, undo } from "../src/editor/page-edits";
-import { currentPageAtom, pagesAtom, selectedPathsAtom } from "../src/editor/project.atoms";
+import { receivePageText, edit, loadProject, removePage, saveComments, undo } from "../src/editor/page-edits";
+import { currentPageAtom, pagesAtom, saveStateAtom, selectedPathsAtom } from "../src/editor/project.atoms";
 
 const SOURCE = '<Frame id="home" name="Home" x={0} y={0} w={400} h={300}>\n\t<div>One</div>\n\t<div>Two</div>\n</Frame>\n';
 
@@ -67,6 +67,21 @@ describe("the server sending a save back", () => {
 		receivePageText("first", firstSave);
 
 		expect(firstPageText()).toBe(firstSave);
+	});
+});
+
+describe("a page that could not be saved", () => {
+	test("still shows as not saved after a comment is saved, until the page is saved", async () => {
+		const failingFetch = async (url: string | URL | Request) => new Response(null, { status: url === "api/page/first" ? 500 : 200 });
+		globalThis.fetch = Object.assign(failingFetch, { preconnect: () => {} });
+		edit(() => SOURCE.replace("One", "1"));
+		await saveComments("first", "A comment");
+		expect(store.get(saveStateAtom).status).toBe("error");
+
+		globalThis.fetch = Object.assign(async () => new Response(), { preconnect: () => {} });
+		edit(() => SOURCE.replace("One", "11"));
+		await saveComments("first", "Another comment");
+		expect(store.get(saveStateAtom).status).toBe("saved");
 	});
 });
 

@@ -1,4 +1,5 @@
 import { MOBILE_BREAKPOINT_WIDTH, frameKey, mobileFrameId } from "./frames";
+import { noteTextsById, repeatedNoteProblems, unknownNoteProblems } from "./notes";
 import { stringAttribute, elements, walk } from "./parse";
 import { type Page, type Project, PAGE_SUFFIX, frameKeys, renderContextFor } from "./project";
 import { type Frame, type Problem, gotoFrameKey, renderFrameElement } from "./render";
@@ -14,9 +15,11 @@ export function frameRenderProblems(project: Project, frame: Frame): Problem[] {
 
 export function findProblems(project: Project, renderProblems: (frame: Frame) => Problem[] = (frame) => frameRenderProblems(project, frame)): Problem[] {
 	const existingKeys = frameKeys(project);
+	const noteTexts = noteTextsById(project);
 	const structureProblems = project.pages.flatMap(pageStructureProblems);
-	const contentProblems = project.pages.flatMap((page) => pageContentProblems(page, existingKeys, renderProblems));
-	return uniqueSortedProblems([...structureProblems, ...contentProblems]);
+	const contentProblems = project.pages.flatMap((page) => pageContentProblems(page, existingKeys, noteTexts, renderProblems));
+	const noteProblems = repeatedNoteProblems(project);
+	return uniqueSortedProblems([...structureProblems, ...contentProblems, ...noteProblems]);
 }
 
 export function formatProblem(problem: Problem): string {
@@ -54,7 +57,7 @@ function topTagProblems(page: Page): Problem[] {
 		.map((node) => ({ pageName: page.name, line: 1, message: `<${node.tag}> at the top level; use ${allowedList}`, level: "error" }));
 }
 
-function pageContentProblems(page: Page, existingKeys: Set<string>, renderProblems: (frame: Frame) => Problem[]): Problem[] {
+function pageContentProblems(page: Page, existingKeys: Set<string>, noteTexts: Map<string, string>, renderProblems: (frame: Frame) => Problem[]): Problem[] {
 	if (!page.designTree || page.error) return [];
 	const problems = page.frames.flatMap((frame) => {
 		const frameProblems = renderProblems(frame);
@@ -62,6 +65,7 @@ function pageContentProblems(page: Page, existingKeys: Set<string>, renderProble
 		return [...frameProblems, ...missingMobile];
 	});
 	walk(page.designTree.children, (node) => {
+		problems.push(...unknownNoteProblems(page, node, noteTexts));
 		const goto = stringAttribute(node, "goto");
 		if (!goto) return;
 		const gotoKey = gotoFrameKey(page.name, goto);

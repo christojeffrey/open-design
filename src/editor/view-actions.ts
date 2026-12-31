@@ -1,7 +1,9 @@
 import { getDefaultStore } from "jotai";
 import { frameKey } from "../core/frames";
 import type { Point } from "../core/geometry";
+import { screenBeside } from "../core/notes";
 import { isWithin } from "../core/parse";
+import { findFrame } from "../core/project";
 import { topSelectedPaths } from "./actions";
 import { type Rect, bounds, nodeCanvasRect } from "./boxes";
 import { layoutPage } from "./layout";
@@ -75,6 +77,21 @@ export function goBackInPlay(): void {
 	const frameKeys = store.get(playFrameKeysAtom) ?? [];
 	const earlierKeys = frameKeys.length > 1 ? frameKeys.slice(0, -1) : null;
 	store.set(playFrameKeysAtom, earlierKeys);
+}
+
+export function screenBesidePlayed(offset: number): string | null {
+	const project = store.get(projectAtom);
+	const key = store.get(playFrameKeysAtom)?.at(-1);
+	const frame = key ? findFrame(project, key) : undefined;
+	const page = project.pages.find((candidatePage) => candidatePage.name === frame?.pageName);
+	const nextFrame = page && frame ? screenBeside(page, frame, offset) : undefined;
+	return nextFrame ? frameKey(nextFrame.pageName, nextFrame.id) : null;
+}
+
+export function stepInPlay(offset: number): void {
+	const key = screenBesidePlayed(offset);
+	const frameKeys = store.get(playFrameKeysAtom) ?? [];
+	if (key) store.set(playFrameKeysAtom, [...frameKeys, key]);
 }
 
 function selectionBounds(): Rect | null {

@@ -13,27 +13,28 @@ import { Inspector } from "./inspector";
 import { LeftPanel } from "./layers";
 import { ContextMenu } from "./menus";
 import { ModalHost } from "./modal-dialog";
-import { setCommentsText, receivePageText, removePage, loadProject } from "./page-edits";
+import { setCommentsText, receivePageText, removePage, loadProject, saveOpenEdits } from "./page-edits";
 import { PanelResizer } from "./panel-resizer";
 import { TopBar, ZoomControls } from "./panels";
 import { PlayOverlay } from "./play";
-import { preferencesAtom } from "./prefs.atoms";
+import { followStoredPreferences, preferencesAtom } from "./prefs.atoms";
 import { ProblemsPanel } from "./problems-panel";
 import { cssErrorAtom, cssVersionAtom, currentPageAtom, pageNameAtom, primarySelectionAtom, folderPathAtom, saveStateAtom, select, selectedPathsAtom } from "./project.atoms";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { Toast } from "./toast";
 import { Toolbar } from "./toolbar";
-import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playFrameKeysAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toolAtom } from "./ui.atoms";
+import { commentThreadAtom, menuAtom, modalAtom, paletteOpenAtom, playFrameKeysAtom, problemsOpenAtom, setTool, shortcutsOpenAtom, toggleCommentTool, toolAtom } from "./ui.atoms";
 import { eventElement, isTyping } from "./ui";
 import { followHash, followSelectionInHash } from "./url-hash";
-import { goBackInPlay } from "./view-actions";
+import { goBackInPlay, stepInPlay } from "./view-actions";
 
 const store = getDefaultStore();
 
 const ARROW_DIRECTIONS: Record<string, Offset> = { ArrowUp: { dx: 0, dy: -1 }, ArrowDown: { dx: 0, dy: 1 }, ArrowLeft: { dx: -1, dy: 0 }, ArrowRight: { dx: 1, dy: 0 } };
 
 function connect(): void {
-	const socketUrl = `${location.origin.replace("http", "ws")}/ws`;
+	const socketUrl = new URL("ws", location.href);
+	socketUrl.protocol = location.protocol.replace("http", "ws");
 	const socket = new WebSocket(socketUrl);
 	socket.onmessage = (event) => {
 		const message: ServerMessage = JSON.parse(event.data);
@@ -61,7 +62,7 @@ function connect(): void {
 }
 
 async function fetchProject(): Promise<void> {
-	const response = await fetch("/api/project");
+	const response = await fetch("api/project");
 	const projectResponse: ProjectResponse = await response.json();
 	loadProject(projectResponse);
 }
@@ -78,11 +79,25 @@ function closeTopmost(): void {
 	} else selectParent();
 }
 
+function closeTopmostInPlay(): void {
+	if (store.get(commentThreadAtom)) store.set(commentThreadAtom, null);
+	else if (store.get(toolAtom) === "comment") setTool("move");
+	else store.set(playFrameKeysAtom, null);
+}
+
 function onKeyDown(event: KeyboardEvent): void {
 	const playFrameKeys = store.get(playFrameKeysAtom);
 	if (playFrameKeys) {
-		if (event.key === "Escape") store.set(playFrameKeysAtom, null);
+		const control = eventElement(event.target);
+		if (control?.closest("textarea")) return;
+		if (event.key === "Escape") closeTopmostInPlay();
 		if (event.key === "Backspace") goBackInPlay();
+		if (control?.closest("select")) return;
+		const hasModifier = event.metaKey || event.ctrlKey || event.altKey;
+		if (event.key.toLowerCase() === "c" && !hasModifier) toggleCommentTool();
+		if (event.key === "ArrowLeft") stepInPlay(-1);
+		const isSpaceOnStage = event.key === " " && !control?.closest("button, input");
+		if (event.key === "ArrowRight" || isSpaceOnStage) stepInPlay(1);
 		return;
 	}
 	if (store.get(modalAtom) || store.get(paletteOpenAtom)) return;
@@ -213,6 +228,8 @@ function App() {
 }
 
 followSelectionInHash();
+followStoredPreferences();
+window.saveOpenEdits = saveOpenEdits;
 await fetchProject();
 connect();
 const rootElement = document.getElementById("root");

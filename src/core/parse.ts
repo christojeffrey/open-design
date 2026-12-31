@@ -29,7 +29,8 @@ export type ElementNode = {
 	endLine: number;
 };
 
-type TextNode = { type: "text"; value: string; start: number; end: number };
+/** `value` is trimmed. As in JSX, a space beside a tag on the same line counts, and a line break with its indentation does not. */
+type TextNode = { type: "text"; value: string; hasSpaceBefore: boolean; hasSpaceAfter: boolean; start: number; end: number };
 type CommentNode = { type: "comment"; start: number; end: number };
 export type Node = ElementNode | TextNode | CommentNode;
 
@@ -184,7 +185,11 @@ export function parse(text: string): DesignTree {
 			if (value) {
 				const leadingSpaceLength = raw.length - raw.trimStart().length;
 				const trailingSpaceLength = raw.length - raw.trimEnd().length;
-				children.push({ type: "text", value, start: start + leadingSpaceLength, end: position - trailingSpaceLength });
+				const leadingSpace = raw.slice(0, leadingSpaceLength);
+				const trailingSpace = raw.slice(raw.length - trailingSpaceLength);
+				const hasSpaceBefore = leadingSpace !== "" && !leadingSpace.includes("\n");
+				const hasSpaceAfter = trailingSpace !== "" && !trailingSpace.includes("\n");
+				children.push({ type: "text", value, hasSpaceBefore, hasSpaceAfter, start: start + leadingSpaceLength, end: position - trailingSpaceLength });
 			}
 		}
 		if (parentTag !== null) fail(`<${parentTag}> has no close tag`);
